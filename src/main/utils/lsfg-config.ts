@@ -21,8 +21,22 @@ const MANAGED_BEGIN =
   "# >>> poe2-unofficial-launcher managed block (do not edit)";
 const MANAGED_END = "# <<< poe2-unofficial-launcher managed block";
 
-// 카카오 클라이언트 두 이름 모두 등록 (POE1/POE2 공용)
-const GAME_EXECUTABLES = ["PathOfExile_KG.exe", "PathOfExile_x64_KG.exe"];
+// lsfg-vk v1.0.0의 exe 매칭은 (a) /proc/self/exe 경로의 접미사 또는
+// (b) 프로세스 이름(comm)과의 "완전 일치" 두 가지뿐이다. Wine 게임의
+// /proc/self/exe 는 wine 프리로더 경로라 (a)로는 절대 매칭되지 않고,
+// (b)의 comm은 리눅스 커널이 15자로 자르기 때문에 풀네임(.exe 포함)도
+// 매칭되지 않는다. 따라서 15자로 잘린 프로세스 이름을 반드시 등록해야
+// 프레임 생성이 실제로 활성화된다:
+//   PathOfExile_x64_KG.exe → "PathOfExile_x64" (POE2 / POE1 x64)
+//   PathOfExile_KG.exe     → "PathOfExile_KG." (POE1)
+// 풀네임 항목은 향후 lsfg-vk가 Wine exe 경로 매칭(개발 브랜치에 존재)을
+// 도입할 때를 대비해 함께 유지한다.
+const GAME_EXECUTABLES = [
+  "PathOfExile_x64", // comm(15자 잘림): PathOfExile_x64_KG.exe / PathOfExile_x64.exe
+  "PathOfExile_KG.", // comm(15자 잘림): PathOfExile_KG.exe
+  "PathOfExile_KG.exe",
+  "PathOfExile_x64_KG.exe",
+];
 
 export interface LsfgApplyResult {
   ok: boolean;
