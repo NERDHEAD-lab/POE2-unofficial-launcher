@@ -24,13 +24,15 @@ const CONFIG_FILE_NAME = "production_Config.ini";
 const BACKUP_FILE_NAME = "launcher-quiet-sound-backup.json";
 const SOUND_SECTION = "[SOUND]";
 
-// 무음 모드에서 강제할 값. 필터 알림음이 master 볼륨을 타므로
-// master는 끄지 않고 개별 채널만 끈다.
+// 무음 모드에서 강제할 값. 볼륨 0은 소리만 안 날 뿐 사운드 엔진이 계속
+// 처리(믹싱)하지만, false는 채널 처리 자체를 꺼서 실제 성능이 오른다
+// (0 → false로 바꾸자 30-40프레임에서 정상 프레임으로 복구된 사례 보고).
+// 필터 알림음이 master 볼륨을 타므로 master는 끄지 않고 개별 채널만 끈다.
 const QUIET_VALUES: Record<string, string> = {
-  sound_effects_volume2: "0",
-  ambient_sound_volume2: "0",
-  music_volume2: "0",
-  dialogue_sound_volume2: "0",
+  sound_effects_volume2: "false",
+  ambient_sound_volume2: "false",
+  music_volume2: "false",
+  dialogue_sound_volume2: "false",
   reverb_enabled2: "false",
   channel_count: "low",
 };
