@@ -8,6 +8,7 @@ import { runGameSetupInstaller } from "./GameSetupInstaller";
 import { AppConfig } from "../../shared/types";
 import { AppContext } from "../events/types";
 import { logger } from "../utils/logger";
+import { applyPoe1QuietSound } from "../utils/poe-sound-config";
 import { getGameInstallPath } from "../utils/registry";
 
 /**
@@ -125,6 +126,12 @@ export const launchKakaoGameDirect = async (
   logger.log(
     `[KakaoDirectLaunch] Launching ${executablePath} with Kakao token (direct, no starter)`,
   );
+
+  // PoE1 무음 모드: 게임이 종료될 때 production_Config.ini를 자기 값으로
+  // 다시 쓰므로, 켜져 있으면 실행 직전에 매번 재적용한다
+  if (gameId === "POE1" && config.poe1QuietSoundEnabled === true) {
+    await applyPoe1QuietSound(true);
+  }
 
   lastLaunchAt = Date.now();
   const child = spawn(executablePath, ["--kakao", token, userCode], {

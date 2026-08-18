@@ -109,6 +109,7 @@ import {
 } from "./utils/logger";
 import { LogParser } from "./utils/LogParser";
 import { applyLsfgConfig } from "./utils/lsfg-config";
+import { applyPoe1QuietSound } from "./utils/poe-sound-config";
 import { PowerShellManager } from "./utils/powershell";
 import {
   getGameInstallPath,
@@ -1882,6 +1883,23 @@ const mainEventHandlers = [
         logger.warn(
           "[Main] lsfg-vk config written, but lsfg-vk does not appear to be installed (Decky Lossless Scaling 필요).",
         );
+      }
+    },
+  },
+  {
+    // [SteamDeck] PoE1 무음 모드 — production_Config.ini의 [SOUND] 채널을
+    // 꺼서(필터 알림음만 유지) 구형 사운드 엔진의 성능 비용을 없앤다
+    id: "Poe1QuietSoundHandler",
+    targetEvent: EventType.CONFIG_CHANGE,
+    condition: (event: ConfigChangeEvent) =>
+      event.payload.key === "poe1QuietSoundEnabled",
+    handle: async (_event: ConfigChangeEvent, _context: AppContext) => {
+      const config = getConfig() as AppConfig;
+      const result = await applyPoe1QuietSound(
+        config.poe1QuietSoundEnabled === true,
+      );
+      if (!result.ok) {
+        logger.warn(`[Main] PoE1 quiet-sound update failed: ${result.error}`);
       }
     },
   },

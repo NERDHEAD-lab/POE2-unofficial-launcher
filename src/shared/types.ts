@@ -77,6 +77,8 @@ export interface AppConfig {
   /** [SteamDeck] lsfg-vk 프레임 생성을 게임 프로세스에 적용 (conf.toml 관리) */
   lsfgEnabled: boolean;
   lsfgMultiplier: "2" | "3" | "4";
+  /** [SteamDeck] PoE1 무음 모드 — 필터 알림음만 남기고 음향을 꺼 성능 향상 */
+  poe1QuietSoundEnabled: boolean;
   skipDaumGameStarterUac: boolean;
   autoResolution: boolean;
   resolutionMode: "1440x960" | "1080x720" | "fullscreen";

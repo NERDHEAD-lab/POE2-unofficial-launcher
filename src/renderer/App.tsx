@@ -2238,6 +2238,73 @@ function App() {
                   </button>
                 )}
 
+                {/* [SteamDeck] PoE1 무음 모드 — 필터 알림음만 남기고 음향을
+                    꺼서 성능 향상 (production_Config.ini 편집, 재실행 시 적용) */}
+                {isSteamDeck && config.activeGame === "POE1" && (
+                  <button
+                    onClick={() =>
+                      window.electronAPI?.setConfig(
+                        "poe1QuietSoundEnabled",
+                        !(config.poe1QuietSoundEnabled === true),
+                      )
+                    }
+                    title="게임 음향을 꺼서 성능을 올립니다 (아이템 필터 알림음만 유지) — 변경 후 게임을 다시 실행하면 적용됩니다"
+                    style={{
+                      width: "340px",
+                      margin: "4px 0",
+                      padding: "6px 12px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      background:
+                        config.poe1QuietSoundEnabled === true
+                          ? "var(--theme-accent)"
+                          : "rgba(0, 0, 0, 0.45)",
+                      color:
+                        config.poe1QuietSoundEnabled === true ? "#000" : "#ddd",
+                      border: "1px solid var(--theme-accent)",
+                      borderRadius: "6px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      {/* 스피커 본체 */}
+                      <path d="M3 9v6h4l5 4.5v-15L7 9H3z" />
+                      {config.poe1QuietSoundEnabled === true ? (
+                        /* 음소거 X */
+                        <path
+                          d="M15.5 9.5l5 5m0-5l-5 5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      ) : (
+                        /* 음파 */
+                        <path
+                          d="M15.5 8.5a5 5 0 010 7M18 6a9 9 0 010 12"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      )}
+                    </svg>
+                    무음 모드(필터음만){" "}
+                    {config.poe1QuietSoundEnabled === true ? "ON" : "OFF"}
+                  </button>
+                )}
+
                 <GameStartButton
                   onClick={handleGameStart}
                   label={gameStartButtonLabel}

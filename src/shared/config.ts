@@ -287,6 +287,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   aggressivePatchMode: false,
   lsfgEnabled: false,
   lsfgMultiplier: "2",
+  poe1QuietSoundEnabled: false,
   skipDaumGameStarterUac: false,
   autoResolution: true,
   resolutionMode: "1440x960",
