@@ -10,6 +10,12 @@ import {
 } from "../state/GameStatusStore";
 import * as processUtils from "../utils/process";
 
+const execute = vi.hoisted(() => vi.fn());
+
+vi.mock("../utils/powershell", () => ({
+  PowerShellManager: { getInstance: () => ({ execute }) },
+}));
+
 vi.mock("../events/EventBus", () => ({
   eventBus: {
     emit: vi.fn(),
@@ -238,5 +244,95 @@ describe("ProcessWatcher suspension", () => {
       EventType.UI_GAME_START_CLICK,
       "launch-intent-handler",
     );
+  });
+
+  it("does not resume monitoring when a game-start event finishes during shutdown", async () => {
+    let finishStartEvent!: () => void;
+    const startEvent = new Promise<void>((resolve) => {
+      finishStartEvent = resolve;
+    });
+    vi.mocked(eventBus.emit).mockReturnValueOnce(startEvent);
+    vi.mocked(processUtils.getProcessesInfo).mockResolvedValueOnce([
+      { pid: 81, name: "POE2_Launcher.exe", path: "" },
+      { pid: 82, name: "PathOfExile_KG.exe", path: "" },
+    ]);
+    const watcher = new ProcessWatcher(createContext());
+    const initialization = watcher.init();
+    await Promise.resolve();
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    watcher.scheduleSuspension();
+
+    watcher.stop();
+    finishStartEvent();
+    await initialization;
+    watcher.wakeUp("stale window callback");
+    watcher.cancelSuspension();
+    watcher.scheduleSuspension();
+    watcher.startWatching();
+    await watcher.checkNow();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(processUtils.getProcessesInfo).toHaveBeenCalledTimes(1);
+    expect(execute).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("discards an in-flight window-title result and stops the existing title timer", async () => {
+    let finishTitleCheck!: (value: { stdout: string }) => void;
+    execute.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishTitleCheck = resolve;
+      }),
+    );
+    vi.mocked(processUtils.getProcessesInfo).mockResolvedValue([
+      { pid: 83, name: "POE2_Launcher.exe", path: "" },
+    ]);
+    const watcher = new ProcessWatcher(createContext());
+    await watcher.init();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    watcher.stop();
+    finishTitleCheck({
+      stdout: '{"Id":83,"Name":"POE2_Launcher","MainWindowTitle":"Title"}',
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(eventBus.emit).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pauses new work during cookie persistence and resumes after cancellation", async () => {
+    let shutdownPending = false;
+    let finishStartEvent!: () => void;
+    const startEvent = new Promise<void>((resolve) => {
+      finishStartEvent = resolve;
+    });
+    vi.mocked(eventBus.emit).mockReturnValueOnce(startEvent);
+    vi.mocked(processUtils.getProcessesInfo).mockResolvedValue([
+      { pid: 84, name: "POE2_Launcher.exe", path: "" },
+    ]);
+    const watcher = new ProcessWatcher(createContext(), () => shutdownPending);
+    const check = watcher.checkNow();
+    await Promise.resolve();
+    expect(eventBus.emit).toHaveBeenCalledOnce();
+
+    shutdownPending = true;
+    finishStartEvent();
+    await check;
+    watcher.wakeUp("stale window focus");
+    watcher.scheduleSuspension();
+    await watcher.checkNow();
+    expect(processUtils.getProcessesInfo).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+
+    shutdownPending = false;
+    watcher.wakeUp("shutdown cancelled");
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(processUtils.getProcessesInfo).toHaveBeenCalledTimes(3);
+    watcher.stop();
   });
 });
