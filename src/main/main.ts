@@ -345,7 +345,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     }
   },
   (ids, successorId) => {
-    if (isShutdownRequested()) return;
+    if (isQuitting) return;
     const successorContents = webContents.fromId(successorId);
     const successor =
       successorContents && BrowserWindow.fromWebContents(successorContents);
@@ -359,16 +359,18 @@ const kakaoChallengeGate = new KakaoChallengeGate(
         hideAutomationWindow(win, "automation-task-replaced");
         // window.open children normally die with their opener. Empty the retired
         // document now, and close its window only after the successor is finished.
-        void wc!.loadURL("about:blank").catch(() => {
-          if (!isShutdownRequested()) {
-            logger.warn(
-              `[Cloudflare] Could not empty retired window ${win.id}.`,
-            );
-          }
-        });
+        if (!isShutdownRequested()) {
+          void wc!.loadURL("about:blank").catch(() => {
+            if (!isShutdownRequested()) {
+              logger.warn(
+                `[Cloudflare] Could not empty retired window ${win.id}.`,
+              );
+            }
+          });
+        }
         const closeRetired = () => {
           if (
-            !isShutdownRequested() &&
+            !isQuitting &&
             !win.isDestroyed() &&
             retiredAutomationWindows.has(win)
           )
@@ -381,7 +383,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     }
   },
   (id) => {
-    if (isShutdownRequested()) return;
+    if (isQuitting) return;
     const wc = webContents.fromId(id);
     const win = wc && BrowserWindow.fromWebContents(wc);
     if (!win || win.isDestroyed() || !kakaoChallengeGate.isVisible(id)) return;
@@ -510,11 +512,11 @@ app.on("web-contents-created", (_, wc) => {
  * preventing clipping on sites that use internal scroll containers.
  */
 async function resizeToFitContent(win: BrowserWindow) {
-  if (!win || win.isDestroyed() || isShutdownRequested()) return;
+  if (!win || win.isDestroyed() || isQuitting) return;
 
   // Wait for dynamic layouts to stabilize
   await new Promise((resolve) => setTimeout(resolve, 100));
-  if (win.isDestroyed() || isShutdownRequested()) return;
+  if (win.isDestroyed() || isQuitting) return;
 
   try {
     const dimensions = await win.webContents.executeJavaScript(`
@@ -531,7 +533,7 @@ async function resizeToFitContent(win: BrowserWindow) {
         return { width: maxW, height: maxH };
       })();
     `);
-    if (win.isDestroyed() || isShutdownRequested()) return;
+    if (win.isDestroyed() || isQuitting) return;
 
     if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
       // Add a small safety margin to prevent scrollbars from appearing
@@ -567,7 +569,8 @@ function setValidationMode(active: boolean) {
     )
   ) {
     validationTimeout = setTimeout(() => {
-      if (isShutdownRequested()) return;
+      // Cookie persistence can fail. Keep the one-shot timeout active until final quit.
+      if (isQuitting) return;
       if (
         validationOwnerWebContentsId !== null &&
         kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
@@ -623,7 +626,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
   }
 
   automationTimeout = setTimeout(async () => {
-    if (isShutdownRequested()) return;
+    if (isQuitting) return;
     if (
       lastActiveAutomationWebContentsId !== null &&
       kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
@@ -672,7 +675,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       // [v22] Adjust size with 0.1s delay
       targetWindow.show();
       await resizeToFitContent(targetWindow);
-      if (targetWindow.isDestroyed() || isShutdownRequested()) return;
+      if (targetWindow.isDestroyed() || isQuitting) return;
       targetWindow.center();
       targetWindow.focus();
       targetWindow.moveTop();
@@ -682,7 +685,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
         mainWindow,
         debugWindow,
       });
-      if (targetWindow.isDestroyed() || isShutdownRequested()) return;
+      if (targetWindow.isDestroyed() || isQuitting) return;
       // Use native dialog to avoid blocking the renderer thread (v9)
       try {
         const displayUrl = currentUrl.includes("?")
@@ -2098,7 +2101,7 @@ function hideAutomationWindow(window: BrowserWindow, reason: string) {
 ipcMain.on(
   "window-visibility-request",
   async (event, isVisible: boolean, documentId?: number | null) => {
-    if (isShutdownRequested()) return;
+    if (isQuitting) return;
     logKakaoDiagnostic(event.sender.id, "visibility.request", {
       receivedDocumentId: documentId ?? null,
       requestedVisible: isVisible,
@@ -2139,7 +2142,7 @@ ipcMain.on(
       });
       // [v22] Adjust size with 0.1s delay
       await resizeToFitContent(window);
-      if (window.isDestroyed() || isShutdownRequested()) return;
+      if (window.isDestroyed() || isQuitting) return;
       window.center();
       window.focus();
       window.moveTop();
@@ -3620,7 +3623,7 @@ app.on("browser-window-created", (_, window) => {
 
   // 2. Monitor Navigation for dynamic visibility
   const checkAndShow = () => {
-    if (isKakaoWindow && isShutdownRequested()) return;
+    if (isKakaoWindow && isQuitting) return;
     // CRITICAL: Do not hide the Main UI Window or Debug Console!
     if (mainWindow && window === mainWindow) return;
     if (debugWindow && window === debugWindow) return;
@@ -3668,9 +3671,9 @@ app.on("browser-window-created", (_, window) => {
 
   window.webContents.on("did-navigate", checkAndShow);
   window.webContents.on("did-finish-load", () => {
-    if (isKakaoWindow && isShutdownRequested()) return;
     if (!window.isDestroyed()) {
       checkAndShow();
+      if (isKakaoWindow && isShutdownRequested()) return;
       // Seeding context to new windows if we are in a launch session
       const activeSessionContext = gameSessionTracker.getActiveSessionContext();
       if (activeSessionContext) {
