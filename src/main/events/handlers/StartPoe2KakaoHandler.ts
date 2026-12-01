@@ -3,6 +3,8 @@ import {
   type KakaoGameStartUrlCandidate,
 } from "../../../shared/kakao-url-policy";
 import { AppConfig } from "../../../shared/types";
+import { isShutdownRequested } from "../../app-shutdown";
+import { createKakaoStartShutdownGuard } from "../../game/kakao-start-shutdown";
 import { extractKakaoMaintenanceInfoFromWebContents } from "../../kakao/maintenance-info";
 import { logger } from "../../utils/logger";
 import { eventBus } from "../EventBus";
@@ -40,6 +42,7 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
 
   // 'event' is automatically inferred as UIGameStartEvent
   handle: async (event, context) => {
+    if (isShutdownRequested()) return;
     // Dynamically ensure game window exists
     // 2. Ensure Game Window (Kakao)
     const gameWindow = context.ensureGameWindow({ service: "Kakao Games" });
@@ -49,6 +52,10 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
       `[StartPoe2KakaoHandler] Condition Met! Starting POE2 Kakao Process...`,
     );
     context.disableValidationMode();
+    const interruptedByShutdown = createKakaoStartShutdownGuard(
+      "POE2",
+      context,
+    );
 
     eventBus.emit<GameStatusChangeEvent>(
       EventType.GAME_STATUS_CHANGE,
@@ -81,12 +88,17 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
       global.setNavigationTrigger(gameWindow.webContents.id, "GAME_START_POE2");
     }
 
-    const loadedCandidate = await loadFirstAvailableCandidate(
+    const navigation = await loadFirstAvailableCandidate(
       gameWindow,
       targetCandidates,
     );
+    if (
+      interruptedByShutdown(navigation === "shutdown") ||
+      gameWindow.isDestroyed()
+    )
+      return;
 
-    if (!loadedCandidate) {
+    if (navigation === "failed") {
       eventBus.emit<GameStatusChangeEvent>(
         EventType.GAME_STATUS_CHANGE,
         context,
@@ -103,6 +115,7 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
     const maintenanceInfo = await extractKakaoMaintenanceInfoFromWebContents(
       gameWindow.webContents,
     );
+    if (interruptedByShutdown() || gameWindow.isDestroyed()) return;
 
     if (maintenanceInfo) {
       logger.log(
@@ -118,6 +131,7 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
           serviceId: "Kakao Games",
         },
       );
+      if (interruptedByShutdown()) return;
       eventBus.emit<GameStatusChangeEvent>(
         EventType.GAME_STATUS_CHANGE,
         context,
@@ -145,7 +159,7 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
     );
 
     // Using simple explicit wait or just verify not destroyed
-    if (!gameWindow.isDestroyed()) {
+    if (!interruptedByShutdown() && !gameWindow.isDestroyed()) {
       gameWindow.webContents.send("execute-game-start", {
         gameId: "POE2",
         serviceId: "Kakao Games",
@@ -157,14 +171,18 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
 async function loadFirstAvailableCandidate(
   gameWindow: BrowserWindow,
   candidates: KakaoGameStartUrlCandidate[],
-): Promise<KakaoGameStartUrlCandidate | null> {
+): Promise<"loaded" | "failed" | "shutdown"> {
   for (const candidate of candidates) {
+    if (isShutdownRequested()) return "shutdown";
+    if (gameWindow.isDestroyed()) return "failed";
     logger.log(`[StartPoe2KakaoHandler] Loading Kakao URL: ${candidate.url}`);
 
     try {
       await gameWindow.loadURL(candidate.url);
-      return candidate;
+      return isShutdownRequested() ? "shutdown" : "loaded";
     } catch (err: unknown) {
+      if (isShutdownRequested()) return "shutdown";
+      if (gameWindow.isDestroyed()) return "failed";
       const error = err as Error & { code?: number };
 
       // ERR_ABORTED (-3) is expected when Electron hands off a custom protocol to the OS.
@@ -175,7 +193,7 @@ async function loadFirstAvailableCandidate(
         logger.log(
           "[StartPoe2KakaoHandler] Navigation aborted (-3) as expected for custom protocol launch. Success.",
         );
-        return candidate;
+        return "loaded";
       }
 
       logger.warn(
@@ -186,5 +204,5 @@ async function loadFirstAvailableCandidate(
   }
 
   logger.error("[StartPoe2KakaoHandler] All Kakao start URLs failed to load.");
-  return null;
+  return "failed";
 }

@@ -17,7 +17,7 @@ import {
 } from "electron";
 import JSZip from "jszip";
 
-import { registerShutdownHandlers } from "./app-shutdown";
+import { isShutdownRequested, registerShutdownHandlers } from "./app-shutdown";
 import { ContextProvider } from "./context-provider";
 import { eventBus } from "./events/EventBus";
 import { registerCoreEventHandlers } from "./events/register-handlers";
@@ -345,6 +345,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     }
   },
   (ids, successorId) => {
+    if (isQuitting) return;
     const successorContents = webContents.fromId(successorId);
     const successor =
       successorContents && BrowserWindow.fromWebContents(successorContents);
@@ -358,11 +359,21 @@ const kakaoChallengeGate = new KakaoChallengeGate(
         hideAutomationWindow(win, "automation-task-replaced");
         // window.open children normally die with their opener. Empty the retired
         // document now, and close its window only after the successor is finished.
-        void wc!.loadURL("about:blank").catch(() => {
-          logger.warn(`[Cloudflare] Could not empty retired window ${win.id}.`);
-        });
+        if (!isShutdownRequested()) {
+          void wc!.loadURL("about:blank").catch(() => {
+            if (!isShutdownRequested()) {
+              logger.warn(
+                `[Cloudflare] Could not empty retired window ${win.id}.`,
+              );
+            }
+          });
+        }
         const closeRetired = () => {
-          if (!win.isDestroyed() && retiredAutomationWindows.has(win))
+          if (
+            !isQuitting &&
+            !win.isDestroyed() &&
+            retiredAutomationWindows.has(win)
+          )
             win.close();
         };
         if (successor && !successor.isDestroyed())
@@ -372,6 +383,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     }
   },
   (id) => {
+    if (isQuitting) return;
     const wc = webContents.fromId(id);
     const win = wc && BrowserWindow.fromWebContents(wc);
     if (!win || win.isDestroyed() || !kakaoChallengeGate.isVisible(id)) return;
@@ -500,10 +512,11 @@ app.on("web-contents-created", (_, wc) => {
  * preventing clipping on sites that use internal scroll containers.
  */
 async function resizeToFitContent(win: BrowserWindow) {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || isQuitting) return;
 
   // Wait for dynamic layouts to stabilize
   await new Promise((resolve) => setTimeout(resolve, 100));
+  if (win.isDestroyed() || isQuitting) return;
 
   try {
     const dimensions = await win.webContents.executeJavaScript(`
@@ -520,6 +533,7 @@ async function resizeToFitContent(win: BrowserWindow) {
         return { width: maxW, height: maxH };
       })();
     `);
+    if (win.isDestroyed() || isQuitting) return;
 
     if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
       // Add a small safety margin to prevent scrollbars from appearing
@@ -555,6 +569,8 @@ function setValidationMode(active: boolean) {
     )
   ) {
     validationTimeout = setTimeout(() => {
+      // Cookie persistence can fail. Keep the one-shot timeout active until final quit.
+      if (isQuitting) return;
       if (
         validationOwnerWebContentsId !== null &&
         kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
@@ -610,6 +626,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
   }
 
   automationTimeout = setTimeout(async () => {
+    if (isQuitting) return;
     if (
       lastActiveAutomationWebContentsId !== null &&
       kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
@@ -658,6 +675,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       // [v22] Adjust size with 0.1s delay
       targetWindow.show();
       await resizeToFitContent(targetWindow);
+      if (targetWindow.isDestroyed() || isQuitting) return;
       targetWindow.center();
       targetWindow.focus();
       targetWindow.moveTop();
@@ -667,6 +685,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
         mainWindow,
         debugWindow,
       });
+      if (targetWindow.isDestroyed() || isQuitting) return;
       // Use native dialog to avoid blocking the renderer thread (v9)
       try {
         const displayUrl = currentUrl.includes("?")
@@ -1780,7 +1799,7 @@ const isNavigating = new Set<string>();
 // --- Account Validation Engine ---
 
 async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
-  if (serviceId !== "Kakao Games") return; // GGG not implemented yet
+  if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
 
   if (
     isNavigating.has(serviceId) ||
@@ -1816,6 +1835,7 @@ async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
       // DO NOT show window yet
       await gw.loadURL(targetUrl);
     } catch (error: unknown) {
+      if (isShutdownRequested()) return;
       const err = error as NodeJS.ErrnoException;
       // Error code -3 is ERR_ABORTED, -2 is ERR_FAILED
       if (
@@ -1857,6 +1877,7 @@ function handleManualLoginNavigationError(
   source: "kept redirect URL" | "standard home URL",
   error: unknown,
 ) {
+  if (isShutdownRequested()) return;
   if (isExpectedNavigationAbort(error)) {
     logger.log(
       `[Account] ${source} navigation interrupted (expected during manual login).`,
@@ -1873,7 +1894,7 @@ function handleManualLoginNavigationError(
 ipcMain.on(
   "account:show-login-window",
   (_event, serviceId: AppConfig["serviceChannel"]) => {
-    if (serviceId !== "Kakao Games") return;
+    if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
 
     logger.log("[Account] Explicitly showing login window by user request.");
     setValidationMode(false); // Switch to manual mode so preload stops suppressing visibility
@@ -2005,8 +2026,13 @@ ipcMain.on(
 
 // --- Shared Window Open Handler Factory ---
 const createHandleWindowOpen =
-  (parentWebContentsId: number, parentPartition?: string) =>
+  (
+    parentWebContentsId: number,
+    parentPartition?: string,
+    isKakao = parentPartition === KAKAO_PARTITION,
+  ) =>
   (details: Electron.HandlerDetails) => {
+    if (isKakao && isShutdownRequested()) return { action: "deny" as const };
     logger.log(
       `[Main] Window Open Request: ${details.url} (ParentWC: ${parentWebContentsId}, Partition: ${parentPartition || "default"})`,
     );
@@ -2075,6 +2101,7 @@ function hideAutomationWindow(window: BrowserWindow, reason: string) {
 ipcMain.on(
   "window-visibility-request",
   async (event, isVisible: boolean, documentId?: number | null) => {
+    if (isQuitting) return;
     logKakaoDiagnostic(event.sender.id, "visibility.request", {
       receivedDocumentId: documentId ?? null,
       requestedVisible: isVisible,
@@ -2115,6 +2142,7 @@ ipcMain.on(
       });
       // [v22] Adjust size with 0.1s delay
       await resizeToFitContent(window);
+      if (window.isDestroyed() || isQuitting) return;
       window.center();
       window.focus();
       window.moveTop();
@@ -2161,6 +2189,7 @@ let appContext: AppContext;
 
 // Helper to ensure game window exists or create it
 const ensureGameWindow = (options?: { service: string }) => {
+  if (isShutdownRequested()) return null;
   if (!gameWindow || gameWindow.isDestroyed()) {
     const service = options?.service || "Kakao Games"; // Default to Kakao for now
     let partition = PARTITIONS.KAKAO;
@@ -3246,6 +3275,7 @@ ipcMain.on(
       const gameId = launchContext?.gameId ?? config.activeGame;
       const serviceId = launchContext?.serviceId ?? config.serviceChannel;
       if (serviceId === "Kakao Games") {
+        if (isShutdownRequested()) return;
         didReportKakaoStartFailure = false;
         startAutomationDumpSession({
           gameId,
@@ -3495,7 +3525,19 @@ app.on("browser-window-created", (_, window) => {
   const webContents = window.webContents as unknown as ExtendedWebContents;
   const webPrefs = webContents.getWebPreferences?.();
   const currentPartition = webPrefs?.partition;
-  if (window.webContents.session === session.fromPartition(KAKAO_PARTITION)) {
+  const isKakaoWindow =
+    window.webContents.session === session.fromPartition(KAKAO_PARTITION);
+  if (isKakaoWindow) {
+    const preventNavigationDuringShutdown = (
+      event: Electron.Event<{ isMainFrame: boolean }>,
+    ) => {
+      if (event.isMainFrame && isShutdownRequested()) event.preventDefault();
+    };
+    window.webContents.on(
+      "will-frame-navigate",
+      preventNavigationDuringShutdown,
+    );
+    window.webContents.on("will-redirect", preventNavigationDuringShutdown);
     const diagnosticId = window.webContents.id;
     const diagnosticWindowId = window.id;
     window.on("show", () =>
@@ -3521,7 +3563,11 @@ app.on("browser-window-created", (_, window) => {
 
   // Propagate the trigger context from opener to the new window
   window.webContents.setWindowOpenHandler(
-    createHandleWindowOpen(window.webContents.id, currentPartition),
+    createHandleWindowOpen(
+      window.webContents.id,
+      currentPartition,
+      isKakaoWindow,
+    ),
   );
 
   // [Fix] Update gameWindow reference to track the latest active automation window
@@ -3557,6 +3603,7 @@ app.on("browser-window-created", (_, window) => {
   }
   // [Log] Monitor Popup Closing
   window.on("close", () => {
+    if (isShutdownRequested()) return;
     // Skip Main/Debug windows (handled separately)
     if (window === mainWindow || window === debugWindow) return;
 
@@ -3576,6 +3623,7 @@ app.on("browser-window-created", (_, window) => {
 
   // 2. Monitor Navigation for dynamic visibility
   const checkAndShow = () => {
+    if (isKakaoWindow && isQuitting) return;
     // CRITICAL: Do not hide the Main UI Window or Debug Console!
     if (mainWindow && window === mainWindow) return;
     if (debugWindow && window === debugWindow) return;
@@ -3625,6 +3673,7 @@ app.on("browser-window-created", (_, window) => {
   window.webContents.on("did-finish-load", () => {
     if (!window.isDestroyed()) {
       checkAndShow();
+      if (isKakaoWindow && isShutdownRequested()) return;
       // Seeding context to new windows if we are in a launch session
       const activeSessionContext = gameSessionTracker.getActiveSessionContext();
       if (activeSessionContext) {
@@ -3734,6 +3783,13 @@ registerShutdownHandlers(
   installDownloadedForRelaunch,
   (saveTrigger, saveResult) =>
     logKakaoDiagnostic(null, "session.save", { saveTrigger, saveResult }),
+  (window) => {
+    if (window === mainWindow) return "main";
+    if (window === debugWindow) return "debug";
+    if (window.webContents.session === session.fromPartition(KAKAO_PARTITION))
+      return "kakao";
+    return "other";
+  },
 );
 
 app.on("window-all-closed", () => {

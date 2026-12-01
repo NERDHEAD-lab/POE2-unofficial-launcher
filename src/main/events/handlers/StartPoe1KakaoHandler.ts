@@ -3,6 +3,8 @@ import {
   type KakaoGameStartUrlCandidate,
 } from "../../../shared/kakao-url-policy";
 import { AppConfig } from "../../../shared/types";
+import { isShutdownRequested } from "../../app-shutdown";
+import { createKakaoStartShutdownGuard } from "../../game/kakao-start-shutdown";
 import { extractKakaoMaintenanceInfoFromWebContents } from "../../kakao/maintenance-info";
 import { logger } from "../../utils/logger";
 import { eventBus } from "../EventBus";
@@ -40,6 +42,7 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
 
   // 'event' is automatically inferred as UIGameStartEvent
   handle: async (event, context) => {
+    if (isShutdownRequested()) return;
     // 2. Ensure Game Window (Kakao)
     const gameWindow = context.ensureGameWindow({ service: "Kakao Games" });
     context.gameWindow = gameWindow; // Sync logic
@@ -48,6 +51,10 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
       `[StartPoe1KakaoHandler] Condition Met! Starting POE1 Kakao Process...`,
     );
     context.disableValidationMode();
+    const interruptedByShutdown = createKakaoStartShutdownGuard(
+      "POE1",
+      context,
+    );
 
     eventBus.emit<GameStatusChangeEvent>(
       EventType.GAME_STATUS_CHANGE,
@@ -80,12 +87,17 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
       global.setNavigationTrigger(gameWindow.webContents.id, "GAME_START_POE1");
     }
 
-    const loadedCandidate = await loadFirstAvailableCandidate(
+    const navigation = await loadFirstAvailableCandidate(
       gameWindow,
       targetCandidates,
     );
+    if (
+      interruptedByShutdown(navigation === "shutdown") ||
+      gameWindow.isDestroyed()
+    )
+      return;
 
-    if (!loadedCandidate) {
+    if (navigation === "failed") {
       eventBus.emit<GameStatusChangeEvent>(
         EventType.GAME_STATUS_CHANGE,
         context,
@@ -102,6 +114,7 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
     const maintenanceInfo = await extractKakaoMaintenanceInfoFromWebContents(
       gameWindow.webContents,
     );
+    if (interruptedByShutdown() || gameWindow.isDestroyed()) return;
 
     if (maintenanceInfo) {
       logger.log(
@@ -117,6 +130,7 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
           serviceId: "Kakao Games",
         },
       );
+      if (interruptedByShutdown()) return;
       eventBus.emit<GameStatusChangeEvent>(
         EventType.GAME_STATUS_CHANGE,
         context,
@@ -146,7 +160,7 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
     );
 
     // Using simple explicit wait or just verify not destroyed
-    if (!gameWindow.isDestroyed()) {
+    if (!interruptedByShutdown() && !gameWindow.isDestroyed()) {
       gameWindow.webContents.send("execute-game-start", {
         gameId: "POE1",
         serviceId: "Kakao Games",
@@ -160,14 +174,18 @@ export const StartPoe1KakaoHandler: EventHandler<UIEvent> = {
 async function loadFirstAvailableCandidate(
   gameWindow: BrowserWindow,
   candidates: KakaoGameStartUrlCandidate[],
-): Promise<KakaoGameStartUrlCandidate | null> {
+): Promise<"loaded" | "failed" | "shutdown"> {
   for (const candidate of candidates) {
+    if (isShutdownRequested()) return "shutdown";
+    if (gameWindow.isDestroyed()) return "failed";
     logger.log(`[StartPoe1KakaoHandler] Loading Kakao URL: ${candidate.url}`);
 
     try {
       await gameWindow.loadURL(candidate.url);
-      return candidate;
+      return isShutdownRequested() ? "shutdown" : "loaded";
     } catch (error) {
+      if (isShutdownRequested()) return "shutdown";
+      if (gameWindow.isDestroyed()) return "failed";
       logger.warn(
         `[StartPoe1KakaoHandler] Failed to load Kakao URL: ${candidate.url}`,
         error,
@@ -176,5 +194,5 @@ async function loadFirstAvailableCandidate(
   }
 
   logger.error("[StartPoe1KakaoHandler] All Kakao start URLs failed to load.");
-  return null;
+  return "failed";
 }

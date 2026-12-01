@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: mocks.app,
+  BrowserWindow: { getAllWindows: () => [] },
   autoUpdater: mocks.nativeUpdater,
   ipcMain: { on: mocks.ipcOn },
   session: { fromPartition: () => ({ cookies: { flushStore: mocks.flush } }) },
@@ -63,7 +64,7 @@ vi.mock("../kakao/automation-page-dump", () => ({
   discardAutomationDumpSession: vi.fn(),
 }));
 vi.mock("../services/ServiceManager", () => ({
-  serviceManager: { stopAll: mocks.stop },
+  serviceManager: { get: () => undefined, stopAll: mocks.stop },
 }));
 
 vi.mock("electron-updater", () => ({
@@ -150,6 +151,7 @@ async function loadUpdateHandler() {
     vi.fn(),
     handler.installDownloadedForRelaunch,
     mocks.saveDiagnostic,
+    () => "other",
   );
   return handler;
 }

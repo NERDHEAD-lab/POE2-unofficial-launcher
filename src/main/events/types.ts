@@ -489,7 +489,7 @@ export interface AppContext {
   // Keep legacy individual field for now to avoid massive refactoring,
   // but typed properly to avoid 'any' lint warnings.
   processWatcher?: IProcessWatcher;
-  ensureGameWindow: (options?: { service: string }) => BrowserWindow;
+  ensureGameWindow: (options?: { service: string }) => BrowserWindow | null;
   getConfig: (key?: string) => unknown;
   isForcedVisible?: (windowId: number) => boolean;
   hideAutomationWindow?: (window: BrowserWindow, reason: string) => void;

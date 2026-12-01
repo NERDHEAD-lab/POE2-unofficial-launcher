@@ -1,13 +1,20 @@
 import { app, dialog, ipcMain, session } from "electron";
 
+import {
+  createShutdownDiagnostics,
+  type ShutdownTrigger,
+  type ShutdownWindowRole,
+} from "./app-shutdown-diagnostics";
 import { discardAutomationDumpSession } from "./kakao/automation-page-dump";
 import { KAKAO_PARTITION } from "./kakao/session";
 import { serviceManager } from "./services/ServiceManager";
 import { logger } from "./utils/logger";
 import { PowerShellManager } from "./utils/powershell";
 
+import type { ProcessWatcher } from "./services/ProcessWatcher";
+import type { BrowserWindow } from "electron";
+
 let preparation: Promise<void> | undefined;
-type ShutdownTrigger = "quit" | "relaunch" | "install";
 type ExitAction = (allowQuit: () => void) => void;
 type SaveResult = "started" | "saved" | "failed" | "timeout";
 type SaveDiagnostic = (trigger: ShutdownTrigger, result: SaveResult) => void;
@@ -15,6 +22,15 @@ let saveDiagnostic: SaveDiagnostic | undefined;
 let pending: { trigger: ShutdownTrigger; finish: ExitAction } | undefined;
 let exitCommitted = false;
 let quitAllowed = false;
+let diagnostics: ReturnType<typeof createShutdownDiagnostics> | undefined;
+
+export function isShutdownRequested(): boolean {
+  return pending !== undefined || exitCommitted;
+}
+
+function getProcessWatcher() {
+  return serviceManager.get<ProcessWatcher>("ProcessWatcher");
+}
 
 function reportSave(trigger: ShutdownTrigger, result: SaveResult): void {
   try {
@@ -78,6 +94,12 @@ export function prepareForShutdown(
     reportSave(trigger, "saved");
     logger.log("[Shutdown] Login cookies saved. Stopping services...");
 
+    // Quiesce polling even if a dump or another service uses up the cleanup budget.
+    try {
+      getProcessWatcher()?.stop();
+    } catch (error) {
+      logger.error("[Shutdown] Failed to stop process monitoring:", error);
+    }
     try {
       await withTimeout(stopServices(), 5_000, "Service cleanup");
     } catch (error) {
@@ -109,16 +131,27 @@ export async function requestShutdown(
     if (pending.trigger === "relaunch" && trigger === "install") {
       pending.trigger = trigger;
       pending.finish = finish;
+      diagnostics?.supersede(trigger);
     }
     return;
   }
   const request = { trigger, finish };
   pending = request;
+  diagnostics?.start(trigger);
   try {
     await prepareForShutdown(trigger);
   } catch (error) {
     pending = undefined;
+    diagnostics?.cancel();
     logger.error("[Shutdown] Cancelled before cookie persistence:", error);
+    try {
+      getProcessWatcher()?.wakeUp("shutdown cancelled");
+    } catch (wakeError) {
+      logger.error(
+        "[Shutdown] Failed to resume process monitoring:",
+        wakeError,
+      );
+    }
     const messages = {
       quit: [
         "종료하지 못했습니다",
@@ -138,6 +171,8 @@ export async function requestShutdown(
     return;
   }
   exitCommitted = true;
+  pending = undefined;
+  diagnostics?.commit();
   request.finish(() => {
     quitAllowed = true;
   });
@@ -147,8 +182,10 @@ export function registerShutdownHandlers(
   setQuitting: (quitting: boolean) => void,
   installDownloaded: (allowQuit: () => void) => boolean,
   diagnostic: SaveDiagnostic,
+  windowRole: (window: BrowserWindow) => ShutdownWindowRole,
 ): void {
   saveDiagnostic = diagnostic;
+  diagnostics = createShutdownDiagnostics(windowRole);
   ipcMain.on("app:relaunch", () =>
     requestShutdown("relaunch", (allowQuit) => {
       if (installDownloaded(allowQuit)) return;
@@ -166,7 +203,9 @@ export function registerShutdownHandlers(
   );
   app.on("before-quit", (event) => {
     if (quitAllowed || !app.isReady()) {
+      if (!isShutdownRequested()) diagnostics?.start("quit");
       setQuitting(true);
+      diagnostics?.report("before-quit-allowed");
       return;
     }
 
@@ -177,5 +216,6 @@ export function registerShutdownHandlers(
       allowQuit();
       app.quit();
     });
+    diagnostics?.report("before-quit-deferred");
   });
 }

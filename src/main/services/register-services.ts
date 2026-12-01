@@ -1,3 +1,4 @@
+import { isShutdownRequested } from "../app-shutdown";
 import { EventNotificationService } from "./EventNotificationService";
 import { LogWatcher } from "./LogWatcher";
 import { PatchReservationService } from "./PatchReservationService";
@@ -10,7 +11,7 @@ import type { AppContext } from "../events/types";
 
 export function registerCoreServices(appContext: AppContext) {
   serviceManager.register(themeCacheManager);
-  serviceManager.register(new ProcessWatcher(appContext));
+  serviceManager.register(new ProcessWatcher(appContext, isShutdownRequested));
   serviceManager.register(new LogWatcher(appContext));
   serviceManager.register(new PatchReservationService(appContext));
   serviceManager.register(new UpdateSchedulerService(appContext));
