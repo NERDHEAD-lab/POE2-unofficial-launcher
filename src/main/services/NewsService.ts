@@ -1,6 +1,7 @@
 import Store from "electron-store";
 import { parse } from "node-html-parser";
 
+import { NEWS_REFRESH_LOG_TYPE } from "../../shared/debug-log-policy";
 import { isKakaoInspectionUrlString } from "../../shared/kakao-url-policy";
 import {
   MAX_NEWS_COUNT,
@@ -30,9 +31,12 @@ import { Logger } from "../utils/logger";
 
 type ForumNewsCategory = Extract<NewsCategory, "notice" | "patch-notes">;
 
-type NewsRefreshContext = {
+type NewsSelection = {
   game: AppConfig["activeGame"];
   service: AppConfig["serviceChannel"];
+};
+
+type NewsRefreshContext = NewsSelection & {
   reason?: string;
   force?: boolean;
 };
@@ -50,18 +54,29 @@ type NewsRefreshSource =
       key: "dev-notice";
     };
 
-type FetchResult = {
-  items: NewsItem[];
-  changed: boolean;
-  refreshed: boolean;
+type SourceRefreshResult = { changed: boolean } | { failure: Error };
+
+type NewsRefreshBatch = {
+  requests: Map<string, Promise<SourceRefreshResult>>;
+  done: Promise<Set<string>>;
+  manual: boolean;
 };
 
+class NewsFetchError extends Error {}
+
+class NewsRefreshError extends AggregateError {
+  constructor(
+    failures: Error[],
+    readonly changed: Set<string>,
+  ) {
+    super(failures, failures.map((failure) => failure.message).join("\n"));
+  }
+}
+
 const DEV_NOTICE_KEY = "dev-notice";
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const FORUM_REFRESH_CATEGORIES: ForumNewsCategory[] = ["notice", "patch-notes"];
-const FORUM_REFRESH_COMBINATIONS: Array<{
-  game: AppConfig["activeGame"];
-  service: AppConfig["serviceChannel"];
-}> = [
+const FORUM_REFRESH_COMBINATIONS: NewsSelection[] = [
   { game: "POE1", service: "GGG" },
   { game: "POE2", service: "GGG" },
   { game: "POE1", service: "Kakao Games" },
@@ -82,20 +97,17 @@ export class NewsService {
   private generation = 0;
   private selectionRevision = 0;
   private viewRevision = 0;
-  private selectedContext: {
-    game: AppConfig["activeGame"];
-    service: AppConfig["serviceChannel"];
-  } | null = null;
+  private selectedContext: NewsSelection | null = null;
   private baselineRead = new Set<string>();
   private baselineLegacy = new Set<string>();
   private explicitReads = new Set<string>();
-  private hasPendingRefresh = false;
-  private lastConfig: {
-    game: AppConfig["activeGame"];
-    service: AppConfig["serviceChannel"];
-  } | null = null;
-  private fetchLock: Set<string> = new Set();
+  private refreshBatch: NewsRefreshBatch | null = null;
+  private lastFailedAt = new Map<string, number>();
   private logger = new Logger({ type: "NEWS_SERVICE", typeColor: "#ce9178" });
+  private refreshLogger = new Logger({
+    type: NEWS_REFRESH_LOG_TYPE,
+    typeColor: "#ce9178",
+  });
 
   constructor() {
     this.store = new Store<NewsServiceState>({
@@ -127,38 +139,35 @@ export class NewsService {
     this.explicitReads.clear();
   }
 
-  setSelectedContext(context: {
-    game: AppConfig["activeGame"];
-    service: AppConfig["serviceChannel"];
-  }) {
+  private updateSelectedContext(context: NewsSelection): boolean {
     if (
       this.selectedContext?.game === context.game &&
       this.selectedContext.service === context.service
     )
-      return;
+      return false;
     this.selectedContext = { game: context.game, service: context.service };
-    this.lastConfig = { ...this.selectedContext };
     this.selectionRevision++;
+    return true;
+  }
+
+  setSelectedContext(context: NewsSelection) {
+    if (!this.updateSelectedContext(context)) return;
     this.emitUpdated();
+    if (this.isActive) void this.refreshDue({ reason: "selection" });
   }
 
   setActive(isActive: boolean, context?: NewsRefreshContext) {
-    if (context) this.setSelectedContext(context);
+    const selectionChanged = context && this.updateSelectedContext(context);
     const changed = this.isActive !== isActive;
     if (isActive && changed) {
       this.generation++;
       this.captureReadBaseline();
     }
     this.isActive = isActive;
-    if (changed) this.emitUpdated();
-    if (!isActive) {
-      this.hasPendingRefresh = true;
-      return;
+    if (changed || selectionChanged) this.emitUpdated();
+    if (isActive && this.selectedContext) {
+      void this.refreshDue({ reason: context?.reason ?? "resume" });
     }
-    const refresh = this.hasPendingRefresh || Boolean(context);
-    this.hasPendingRefresh = false;
-    if (refresh)
-      void this.refreshDue({ ...context, reason: context?.reason ?? "resume" });
   }
 
   getView(
@@ -234,70 +243,139 @@ export class NewsService {
   }
 
   async refreshDue(context?: Partial<NewsRefreshContext>): Promise<boolean> {
-    const sources = this.getRefreshSources(context);
-    const dueSources = sources.filter((source) =>
-      context?.force ? true : this.isRefreshDue(source.key),
+    if (!this.isActive && !context?.force) return false;
+    const dueSources = this.getRefreshSources(context).filter(
+      (source) =>
+        context?.force ||
+        this.refreshBatch?.requests.has(source.key) ||
+        this.isRefreshDue(source.key),
     );
-
-    if (dueSources.length === 0) {
-      this.hasPendingRefresh = false;
-      return false;
-    }
-
-    if (!this.isActive && !context?.force) {
-      this.hasPendingRefresh = true;
-      this.logger.log(
-        `News refresh deferred (${context?.reason ?? "timer"}): launcher inactive.`,
-      );
-      return false;
-    }
-
-    this.logger.log(
-      `News refresh started (${context?.reason ?? "manual"}): ${dueSources
-        .map((source) => source.key)
-        .join(", ")}`,
+    if (dueSources.length === 0) return false;
+    const changed = await this.queueRefresh(
+      dueSources,
+      context?.reason ?? "timer",
     );
-
-    const results = await Promise.all(
-      dueSources.map((source) => this.refreshSource(source)),
-    );
-    const changed = results.some((result) => result.changed);
-    const refreshed = results.some((result) => result.refreshed);
-
-    this.hasPendingRefresh = false;
-    if (refreshed) {
-      this.emitUpdated();
-    }
-
-    return changed;
+    return dueSources.some((source) => changed.has(source.key));
   }
 
   async refreshAllNews(): Promise<boolean> {
-    const sources = this.getAllRefreshSources();
-
-    this.logger.log(
-      `News refresh started (manual): ${sources
-        .map((source) => source.key)
-        .join(", ")}`,
+    const changed = await this.queueRefresh(
+      this.getAllRefreshSources(),
+      "manual",
+      true,
     );
+    return changed.size > 0;
+  }
 
-    const results = await Promise.all(
-      sources.map((source) => this.refreshSource(source)),
-    );
-    const changed = results.some((result) => result.changed);
-    this.hasPendingRefresh = false;
+  private queueRefresh(
+    sources: NewsRefreshSource[],
+    reason: string,
+    manual = false,
+  ): Promise<Set<string>> {
+    if (!this.refreshBatch) {
+      const batch: NewsRefreshBatch = {
+        requests: new Map(),
+        done: Promise.resolve()
+          .then(() => this.finishRefresh(batch))
+          .catch((error: unknown) => {
+            if (!(error instanceof NewsRefreshError)) throw error;
+            this.refreshLogger.error(error.message);
+            return error.changed;
+          }),
+        manual: false,
+      };
+      this.refreshBatch = batch;
+    }
+    const batch = this.refreshBatch;
+    batch.manual ||= manual;
 
-    // Manual refresh should update timestamps in the renderer even when content is unchanged.
-    this.emitUpdated();
+    const added = sources.filter((source) => !batch.requests.has(source.key));
+    if (added.length) {
+      this.logger.log(
+        `News refresh (${reason}): ${added.map((source) => source.key).join(", ")}`,
+      );
+      for (const source of added) {
+        batch.requests.set(source.key, this.refreshSource(source));
+      }
+    }
+    return batch.done;
+  }
 
+  private async finishRefresh(batch: NewsRefreshBatch): Promise<Set<string>> {
+    // Keep settled keys in the batch while any other source is still running.
+    // A selection or manual refresh can add more sources during that wait.
+    let entries: [string, Promise<SourceRefreshResult>][];
+    let results: SourceRefreshResult[];
+    do {
+      entries = [...batch.requests];
+      results = await Promise.all(entries.map(([, request]) => request));
+    } while (entries.length !== batch.requests.size);
+    this.refreshBatch = null;
+
+    const changed = new Set<string>();
+    const failures: Error[] = [];
+    for (const [index, result] of results.entries()) {
+      if ("failure" in result) {
+        failures.push(result.failure);
+      } else if (result.changed) {
+        changed.add(entries[index][0]);
+      }
+    }
+
+    if (batch.manual || failures.length < results.length) this.emitUpdated();
+    if (failures.length) throw new NewsRefreshError(failures, changed);
     return changed;
+  }
+
+  private async refreshSource(
+    source: NewsRefreshSource,
+  ): Promise<SourceRefreshResult> {
+    try {
+      const changed =
+        source.kind === "dev"
+          ? await this.fetchDevNoticeList()
+          : await this.fetchForumList(source);
+      this.markRefreshed(source.key);
+      this.lastFailedAt.delete(source.key);
+      return { changed };
+    } catch (error) {
+      this.lastFailedAt.set(source.key, Date.now());
+      const label =
+        source.kind === "dev"
+          ? "개발자 공지사항"
+          : `${source.game} ${source.service === "Kakao Games" ? "카카오게임즈" : "GGG"} ${source.category === "notice" ? "공지사항" : "패치노트"}`;
+      // Only include our own error messages, never response bodies or URL data.
+      const reason =
+        error instanceof NewsFetchError
+          ? error.message
+          : "게시판 데이터를 처리할 수 없습니다.";
+      return { failure: new Error(`${label}: ${reason}`) };
+    }
+  }
+
+  private async readList(source: NewsRefreshSource): Promise<NewsItem[]> {
+    if (
+      this.refreshBatch?.requests.has(source.key) ||
+      this.isRefreshDue(source.key)
+    ) {
+      await this.queueRefresh([source], "read");
+    }
+    return this.getCacheItems(source.key);
+  }
+
+  private isRefreshDue(key: string): boolean {
+    const lastAttempt = Math.max(
+      this.getLastUpdatedAt(key) ?? -Infinity,
+      this.lastFailedAt.get(key) ?? -Infinity,
+    );
+    return Date.now() - lastAttempt >= NEWS_REFRESH_INTERVAL;
   }
 
   private getRefreshSources(
     context?: Partial<NewsRefreshContext>,
   ): NewsRefreshSource[] {
-    const game = context?.game ?? this.lastConfig?.game;
-    const service = context?.service ?? this.lastConfig?.service;
+    const game = context?.game ?? this.selectedContext?.game;
+    const service = context?.service ?? this.selectedContext?.service;
     const sources: NewsRefreshSource[] = [{ kind: "dev", key: DEV_NOTICE_KEY }];
 
     if (!game || !service) {
@@ -333,27 +411,6 @@ export class NewsService {
     }
 
     return sources;
-  }
-
-  private isRefreshDue(key: string): boolean {
-    const lastRefreshedAt = this.getLastUpdatedAt(key) ?? 0;
-    return Date.now() - lastRefreshedAt >= NEWS_REFRESH_INTERVAL;
-  }
-
-  private async refreshSource(source: NewsRefreshSource): Promise<FetchResult> {
-    if (source.kind === "dev") {
-      return this.fetchDevNoticeList({ notify: false });
-    }
-
-    return this.fetchNewsListWithResult(
-      source.game,
-      source.service,
-      source.category,
-      {
-        notify: false,
-        updateLastConfig: false,
-      },
-    );
   }
 
   private getForumKey(
@@ -410,23 +467,51 @@ export class NewsService {
   private async fetchWithRetry(
     url: string,
     options: RequestInit,
-    retries = 3,
-  ): Promise<Response> {
-    for (let i = 0; i < retries; i++) {
-      try {
-        const response = await fetch(url, {
-          ...options,
-          signal: AbortSignal.timeout(15000), // Increased to 15s timeout
+    sourceKey?: string,
+  ): Promise<{ body: string; url: string }> {
+    const maxAttempts = 3;
+    for (let attempt = 1; ; attempt++) {
+      const signal = AbortSignal.timeout(15000);
+      const result = await fetch(url, { ...options, signal })
+        .then(async (response) =>
+          response.ok
+            ? { body: await response.text(), url: response.url }
+            : response,
+        )
+        .catch((error: unknown) => {
+          const timedOut =
+            signal.aborted ||
+            (error instanceof Error && error.name === "TimeoutError");
+          return new NewsFetchError(
+            timedOut
+              ? "요청 시간이 초과되었습니다."
+              : "네트워크 연결에 실패했습니다.",
+          );
         });
-        if (response.ok) return response;
-        if (i === retries - 1) throw new Error(`HTTP ${response.status}`);
-      } catch (error) {
-        if (i === retries - 1) throw error;
-        this.logger.warn(`Retry ${i + 1}/${retries} for ${url}`);
-        await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)));
+      if (result instanceof NewsFetchError) {
+        if (attempt === maxAttempts) throw result;
+      } else if ("ok" in result) {
+        const { status } = result;
+        await result.body?.cancel().catch(() => undefined);
+        if (!RETRYABLE_HTTP_STATUSES.has(status) || attempt === maxAttempts) {
+          if (sourceKey && result.url && URL.canParse(result.url)) {
+            this.logger.warn(
+              `News board HTTP failure (${sourceKey}, HTTP ${status}, host=${new URL(result.url).hostname}, redirected=${result.redirected}).`,
+            );
+          }
+          const reason =
+            status === 403 ? "접근이 거부되었습니다" : "요청이 실패했습니다";
+          throw new NewsFetchError(`${reason} (HTTP ${status})`);
+        }
+      } else {
+        return result;
       }
+
+      this.logger.warn(
+        `Retrying news request (${attempt}/${maxAttempts - 1}).`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
     }
-    throw new Error("Max retries reached");
   }
 
   async fetchNewsList(
@@ -442,140 +527,51 @@ export class NewsService {
       return [];
     }
 
-    const result = await this.fetchNewsListWithResult(game, service, category);
-    return result.items;
+    const key = this.getForumKey(game, service, category);
+    if (!NEWS_URL_MAP[key]) return [];
+    return this.readList({ kind: "forum", key, game, service, category });
   }
 
-  private async fetchNewsListWithResult(
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: ForumNewsCategory,
-    options: { notify?: boolean; updateLastConfig?: boolean } = {},
-  ): Promise<FetchResult> {
-    const notify = options.notify ?? true;
-    const updateLastConfig = options.updateLastConfig ?? true;
-
-    if (updateLastConfig) {
-      this.lastConfig = { game, service };
-    }
-
-    const key = this.getForumKey(game, service, category);
+  private async fetchForumList({
+    game,
+    service,
+    category,
+    key,
+  }: Extract<NewsRefreshSource, { kind: "forum" }>): Promise<boolean> {
     const url = NEWS_URL_MAP[key];
-
-    if (!url) return { items: [], changed: false, refreshed: false };
-
-    if (this.fetchLock.has(key)) {
-      this.logger.log(`Fetch already in progress for ${key}. Skipping.`);
-      return {
-        items: this.getCacheItems(key),
-        changed: false,
-        refreshed: false,
-      };
-    }
-
-    this.fetchLock.add(key);
     this.logger.log(`Fetching ${category} for ${service}-${game}...`);
 
-    try {
-      const response = await this.fetchWithRetry(url, {
+    const { body: html, url: responseUrl } = await this.fetchWithRetry(
+      url,
+      {
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
+      },
+      key,
+    );
+
+    const root = parse(html);
+    const finalUrl = responseUrl || url;
+    const lastReadIds = this.store.get("lastReadIds");
+    const maintenanceInfo =
+      service === "Kakao Games" || isKakaoInspectionUrlString(finalUrl)
+        ? extractKakaoMaintenanceInfoFromHtml(html, finalUrl)
+        : null;
+
+    if (maintenanceInfo) {
+      const items = [
+        createKakaoMaintenanceNewsItem(maintenanceInfo, category, lastReadIds),
+      ];
+      this.updateCache(
+        items[0].id,
+        formatKakaoMaintenanceContent(maintenanceInfo),
+      );
+
+      items.forEach((item) => {
+        item.isNew = undefined;
       });
-
-      const html = await response.text();
-      const root = parse(html);
-      const finalUrl = response.url || url;
-      const lastReadIds = this.store.get("lastReadIds");
-      const maintenanceInfo =
-        service === "Kakao Games" || isKakaoInspectionUrlString(finalUrl)
-          ? extractKakaoMaintenanceInfoFromHtml(html, finalUrl)
-          : null;
-
-      if (maintenanceInfo) {
-        const items = [
-          createKakaoMaintenanceNewsItem(
-            maintenanceInfo,
-            category,
-            lastReadIds,
-          ),
-        ];
-        this.updateCache(
-          items[0].id,
-          formatKakaoMaintenanceContent(maintenanceInfo),
-        );
-
-        items.forEach((item) => {
-          item.isNew = undefined;
-        });
-        const cachedItems = this.store.get("items")[key] || [];
-        const isChanged = JSON.stringify(cachedItems) !== JSON.stringify(items);
-
-        if (isChanged) {
-          const allItems = this.store.get("items");
-          allItems[key] = items;
-          this.store.set("items", allItems);
-
-          if (notify) this.emitUpdated();
-          this.logger.log(`Maintenance notice updated for ${key}.`);
-          this.garbageCollect();
-        }
-
-        this.markRefreshed(key);
-        return {
-          items: this.getCacheItems(key),
-          changed: isChanged,
-          refreshed: true,
-        };
-      }
-
-      let table = root.getElementById("view_forum_table");
-      if (!table) {
-        table = root.querySelector(".forumTable");
-      }
-
-      const rows = table ? table.querySelectorAll("tr") : [];
-      const items: NewsItem[] = [];
-
-      for (const row of rows) {
-        if (items.length >= MAX_NEWS_COUNT) break;
-
-        const titleAnchor = row.querySelector(".title a");
-        const dateElement = row.querySelector(".post_date");
-
-        if (titleAnchor) {
-          const title = titleAnchor.text.trim();
-          const link = titleAnchor.getAttribute("href") || "";
-
-          let date = dateElement ? dateElement.innerText.trim() : "";
-          date = date.replace(/^,\s*/, "");
-
-          const fullLink = link.startsWith("http")
-            ? link
-            : (service === "GGG" ? GGG_BASE_URL : KAKAO_BASE_URL) + link;
-
-          const idMatch = link.match(/view-thread\/(\d+)/);
-          const id = idMatch ? idMatch[1] : link;
-
-          // Detect Sticky flag
-          const isSticky = !!row.querySelector(
-            "td.flags.first div.flag.sticky",
-          );
-
-          items.push({
-            id,
-            title,
-            link: fullLink,
-            date,
-            type: category,
-            isNew: undefined,
-            isSticky,
-          });
-        }
-      }
-
-      // Check if data has changed compared to cache
       const cachedItems = this.store.get("items")[key] || [];
       const isChanged = JSON.stringify(cachedItems) !== JSON.stringify(items);
 
@@ -584,133 +580,148 @@ export class NewsService {
         allItems[key] = items;
         this.store.set("items", allItems);
 
-        // Notify UI if it was a background refresh or if we need to update
-        if (notify) this.emitUpdated();
-        this.logger.log(`News updated for ${key}. (New items detected)`);
-
-        // Run garbage collection to clean up orphaned contents
+        this.logger.log(`Maintenance notice updated for ${key}.`);
         this.garbageCollect();
       }
 
-      this.logger.log(
-        `Successfully fetched ${category} for ${service}-${game}.`,
-      );
-      this.markRefreshed(key);
-      return {
-        items: this.getCacheItems(key),
-        changed: isChanged,
-        refreshed: true,
-      };
-    } catch (error) {
-      this.logger.error(`Failed to fetch news list for ${key}:`, error);
-      return {
-        items: this.getCacheItems(key),
-        changed: false,
-        refreshed: false,
-      };
-    } finally {
-      this.fetchLock.delete(key);
+      return isChanged;
     }
+
+    const table =
+      root.getElementById("view_forum_table") ||
+      root.querySelector(".forumTable");
+    if (!table) {
+      throw new NewsFetchError("게시판 목록을 찾을 수 없습니다.");
+    }
+
+    const rows = table.querySelectorAll("tr");
+    const items: NewsItem[] = [];
+
+    for (const row of rows) {
+      if (items.length >= MAX_NEWS_COUNT) break;
+
+      const titleAnchor = row.querySelector(".title a");
+      const dateElement = row.querySelector(".post_date");
+
+      if (titleAnchor) {
+        const title = titleAnchor.text.trim();
+        const link = titleAnchor.getAttribute("href") || "";
+
+        let date = dateElement ? dateElement.innerText.trim() : "";
+        date = date.replace(/^,\s*/, "");
+
+        const fullLink = link.startsWith("http")
+          ? link
+          : (service === "GGG" ? GGG_BASE_URL : KAKAO_BASE_URL) + link;
+
+        const idMatch = link.match(/view-thread\/(\d+)/);
+        const id = idMatch ? idMatch[1] : link;
+
+        // Detect Sticky flag
+        const isSticky = !!row.querySelector("td.flags.first div.flag.sticky");
+
+        items.push({
+          id,
+          title,
+          link: fullLink,
+          date,
+          type: category,
+          isNew: undefined,
+          isSticky,
+        });
+      }
+    }
+
+    // Check if data has changed compared to cache
+    const cachedItems = this.store.get("items")[key] || [];
+    const isChanged = JSON.stringify(cachedItems) !== JSON.stringify(items);
+
+    if (isChanged) {
+      const allItems = this.store.get("items");
+      allItems[key] = items;
+      this.store.set("items", allItems);
+
+      this.logger.log(`News updated for ${key}. (New items detected)`);
+
+      // Run garbage collection to clean up orphaned contents
+      this.garbageCollect();
+    }
+
+    this.logger.log(`Successfully fetched ${category} for ${service}-${game}.`);
+    return isChanged;
   }
 
   async fetchDevNotices(): Promise<NewsItem[]> {
-    const result = await this.fetchDevNoticeList();
-    return result.items;
+    return this.readList({ kind: "dev", key: DEV_NOTICE_KEY });
   }
 
-  private async fetchDevNoticeList(
-    options: { notify?: boolean } = {},
-  ): Promise<FetchResult> {
-    const notify = options.notify ?? true;
-    const url = NEWS_URL_MAP["dev-notice"];
-    if (!url) return { items: [], changed: false, refreshed: false };
-
-    if (this.fetchLock.has(DEV_NOTICE_KEY)) {
-      this.logger.log("Fetch already in progress for dev-notice. Skipping.");
-      return {
-        items: this.getCacheItems(DEV_NOTICE_KEY),
-        changed: false,
-        refreshed: false,
-      };
-    }
-
-    this.fetchLock.add(DEV_NOTICE_KEY);
+  private async fetchDevNoticeList(): Promise<boolean> {
+    const url = NEWS_URL_MAP[DEV_NOTICE_KEY];
     this.logger.log("Fetching developer notices...");
 
+    const { body } = await this.fetchWithRetry(
+      url,
+      { headers: { "Cache-Control": "no-cache" } },
+      DEV_NOTICE_KEY,
+    );
+    let data: unknown;
     try {
-      const response = await this.fetchWithRetry(url, {
-        headers: { "Cache-Control": "no-cache" },
-      });
-      const data = await response.json();
-
-      if (!Array.isArray(data)) {
-        this.logger.warn("Dev notices data is not an array.");
-        return {
-          items: this.getCacheItems(DEV_NOTICE_KEY),
-          changed: false,
-          refreshed: false,
-        };
-      }
-
-      const items: NewsItem[] = data.map(
-        (file: {
-          title?: string;
-          url?: string;
-          date?: string;
-          priority?: boolean;
-        }) => {
-          const title = file.title || "Untitled";
-          const link = file.url || "";
-          // Use link or title as ID
-          const id = link || `dev-notice-${title}`;
-
-          return {
-            id,
-            title,
-            link,
-            date: file.date || new Date().toISOString().split("T")[0],
-            type: "dev-notice" as NewsCategory,
-            isNew: false,
-            isSticky: !!file.priority,
-          };
-        },
-      );
-
-      // Sort: Priority (Sticky) first, then by date descending
-      const sortedItems = items
-        .sort((a, b) => {
-          if (a.isSticky && !b.isSticky) return -1;
-          if (!a.isSticky && b.isSticky) return 1;
-          return new Date(b.date).getTime() - new Date(a.date).getTime();
-        })
-        .slice(0, MAX_NEWS_COUNT);
-
-      const cachedItems = this.getCacheItems(DEV_NOTICE_KEY);
-      const isChanged =
-        JSON.stringify(cachedItems) !== JSON.stringify(sortedItems);
-      const allItems = this.store.get("items");
-      allItems[DEV_NOTICE_KEY] = sortedItems;
-      this.store.set("items", allItems);
-      this.markRefreshed(DEV_NOTICE_KEY);
-
-      if (isChanged) {
-        this.logger.log(
-          `Successfully fetched ${sortedItems.length} developer notices.`,
-        );
-        if (notify) this.emitUpdated();
-      }
-
-      return { items: sortedItems, changed: isChanged, refreshed: true };
-    } catch (error) {
-      this.logger.error("Failed to fetch dev notices:", error);
-      return {
-        items: this.getCacheItems(DEV_NOTICE_KEY),
-        changed: false,
-        refreshed: false,
-      };
-    } finally {
-      this.fetchLock.delete(DEV_NOTICE_KEY);
+      data = JSON.parse(body);
+    } catch {
+      throw new NewsFetchError("개발자 공지 응답 형식을 읽을 수 없습니다.");
     }
+
+    if (!Array.isArray(data)) {
+      throw new NewsFetchError("개발자 공지 응답 형식을 읽을 수 없습니다.");
+    }
+
+    const items: NewsItem[] = data.map(
+      (file: {
+        title?: string;
+        url?: string;
+        date?: string;
+        priority?: boolean;
+      }) => {
+        const title = file.title || "Untitled";
+        const link = file.url || "";
+        // Use link or title as ID
+        const id = link || `dev-notice-${title}`;
+
+        return {
+          id,
+          title,
+          link,
+          date: file.date || new Date().toISOString().split("T")[0],
+          type: "dev-notice" as NewsCategory,
+          isNew: false,
+          isSticky: !!file.priority,
+        };
+      },
+    );
+
+    // Sort: Priority (Sticky) first, then by date descending
+    const sortedItems = items
+      .sort((a, b) => {
+        if (a.isSticky && !b.isSticky) return -1;
+        if (!a.isSticky && b.isSticky) return 1;
+        return new Date(b.date).getTime() - new Date(a.date).getTime();
+      })
+      .slice(0, MAX_NEWS_COUNT);
+
+    const cachedItems = this.getCacheItems(DEV_NOTICE_KEY);
+    const isChanged =
+      JSON.stringify(cachedItems) !== JSON.stringify(sortedItems);
+    const allItems = this.store.get("items");
+    allItems[DEV_NOTICE_KEY] = sortedItems;
+    this.store.set("items", allItems);
+
+    if (isChanged) {
+      this.logger.log(
+        `Successfully fetched ${sortedItems.length} developer notices.`,
+      );
+    }
+
+    return isChanged;
   }
 
   private updateCache(id: string, cleanHtml: string) {
@@ -732,17 +743,16 @@ export class NewsService {
   async fetchNewsContent(id: string, link: string): Promise<string> {
     this.logger.log(`Fetching content for post ${id}...`);
     try {
-      const response = await this.fetchWithRetry(link, {
+      const { body: html, url: responseUrl } = await this.fetchWithRetry(link, {
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
       });
 
-      const html = await response.text();
       const maintenanceInfo = extractKakaoMaintenanceInfoFromHtml(
         html,
-        response.url || link,
+        responseUrl || link,
       );
 
       if (maintenanceInfo) {

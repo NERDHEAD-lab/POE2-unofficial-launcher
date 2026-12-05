@@ -2421,7 +2421,13 @@ function initAppContext() {
 
 // Initialize Services
 newsService.init(() => {
-  mainWindow?.webContents.send("news-updated");
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isDestroyed()
+  ) {
+    mainWindow.webContents.send("news-updated");
+  }
 });
 
 // [Unified] DevTools Visibility Sync Logic

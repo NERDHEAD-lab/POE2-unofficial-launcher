@@ -10,6 +10,7 @@ import {
   getDebugLogNotificationTitle,
   getDebugLogPreview,
   getExceptionDebugLogs,
+  isNewsRefreshLog,
 } from "../../shared/debug-log-policy";
 import {
   promotionNotificationKey,
@@ -525,7 +526,9 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                         lineHeight: "1.45",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
+                        whiteSpace: isNewsRefreshLog(log)
+                          ? "pre-line"
+                          : "nowrap",
                       }}
                     >
                       {getDebugLogPreview(log)}

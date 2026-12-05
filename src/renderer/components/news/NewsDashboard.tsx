@@ -65,14 +65,6 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
       void loadView();
     });
     void loadView();
-    void Promise.all([
-      window.electronAPI.getNews(activeGame, serviceChannel, "notice"),
-      window.electronAPI.getNews(activeGame, serviceChannel, "patch-notes"),
-    ])
-      .then(() => {
-        if (!disposed) return loadView();
-      })
-      .catch(console.error);
     return () => {
       disposed = true;
       requestSerial++;
