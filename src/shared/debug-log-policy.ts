@@ -16,9 +16,12 @@ const EXCEPTION_LOG_PATTERNS = [
 ] as const;
 
 const MAX_RECENT_ERROR_LOGS = 20;
+export const NEWS_REFRESH_LOG_TYPE = "NEWS_REFRESH";
+const NEWS_REFRESH_NOTIFICATION_TITLE = "게시판 소식을 갱신하지 못했습니다.";
 
 export function isExceptionDebugLog(log: DebugLogPayload): boolean {
   if (!log.isError) return false;
+  if (isNewsRefreshLog(log)) return true;
 
   const haystack = `${log.type}\n${log.content}`;
   return EXCEPTION_LOG_PATTERNS.some((pattern) => pattern.test(haystack));
@@ -54,15 +57,21 @@ export function buildErrorReportData(
         ...recentErrorLogs.filter((log) => !isSameDebugLog(log, selectedLog)),
       ].slice(0, MAX_RECENT_ERROR_LOGS)
     : recentErrorLogs;
+  const primaryLog = selectedLog ?? recentErrorLogs.at(-1);
 
   return {
     errorDetails: reportLogs.map(formatDebugLogLine).join("\n"),
-    errorSummary: buildUserErrorSummary(reportLogs),
-    occurredAt: selectedLog?.timestamp ?? recentErrorLogs.at(-1)?.timestamp,
+    errorSummary:
+      primaryLog && isNewsRefreshLog(primaryLog)
+        ? `${NEWS_REFRESH_NOTIFICATION_TITLE}\n${primaryLog.content}`
+        : buildUserErrorSummary(reportLogs),
+    occurredAt: primaryLog?.timestamp,
   };
 }
 
 export function getDebugLogNotificationTitle(log: DebugLogPayload): string {
+  if (isNewsRefreshLog(log)) return NEWS_REFRESH_NOTIFICATION_TITLE;
+
   if (log.content.includes("KakaoPageDump")) {
     return "진단 덤프 파일이 생성되었습니다.";
   }
@@ -79,6 +88,7 @@ export function getDebugLogNotificationTitle(log: DebugLogPayload): string {
 }
 
 export function getDebugLogPreview(log: DebugLogPayload): string {
+  if (isNewsRefreshLog(log)) return log.content.trim();
   return log.content.replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
@@ -155,11 +165,16 @@ function hashDebugLogContent(content: string): string {
 
 function isKakaoGameStartFailure(log: DebugLogPayload): boolean {
   return (
-    log.content.includes("Kakao game start failure") ||
-    log.content.includes("KakaoStartFailure") ||
-    log.content.includes("카카오") ||
-    log.content.includes("KakaoPageDump")
+    !isNewsRefreshLog(log) &&
+    (log.content.includes("Kakao game start failure") ||
+      log.content.includes("KakaoStartFailure") ||
+      log.content.includes("카카오") ||
+      log.content.includes("KakaoPageDump"))
   );
+}
+
+export function isNewsRefreshLog(log: DebugLogPayload): boolean {
+  return log.isError && log.type === NEWS_REFRESH_LOG_TYPE;
 }
 
 function isSameDebugLog(a: DebugLogPayload, b: DebugLogPayload): boolean {

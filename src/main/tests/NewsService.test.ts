@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, Mock } from "vitest";
 
 import { NEWS_REFRESH_INTERVAL } from "../../shared/news-config";
 import { NewsService } from "../services/NewsService";
+import { getLogHistory } from "../utils/logger";
 
 const storeMocks = vi.hoisted(() => ({
   persisted: null as Record<string, unknown> | null,
@@ -36,7 +37,7 @@ describe("NewsService", () => {
   let service: NewsService;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.mocked(fetch).mockReset();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-07T00:00:00.000Z"));
     storeMocks.persisted = null;
@@ -47,6 +48,7 @@ describe("NewsService", () => {
   afterEach(() => {
     service.stop();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   const mockForumHtml = (id: string, title: string) => `
@@ -62,18 +64,16 @@ describe("NewsService", () => {
   const mockNewsFetches = () => {
     (globalThis.fetch as Mock).mockImplementation((url: string) => {
       if (url.includes("notice/list.json")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              {
-                title: "Dev Notice",
-                url: "https://example.com/notice/dev.md",
-                date: "2026-06-07",
-                priority: true,
-              },
-            ]),
-        });
+        return Promise.resolve(
+          Response.json([
+            {
+              title: "Dev Notice",
+              url: "https://example.com/notice/dev.md",
+              date: "2026-06-07",
+              priority: true,
+            },
+          ]),
+        );
       }
 
       const id = url.includes("2212") ? "patch-1" : "notice-1";
@@ -285,12 +285,14 @@ describe("NewsService", () => {
       text: () => Promise.resolve(mockHtml),
     });
 
-    const content = await service.fetchNewsContent(
-      "12345",
-      "https://www.pathofexile.com/forum/view-thread/12345",
-    );
+    const link = "https://www.pathofexile.com/forum/view-thread/12345";
+    const content = await service.fetchNewsContent("12345", link);
 
     expect(content).toContain("This is the <p>patch note</p> content.");
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    await expect(service.fetchNewsContent("12345", link)).resolves.toBe(
+      content,
+    );
   });
 
   it("refreshes due forum news and developer notices on one schedule", async () => {
@@ -381,31 +383,251 @@ describe("NewsService", () => {
     expect(service.getLastUpdatedAt("dev-notice")).toBe(Date.now());
   });
 
-  it("defers due refresh while inactive and runs it when focused again", async () => {
+  it("loads the configured selection on focus and refreshes a changed selection while active", async () => {
     const onUpdated = vi.fn();
     mockNewsFetches();
-    service.setActive(true);
     service.init(onUpdated);
 
-    service.setActive(false);
+    service.setSelectedContext(source);
+    service.getView("POE1", "GGG"); // Renderer can read its default before config arrives.
     const refreshedWhileInactive = await service.refreshDue({
-      game: "POE2",
-      service: "GGG",
       reason: "timer",
     });
 
     expect(refreshedWhileInactive).toBe(false);
     expect(globalThis.fetch).not.toHaveBeenCalled();
 
-    service.setActive(true, {
-      game: "POE2",
-      service: "GGG",
-      reason: "focus",
-    });
+    onUpdated.mockClear();
+    service.setActive(true);
+    await vi.waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(2));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(
+      new Set(vi.mocked(fetch).mock.calls.map(([url]) => String(url))),
+    ).toEqual(
+      new Set([
+        "https://nerdhead-lab.github.io/POE2-unofficial-launcher/notice/list.json",
+        "https://www.pathofexile.com/forum/view-forum/2211",
+        "https://www.pathofexile.com/forum/view-forum/2212",
+      ]),
+    );
+    const initial = service.getView("POE2", "GGG");
+    expect(initial.notices[0].title).toBe("Notice");
+    expect(initial.patchNotes[0].title).toBe("Patch Note");
+    expect(service.getCacheItems("dev-notice")[0].title).toBe("Dev Notice");
 
-    await vi.waitFor(() => {
-      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
-      expect(onUpdated).toHaveBeenCalled();
+    vi.mocked(fetch).mockClear();
+    onUpdated.mockClear();
+    service.setSelectedContext({ game: "POE1", service: "Kakao Games" });
+    await vi.waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(2));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(
+      new Set(vi.mocked(fetch).mock.calls.map(([url]) => String(url))),
+    ).toEqual(
+      new Set([
+        "https://poe.kakaogames.com/forum/view-forum/news",
+        "https://poe.kakaogames.com/forum/view-forum/patch-notes",
+      ]),
+    );
+    const switched = service.getView("POE1", "Kakao Games");
+    expect(switched.active).toBe(true);
+    expect(switched.notices).toHaveLength(1);
+    expect(switched.patchNotes).toHaveLength(1);
+  });
+
+  it("reports one grouped failure after the successful board settles, retaining the failed board cache", async () => {
+    const onUpdated = vi.fn();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const patch = Promise.withResolvers<Response>();
+    const denied = new Response("fixture-private-response", { status: 403 });
+    Object.defineProperties(denied, {
+      url: {
+        value:
+          "https://fixture-user:fixture-password@forum.example.test/private-path?session=fixture-token",
+      },
+      redirected: { value: true },
     });
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith("/news2")) return denied;
+      if (String(url).endsWith("/patch-notes2")) return patch.promise;
+      return Response.json({ unexpected: true });
+    });
+    seedPosts(["old-notice"], "notice", "POE2", "Kakao Games");
+    const lastNoticesSuccess = Date.now();
+    vi.setSystemTime(lastNoticesSuccess + NEWS_REFRESH_INTERVAL);
+    service.init(onUpdated);
+    service.setActive(true, { game: "POE2", service: "Kakao Games" });
+    onUpdated.mockClear();
+    const refresh = service.refreshDue();
+    const read = service.fetchNewsList("POE2", "Kakao Games", "notice");
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
+
+    patch.resolve(new Response(mockForumHtml("2001", "New patch")));
+    await expect(refresh).resolves.toBe(true);
+    await expect(read).resolves.toEqual([
+      expect.objectContaining({ id: "old-notice" }),
+    ]);
+    expect(service.getLastUpdatedAt("Kakao Games-POE2-notice")).toBe(
+      lastNoticesSuccess,
+    );
+    expect(service.getLastUpdatedAt("dev-notice")).toBe(lastNoticesSuccess);
+    expect(service.getLastUpdatedAt("Kakao Games-POE2-patch-notes")).toBe(
+      Date.now(),
+    );
+    expect(service.getCacheItems("Kakao Games-POE2-patch-notes")[0].id).toBe(
+      "2001",
+    );
+    expect(onUpdated).toHaveBeenCalledOnce();
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "개발자 공지사항: 개발자 공지 응답 형식을 읽을 수 없습니다.\nPOE2 카카오게임즈 공지사항: 접근이 거부되었습니다 (HTTP 403)",
+    );
+    const logs = getLogHistory()
+      .slice(-15)
+      .map(({ content }) => content)
+      .join("\n");
+    expect(logs).toContain(
+      "Kakao Games-POE2-notice, HTTP 403, host=forum.example.test, redirected=true",
+    );
+    expect(logs).not.toMatch(
+      /fixture-(user|password|token|private-response)|private-path/,
+    );
+  });
+
+  it("keeps the same request batch through overlapping focus, reads and late manual refreshes", async () => {
+    const onUpdated = vi.fn();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const firstPatch = Promise.withResolvers<Response>();
+    const manualPatch = Promise.withResolvers<Response>();
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/2211")) return new Response(null, { status: 403 });
+      if (path.endsWith("/news2")) return new Response(null, { status: 404 });
+      if (path.endsWith("/2212")) return firstPatch.promise;
+      if (path.endsWith("/patch-notes2")) return manualPatch.promise;
+      if (path.endsWith("/list.json"))
+        return Response.json([{ title: "Dev notice" }]);
+      return new Response(mockForumHtml("other", "Other board"));
+    });
+    service.init(onUpdated);
+    service.setActive(true, { ...source, reason: "show" });
+    service.setActive(true, { ...source, reason: "focus" });
+    onUpdated.mockClear();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    const manual = service.refreshAllNews();
+    const repeatedManual = service.refreshAllNews();
+    const read = service.fetchNewsList("POE2", "GGG", "patch-notes");
+    firstPatch.resolve(new Response(mockForumHtml("2002", "First patch")));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(9);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
+
+    manualPatch.resolve(
+      new Response(mockForumHtml("manual-patch", "Manual patch")),
+    );
+    await expect(Promise.all([manual, repeatedManual])).resolves.toEqual([
+      true,
+      true,
+    ]);
+    await expect(read).resolves.toEqual([
+      expect.objectContaining({ id: "2002" }),
+    ]);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE2 GGG 공지사항: 접근이 거부되었습니다 (HTTP 403)\nPOE2 카카오게임즈 공지사항: 요청이 실패했습니다 (HTTP 404)",
+    );
+    expect(onUpdated).toHaveBeenCalledOnce();
+  });
+
+  it("respects a failed board's 30-minute cooldown and lets manual refresh bypass it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let denied = true;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/2211") && denied)
+        return new Response(null, { status: 403 });
+      if (path.endsWith("/list.json")) return Response.json([]);
+      return new Response(mockForumHtml("2003", "Forum post"));
+    });
+    seedPosts(["old"]);
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    service.setActive(true, source);
+    await service.refreshDue();
+    vi.mocked(fetch).mockClear();
+
+    vi.setSystemTime(Date.now() + 1000);
+    await expect(service.refreshDue()).resolves.toBe(false);
+    await expect(
+      service.fetchNewsList("POE2", "GGG", "notice"),
+    ).resolves.toEqual([expect.objectContaining({ id: "old" })]);
+    expect(fetch).not.toHaveBeenCalled();
+    await service.refreshAllNews();
+    expect(fetch).toHaveBeenCalledTimes(9);
+
+    const failedAt = Date.now();
+    vi.mocked(fetch).mockClear();
+    vi.setSystemTime(failedAt + NEWS_REFRESH_INTERVAL - 1);
+    await service.refreshDue();
+    expect(fetch).not.toHaveBeenCalled();
+
+    denied = false;
+    vi.setSystemTime(failedAt + NEWS_REFRESH_INTERVAL);
+    await expect(service.refreshDue()).resolves.toBe(true);
+    expect(service.getCacheItems(source)[0].id).toBe("2003");
+    expect(service.getLastUpdatedAt(source)).toBe(Date.now());
+  });
+
+  it("retries transient HTTP and network failures with a delay, and stops immediately for 501 and 505", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const disconnected = new Response();
+    vi.spyOn(disconnected, "text").mockRejectedValue(
+      new TypeError("socket closed"),
+    );
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(disconnected)
+      .mockResolvedValue(new Response(null, { status: 429 }));
+    const read = service.fetchNewsList("POE2", "GGG", "notice");
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(consoleError).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1001);
+    await expect(read).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE2 GGG 공지사항: 요청이 실패했습니다 (HTTP 429)",
+    );
+
+    vi.mocked(fetch)
+      .mockClear()
+      .mockResolvedValueOnce(new Response(null, { status: 501 }))
+      .mockResolvedValue(new Response(null, { status: 505 }));
+    const unsupported = Promise.all([
+      service.fetchNewsList("POE2", "GGG", "patch-notes"),
+      service.fetchNewsList("POE1", "GGG", "notice"),
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(consoleError).toHaveBeenLastCalledWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE2 GGG 패치노트: 요청이 실패했습니다 (HTTP 501)\nPOE1 GGG 공지사항: 요청이 실패했습니다 (HTTP 505)",
+    );
+    await expect(unsupported).resolves.toEqual([[], []]);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

@@ -135,7 +135,7 @@ describe("news title display reports", () => {
       getNewsView: vi.fn(
         () => new Promise<NewsViewSnapshot>((resolve) => pending.push(resolve)),
       ),
-      getNews: vi.fn(() => new Promise(() => {})),
+      getNews: vi.fn(),
       onNewsUpdated: vi.fn((callback) => {
         updated = callback;
         return () => {};
@@ -169,5 +169,6 @@ describe("news title display reports", () => {
     });
     expect(container.textContent).toContain("new snapshot");
     expect(container.textContent).not.toContain("stale snapshot");
+    expect(window.electronAPI.getNews).not.toHaveBeenCalled();
   });
 });

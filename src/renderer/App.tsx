@@ -2145,26 +2145,6 @@ function App() {
     void window.electronAPI?.setConfig(CONFIG_KEYS.NEWS_OPEN_MODE, mode);
   }, []);
 
-  const loadDevNotices = useCallback(async (live = false) => {
-    if (!window.electronAPI) return [];
-
-    const cached = await window.electronAPI.getNewsCache(
-      DEV_NOTICE_SOURCE.game,
-      DEV_NOTICE_SOURCE.service,
-      DEV_NOTICE_SOURCE.category,
-    );
-
-    if (!live) {
-      return cached;
-    }
-
-    return window.electronAPI.getNews(
-      DEV_NOTICE_SOURCE.game,
-      DEV_NOTICE_SOURCE.service,
-      DEV_NOTICE_SOURCE.category,
-    );
-  }, []);
-
   const loadNewsLastUpdatedAt = useCallback(async () => {
     if (!window.electronAPI) return null;
 
@@ -2185,35 +2165,35 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!window.electronAPI) return;
     let isMounted = true;
+    let requestSerial = 0;
 
-    const load = async (live = false) => {
-      const cached = await loadDevNotices(false);
-      const cachedLastUpdatedAt = await loadNewsLastUpdatedAt();
-      if (!isMounted) return;
-      setDevNotices(cached);
-      setNewsLastUpdatedAt(cachedLastUpdatedAt);
-
-      if (live) {
-        const latest = await loadDevNotices(true);
-        const latestLastUpdatedAt = await loadNewsLastUpdatedAt();
-        if (!isMounted) return;
-        setDevNotices(latest);
-        setNewsLastUpdatedAt(latestLastUpdatedAt);
-      }
+    const load = async () => {
+      const request = ++requestSerial;
+      const [notices, lastUpdatedAt] = await Promise.all([
+        window.electronAPI.getNewsCache(
+          DEV_NOTICE_SOURCE.game,
+          DEV_NOTICE_SOURCE.service,
+          DEV_NOTICE_SOURCE.category,
+        ),
+        loadNewsLastUpdatedAt(),
+      ]);
+      if (!isMounted || request !== requestSerial) return;
+      setDevNotices(notices);
+      setNewsLastUpdatedAt(lastUpdatedAt);
     };
 
-    load(true);
-
-    const unsubscribe = window.electronAPI?.onNewsUpdated(() => {
-      load(false);
+    const unsubscribe = window.electronAPI.onNewsUpdated(() => {
+      void load();
     });
+    void load();
 
     return () => {
       isMounted = false;
-      unsubscribe?.();
+      unsubscribe();
     };
-  }, [loadDevNotices, loadNewsLastUpdatedAt]);
+  }, [loadNewsLastUpdatedAt]);
 
   const handleManualNewsRefresh = useCallback(async () => {
     if (!window.electronAPI || isNewsRefreshing) return;
@@ -2221,16 +2201,12 @@ function App() {
     setIsNewsRefreshing(true);
     try {
       await window.electronAPI.refreshAllNews();
-      const latest = await loadDevNotices(false);
-      const lastUpdatedAt = await loadNewsLastUpdatedAt();
-      setDevNotices(latest);
-      setNewsLastUpdatedAt(lastUpdatedAt);
     } catch (error) {
       logger.error("Failed to refresh news sections:", error);
     } finally {
       setIsNewsRefreshing(false);
     }
-  }, [isNewsRefreshing, loadDevNotices, loadNewsLastUpdatedAt]);
+  }, [isNewsRefreshing]);
 
   const handleDevRead = (id: string) => {
     window.electronAPI.markNewsAsRead(id);
