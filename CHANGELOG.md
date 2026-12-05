@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.9.0...1.9.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* 게시판 새로고침 실패 시 오류 알림이 과도하게 표시되는 문제 개선 ([5fd6610](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/5fd6610749459d075c0803423d2abe206f0e97c9))
+
 ## [1.9.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.8.0...1.9.0) (2026-12-01)
 
 
