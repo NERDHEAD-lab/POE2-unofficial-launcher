@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08T02:06:18.043Z",
+  "generatedAt": "2026-12-08T18:35:20.527Z",
   "events": [],
   "stashSales": {
     "version": 1,
@@ -9,7 +9,7 @@
         "service": "ggg",
         "game": "poe1",
         "sourceUrl": "https://www.pathofexile.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-08T02:06:14.428Z",
+        "checkedAt": "2026-12-08T18:35:16.992Z",
         "status": "ok",
         "confirmedPeriod": null
       },
@@ -17,7 +17,7 @@
         "service": "ggg",
         "game": "poe2",
         "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-08T02:06:15.133Z",
+        "checkedAt": "2026-12-08T18:35:17.707Z",
         "status": "ok",
         "confirmedPeriod": null
       },
@@ -25,7 +25,7 @@
         "service": "kakao",
         "game": "poe1",
         "sourceUrl": "https://poe.kakaogames.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-08T02:06:16.678Z",
+        "checkedAt": "2026-12-08T18:35:19.198Z",
         "status": "ok",
         "confirmedPeriod": null
       },
@@ -33,7 +33,7 @@
         "service": "kakao",
         "game": "poe2",
         "sourceUrl": "https://poe2.kakaogames.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-08T02:06:18.042Z",
+        "checkedAt": "2026-12-08T18:35:20.526Z",
         "status": "ok",
         "confirmedPeriod": null
       }
@@ -47,13 +47,6 @@
       "endsAt": "2026-11-17T00:00:00.000Z",
       "observedAt": "2026-11-13T06:50:51.875Z"
     },
-    "nextEstimate": {
-      "startDate": "2026-12-04",
-      "endDate": "2026-12-08",
-      "timeZone": "Asia/Seoul",
-      "intervalDays": 21,
-      "basisOrigin": "api",
-      "basisSourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2"
-    }
+    "nextEstimate": null
   }
 }
