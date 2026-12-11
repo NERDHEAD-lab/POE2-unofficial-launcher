@@ -41,15 +41,13 @@ describe("server target identity policy", () => {
       VersionService.applySnapshot(null, current),
       late,
     );
-    expect(VersionService.getRemoteVersionForGame(snapshots, pathB)).toBe(
-      current,
-    );
+    const snapshot = VersionService.getSnapshot(snapshots, pathB);
+    expect(getServerTarget(snapshot, pathB)).toBe(current);
     expect(
-      assessGameVersion(
-        pathB,
-        VersionService.getRemoteVersionForGame(snapshots, pathB),
-        { ...observed, installPath: pathB.installPath },
-      ),
+      assessGameVersion(pathB, snapshot, {
+        ...observed,
+        installPath: pathB.installPath,
+      }),
     ).toBe("changed");
     const failed = VersionService.applySnapshot(snapshots, {
       ...current,
@@ -57,7 +55,9 @@ describe("server target identity policy", () => {
       status: "unavailable",
       source: null,
     });
-    expect(VersionService.getRemoteVersionForGame(failed, pathB)).toBeNull();
+    expect(
+      getServerTarget(VersionService.getSnapshot(failed, pathB), pathB),
+    ).toBeNull();
   });
 
   it("replaces the complete opaque version segment literally for a manual operation", () => {

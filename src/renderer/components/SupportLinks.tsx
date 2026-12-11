@@ -1,89 +1,31 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
 import "./SupportLinks.css";
 import { buildErrorReportData } from "../../shared/debug-log-policy";
 import {
   gameVersionContextKey,
-  versionContextFromConfig,
+  getServerTarget,
+  getServerVersion,
 } from "../../shared/game-version";
-import { AppConfig, RemoteWebRootPayload } from "../../shared/types";
 import { SUPPORT_URLS } from "../../shared/urls";
 import iconDiscord from "../assets/icon-discord.svg?raw";
-import { VersionService, RemoteVersions } from "../services/VersionService";
 
-// [New] Extensible Link Item Definition
-interface SupportLinkContext {
-  setLabel: (label: string) => void;
-  setDisabled: (disabled: boolean) => void;
-  setVisible: (visible: boolean) => void;
-  setOnClick: (handler: () => void) => void; // Allow dynamic handler assignment
-}
+import type { RemoteWebRootPayload } from "../../shared/types";
 
 interface SupportLinkItemDef {
   id: string;
   type: "link" | "separator";
-  defaultLabel?: string;
+  label?: string;
   icon?: string;
-  defaultDisabled?: boolean;
-  defaultVisible?: boolean;
-  // Dynamic Initialization Logic
-  onInit?: (context: SupportLinkContext) => Promise<void> | void;
-  onClick?: () => void; // Static Handler
-  refreshOn?: string[]; // [New] keys to listen for updates
+  disabled?: boolean;
+  onClick?: () => void;
 }
 
-// [New] Item Renderer Component
 const SupportLinkItemRenderer: React.FC<{
   item: SupportLinkItemDef;
-}> = ({ item }) => {
-  const [label, setLabel] = useState(item.defaultLabel || "");
-  const [disabled, setDisabled] = useState(item.defaultDisabled || false);
-  const [visible, setVisible] = useState(item.defaultVisible !== false);
-  const [dynamicHandler, setDynamicHandler] = useState<(() => void) | null>(
-    null,
-  );
-
-  useEffect(() => {
-    let mounted = true;
-    let cleanupConfigListener: (() => void) | undefined;
-
-    const runInit = () => {
-      if (item.onInit) {
-        item.onInit({
-          setLabel: (l) => mounted && setLabel(l),
-          setDisabled: (d) => mounted && setDisabled(d),
-          setVisible: (v) => mounted && setVisible(v),
-          setOnClick: (h) => mounted && setDynamicHandler(() => h),
-        });
-      }
-    };
-
-    // Initial Run
-    runInit();
-
-    // Setup Config Listener if item requires dynamic updates
-    if (
-      item.onInit &&
-      item.refreshOn &&
-      item.refreshOn.length > 0 &&
-      window.electronAPI?.onConfigChange
-    ) {
-      cleanupConfigListener = window.electronAPI.onConfigChange(
-        (key: string) => {
-          if (item.refreshOn?.includes(key)) {
-            if (mounted) runInit();
-          }
-        },
-      );
-    }
-
-    return () => {
-      mounted = false;
-      if (cleanupConfigListener) cleanupConfigListener();
-    };
-  }, [item]);
-
-  if (!visible) return null;
+  onClick?: () => void;
+}> = ({ item, onClick = item.onClick }) => {
+  const { label, disabled } = item;
 
   if (item.type === "separator") {
     return <div className="support-separator" />;
@@ -91,18 +33,13 @@ const SupportLinkItemRenderer: React.FC<{
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (disabled) return;
-
-    if (dynamicHandler) {
-      dynamicHandler();
-    } else if (item.onClick) {
-      item.onClick();
-    }
+    if (!disabled) onClick?.();
   };
 
   return (
     <div
       onClick={handleClick}
+      aria-disabled={disabled || undefined}
       className={`support-link ${disabled ? "disabled" : ""}`}
       style={
         disabled
@@ -151,7 +88,8 @@ const SupportLinkItemRenderer: React.FC<{
 };
 
 interface SupportLinksProps {
-  remoteVersions?: RemoteVersions | null;
+  repairVersion?: RemoteWebRootPayload | null;
+  installationUnavailable: boolean;
   onForcedRepairRequest?: (versionInfo: RemoteWebRootPayload) => void;
   onPatchReservationRequest?: () => void;
   onEventNotificationRequest?: () => void;
@@ -159,20 +97,48 @@ interface SupportLinksProps {
 }
 
 const SupportLinks: React.FC<SupportLinksProps> = ({
-  remoteVersions,
+  repairVersion,
+  installationUnavailable,
   onForcedRepairRequest,
   onPatchReservationRequest,
   onEventNotificationRequest,
   onFontManagerSettingsRequest,
 }) => {
-  // Define Links Configuration
+  const serverVersion = getServerVersion(repairVersion);
+  const versionLabel =
+    serverVersion ??
+    (repairVersion === undefined ? "확인 중..." : "서버 조회 불가");
+  const repairKey =
+    repairVersion?.installPath && serverVersion && !installationUnavailable
+      ? gameVersionContextKey(repairVersion)
+      : null;
+  const requestId = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      // Discard a pending click when the user switches or the installation disappears.
+      requestId.current++;
+    },
+    [repairKey],
+  );
+  const handleRepairClick = useCallback(async () => {
+    if (!repairKey || !repairVersion) return;
+    const clicked = ++requestId.current;
+    const refreshed = await window.electronAPI.remoteVersion.resolve(
+      repairVersion.gameId,
+      repairVersion.serviceId,
+      true,
+    );
+    const target = getServerTarget(refreshed, repairVersion);
+    if (target && clicked === requestId.current)
+      onForcedRepairRequest?.(target);
+  }, [repairKey, repairVersion, onForcedRepairRequest]);
   const linkDefinitions = useMemo<SupportLinkItemDef[]>(
     () => [
       {
         id: "patch_reservation",
         type: "link",
         icon: "schedule",
-        defaultLabel: "게임 패치 예약",
+        label: "게임 패치 예약",
         onClick: () => {
           if (onPatchReservationRequest) {
             onPatchReservationRequest();
@@ -183,7 +149,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
         id: "font_manager",
         type: "link",
         icon: "font_download",
-        defaultLabel: "커스텀 폰트 설정",
+        label: "커스텀 폰트 설정",
         onClick: () => {
           if (onFontManagerSettingsRequest) {
             onFontManagerSettingsRequest();
@@ -194,50 +160,14 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
         id: "force_restore",
         type: "link",
         icon: "build",
-        defaultLabel: "실행 파일 강제 복구 ( 확인 중... )",
-        defaultDisabled: true,
-        refreshOn: [
-          "activeGame",
-          "serviceChannel",
-          "knownGameVersions",
-          "gameInstallPaths",
-        ],
-        onInit: async ({ setLabel, setDisabled, setOnClick }) => {
-          const config = (await window.electronAPI.getConfig()) as AppConfig;
-          const gameId = config.activeGame;
-          const serviceId = config.serviceChannel;
-          const target = VersionService.getRemoteVersionForGame(
-            remoteVersions || null,
-            versionContextFromConfig(config, gameId, serviceId),
-          );
-          if (target) {
-            setLabel(`실행 파일 강제 복구 ( ${target.version} )`);
-            setDisabled(false);
-            setOnClick(async () => {
-              const refreshed = await window.electronAPI.remoteVersion.resolve(
-                gameId,
-                serviceId,
-                true,
-              );
-              const current =
-                refreshed &&
-                VersionService.getRemoteVersionForGame(
-                  { [gameVersionContextKey(refreshed)]: refreshed },
-                  versionContextFromConfig(config, gameId, serviceId),
-                );
-              if (current) onForcedRepairRequest?.(current);
-            });
-          } else {
-            setLabel("실행 파일 강제 복구 ( 서버 조회 불가 )");
-            setDisabled(true);
-          }
-        },
+        label: `실행 파일 강제 복구 ( ${versionLabel} )`,
+        disabled: repairKey === null,
       },
       { id: "sep_1", type: "separator" },
       {
         id: "patch_notes",
         type: "link",
-        defaultLabel: "패치 노트",
+        label: "패치 노트",
         icon: "history",
         // Helper to keep logic self-contained or use prop
         onClick: () => {
@@ -252,7 +182,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "bug_report",
         type: "link",
-        defaultLabel: "버그 제보",
+        label: "버그 제보",
         icon: "bug_report",
         onClick: async () => {
           try {
@@ -275,7 +205,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "suggestion",
         type: "link",
-        defaultLabel: "기능 건의",
+        label: "기능 건의",
         icon: "rate_review", // or lightbulb
         onClick: () => {
           const event = new CustomEvent("SHOW_REPORT_MODAL", {
@@ -292,7 +222,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "discord_invite",
         type: "link",
-        defaultLabel: "공식 디스코드",
+        label: "공식 디스코드",
         icon: iconDiscord,
         onClick: () => {
           window.open(SUPPORT_URLS.DISCORD_INVITE, "_blank");
@@ -302,7 +232,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "donation",
         type: "link",
-        defaultLabel: "후원하기",
+        label: "후원하기",
         icon: "local_cafe",
         onClick: () => {
           window.open(SUPPORT_URLS.DONATION, "_blank");
@@ -311,9 +241,9 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
     ],
     [
       onFontManagerSettingsRequest,
-      onForcedRepairRequest,
       onPatchReservationRequest,
-      remoteVersions,
+      repairKey,
+      versionLabel,
     ],
   );
 
@@ -333,7 +263,11 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
         이벤트 알림 관리
       </button>
       {linkDefinitions.map((def) => (
-        <SupportLinkItemRenderer key={def.id} item={def} />
+        <SupportLinkItemRenderer
+          key={def.id}
+          item={def}
+          onClick={def.id === "force_restore" ? handleRepairClick : def.onClick}
+        />
       ))}
     </div>
   );
