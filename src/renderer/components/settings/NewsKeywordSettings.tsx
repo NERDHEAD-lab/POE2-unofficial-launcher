@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { RadioOption } from "./items/SettingRadio";
+import { SwitchInput } from "./items/SettingSwitch";
 import { useScrollToSetting } from "./useScrollToSetting";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
   cleanNewsKeyword,
-  matchNewsKeywords,
   newsKeywordKey,
   normalizeNewsKeywordPreferences,
 } from "../../../shared/news-keywords";
@@ -24,7 +25,11 @@ const modes: {
 }[] = [
   { value: "star", label: "별 표시", starCaption: "표시" },
   { value: "border", label: "테두리 강조" },
-  { value: "both", label: "별 + 테두리", starCaption: "+ 테두리" },
+  {
+    value: "both",
+    label: "별 표시 + 테두리 강조",
+    starCaption: "표시 + 테두리 강조",
+  },
 ];
 
 const previewTitle = "트위치 드롭스 이벤트 안내";
@@ -33,11 +38,6 @@ const previewSource = {
   service: "Kakao Games",
   category: "events",
 } as const;
-const previewSamples = [
-  { title: previewTitle, board: "이벤트" },
-  { title: "0.4.0 핫픽스 안내", board: "패치노트" },
-  { title: "보관함 할인 이벤트 안내", board: "이벤트" },
-];
 
 export function NewsKeywordSettings({
   onShowToast,
@@ -159,13 +159,6 @@ export function NewsKeywordSettings({
     inputRef.current?.focus();
   }
 
-  const sampleKey = preferences.keywords[0];
-  const sample = sampleKey
-    ? (previewSamples.find(
-        ({ title }) => matchNewsKeywords(title, [sampleKey]).length,
-      ) ?? { title: sampleKey + " 관련 새 소식", board: "공지사항" })
-    : null;
-
   return (
     <section
       className={`news-keyword-settings setting-item${isHighlighted ? " highlighted" : ""}`}
@@ -174,11 +167,11 @@ export function NewsKeywordSettings({
       <label
         id={inputId + "-title"}
         htmlFor={inputId}
-        className="news-keyword-heading"
+        className="setting-label"
       >
         관심 키워드
       </label>
-      <p className="news-keyword-help">
+      <p className="setting-description news-keyword-help">
         등록한 키워드가 제목에 포함되면 해당 글을 목록에서 강조합니다.
       </p>
       <form
@@ -190,6 +183,7 @@ export function NewsKeywordSettings({
       >
         <input
           id={inputId}
+          className="setting-input"
           ref={inputRef}
           value={draft}
           disabled={!loaded}
@@ -212,7 +206,11 @@ export function NewsKeywordSettings({
               addKeyword();
           }}
         />
-        <button type="submit" disabled={!loaded || isSaving}>
+        <button
+          className="setting-btn primary"
+          type="submit"
+          disabled={!loaded || isSaving}
+        >
           {isSaving ? "저장 중…" : "추가"}
         </button>
       </form>
@@ -228,6 +226,7 @@ export function NewsKeywordSettings({
           </p>
           <button
             type="button"
+            className="setting-btn default"
             disabled={isSaving}
             onClick={() => addKeyword(retryKeyword)}
           >
@@ -261,24 +260,19 @@ export function NewsKeywordSettings({
         </ul>
       )}
       <fieldset className="news-keyword-modes" disabled={!loaded || isSaving}>
-        <legend className="news-keyword-heading">강조 방식</legend>
+        <legend className="setting-label">강조 방식</legend>
         <div className="news-keyword-mode-options">
           {modes.map(({ value, label, starCaption }) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name={modeId}
-                aria-label={label}
-                checked={preferences.highlightMode === value}
-                onChange={() => save({ ...preferences, highlightMode: value })}
-              />
-              {starCaption && (
-                <span className="news-keyword-star" aria-hidden="true">
-                  ★
-                </span>
-              )}
-              {starCaption ?? label}
-            </label>
+            <RadioOption
+              key={value}
+              name={modeId}
+              value={value}
+              aria-label={label}
+              checked={preferences.highlightMode === value}
+              onChange={() => save({ ...preferences, highlightMode: value })}
+            >
+              {starCaption ? `★ ${starCaption}` : label}
+            </RadioOption>
           ))}
         </div>
       </fieldset>
@@ -309,39 +303,26 @@ export function NewsKeywordSettings({
         </div>
       </figure>
       <div className="news-keyword-os">
-        <label className="news-keyword-os-label news-keyword-heading">
-          새 글을 Windows 알림으로 받기
-          <input
-            type="checkbox"
-            role="switch"
-            checked={preferences.notify}
-            disabled={!loaded || isSaving}
-            aria-describedby={notificationsHelpId}
-            onChange={() =>
-              save({ ...preferences, notify: !preferences.notify })
-            }
-          />
-          <span className="news-keyword-switch" aria-hidden="true" />
+        <label className="news-keyword-os-label setting-label">
+          Windows 알림 받기
+          <span className="toggle-switch-wrapper">
+            <SwitchInput
+              role="switch"
+              checked={preferences.notify}
+              disabled={!loaded || isSaving}
+              aria-describedby={notificationsHelpId}
+              onChange={() =>
+                save({ ...preferences, notify: !preferences.notify })
+              }
+            />
+          </span>
         </label>
-        <p className="news-keyword-help" id={notificationsHelpId}>
-          키워드를 등록하면 런처를 트레이에 둔 상태에서도 선택한 게임·서비스의
-          공지, 패치노트, 이벤트를 30분마다 확인합니다.
+        <p
+          className="setting-description news-keyword-help"
+          id={notificationsHelpId}
+        >
+          관심 키워드가 제목에 포함된 새 게시글을 Windows 알림으로 알려줍니다.
         </p>
-        {preferences.notify &&
-          (sample ? (
-            <figure className="news-keyword-toast-preview">
-              <figcaption>Windows 알림 예시</figcaption>
-              <div>
-                <span>PoE 2 · 카카오게임즈 · {sample.board}</span>
-                <strong>{sample.title}</strong>
-                <span>일치한 키워드 · {sampleKey}</span>
-              </div>
-            </figure>
-          ) : (
-            <p className="news-keyword-feedback" role="status">
-              키워드를 추가하면 새 게시글 확인을 시작합니다.
-            </p>
-          ))}
       </div>
     </section>
   );
