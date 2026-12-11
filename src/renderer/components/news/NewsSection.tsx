@@ -45,7 +45,14 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   source,
 }) => {
   const [visibleCount, setVisibleCount] = useState(initialCount);
-  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const pinnedStorageKey = `poe-launcher:pinned-open:${source.game}:${source.service}:${source.category}`;
+  const [pinnedOpen, setPinnedOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(pinnedStorageKey) !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [isLoading, setIsLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const requestPending = useRef(false);
@@ -149,6 +156,16 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     />
   );
 
+  const togglePinned = () => {
+    const nextOpen = !pinnedOpen;
+    setPinnedOpen(nextOpen);
+    try {
+      window.localStorage.setItem(pinnedStorageKey, String(nextOpen));
+    } catch {
+      // Keep the toggle usable when profile storage is unavailable.
+    }
+  };
+
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
     if (
@@ -190,7 +207,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
               aria-expanded={pinnedOpen}
               aria-controls={pinnedId}
               type="button"
-              onClick={() => setPinnedOpen((open) => !open)}
+              onClick={togglePinned}
             >
               <span aria-hidden="true">{pinnedOpen ? "▾" : "▸"}</span> 고정글{" "}
               {pinned.length}개

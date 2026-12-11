@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NewsDashboard from "./NewsDashboard";
 import NewsSection from "./NewsSection";
 
-import type { NewsViewSnapshot } from "../../../shared/types";
+import type { NewsSource, NewsViewSnapshot } from "../../../shared/types";
 
 type Observer = {
   callback: IntersectionObserverCallback;
@@ -50,7 +50,11 @@ describe("news title display reports", () => {
       })) as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     );
-  const render = (enabled: boolean, snapshot = view) =>
+  const render = (
+    enabled: boolean,
+    snapshot = view,
+    board: NewsSource = source,
+  ) =>
     act(async () => {
       root.render(
         <NewsSection
@@ -64,12 +68,13 @@ describe("news title display reports", () => {
           loadMoreCount={5}
           visibilityEnabled={enabled}
           newsView={snapshot}
-          source={source}
+          source={board}
         />,
       );
     });
 
   beforeEach(() => {
+    window.localStorage.clear();
     observers = [];
     report.mockClear();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -133,7 +138,7 @@ describe("news title display reports", () => {
     expect(report).toHaveBeenCalledOnce();
   });
 
-  it("keeps ordinary titles visible and excludes collapsed pinned titles from display reports", async () => {
+  it("starts with pins expanded and only reports visible titles after collapsing them", async () => {
     const pinned = {
       ...view.notices[0],
       id: "visible-pin",
@@ -142,22 +147,50 @@ describe("news title display reports", () => {
     };
     await render(true, { ...view, notices: [pinned, ...view.notices] });
     const summary = container.querySelector<HTMLButtonElement>(
-      "button[aria-expanded=false]",
+      "button[aria-expanded=true]",
     )!;
     expect(summary.textContent).toContain("고정글 1개");
+    expect(container.textContent).toContain("visible pin");
+    expect(container.textContent).toContain("outside");
+    send(observers.at(-1)!, true);
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ids: ["visible-pin", "visible"] }),
+    );
+
+    await act(async () => summary.click());
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
     expect(container.textContent).not.toContain("visible pin");
     expect(container.textContent).toContain("outside");
     send(observers.at(-1)!, true);
     expect(report).toHaveBeenLastCalledWith(
       expect.objectContaining({ ids: ["visible"] }),
     );
+  });
 
-    await act(async () => summary.click());
-    expect(container.textContent).toContain("visible pin");
-    send(observers.at(-1)!, true);
-    expect(report).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ids: ["visible-pin", "visible"] }),
-    );
+  it("restores the last pin toggle for each game, service and board", async () => {
+    const pinnedView = {
+      ...view,
+      notices: [{ ...view.notices[0], isSticky: true }],
+    };
+    const reopen = async (board: NewsSource) => {
+      await act(async () => root.render(null));
+      await render(false, pinnedView, board);
+      return container.querySelector<HTMLButtonElement>(".news-pinned-toggle")!;
+    };
+
+    const initial = await reopen(source);
+    await act(async () => initial.click());
+    for (const other of [
+      { ...source, game: "POE1" },
+      { ...source, service: "Kakao Games" },
+      { ...source, category: "patch-notes" },
+    ] satisfies NewsSource[]) {
+      expect((await reopen(other)).getAttribute("aria-expanded")).toBe("true");
+    }
+    const restored = await reopen(source);
+    expect(restored.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => restored.click());
+    expect((await reopen(source)).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("requests exactly the configured number of additional items", async () => {
