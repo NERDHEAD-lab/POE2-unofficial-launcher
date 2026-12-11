@@ -57,8 +57,8 @@ describe("NewsService Integration (Live)", () => {
 
       // Test content fetching for the first item
       const content = await service.fetchNewsContent(
+        { game, service: srv, category },
         firstItem.id,
-        firstItem.link,
       );
       expect(content).not.toContain("내용을 불러올 수 없습니다");
       expect(content).not.toContain("실패했습니다");

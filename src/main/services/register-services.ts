@@ -1,8 +1,10 @@
 import { isShutdownRequested } from "../app-shutdown";
 import { EventNotificationService } from "./EventNotificationService";
 import { LogWatcher } from "./LogWatcher";
+import { NewsScheduleService } from "./NewsScheduleService";
 import { PatchReservationService } from "./PatchReservationService";
 import { ProcessWatcher } from "./ProcessWatcher";
+import { ScheduledTasksService } from "./ScheduledTasksService";
 import { serviceManager } from "./ServiceManager";
 import { themeCacheManager } from "./ThemeCacheManager";
 import { UpdateSchedulerService } from "./UpdateSchedulerService";
@@ -16,6 +18,9 @@ export function registerCoreServices(appContext: AppContext) {
   serviceManager.register(new PatchReservationService(appContext));
   serviceManager.register(new UpdateSchedulerService(appContext));
   serviceManager.register(new EventNotificationService(appContext));
+  const scheduledTasks = new ScheduledTasksService();
+  serviceManager.register(scheduledTasks);
+  serviceManager.register(new NewsScheduleService(appContext, scheduledTasks));
 }
 
 export async function initializeCoreServices(appContext: AppContext) {

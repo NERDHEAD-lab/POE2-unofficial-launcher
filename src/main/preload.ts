@@ -7,7 +7,6 @@ import { ChangelogItem } from "../shared/types";
 import {
   GameStatusState,
   AppConfig,
-  NewsCategory,
   UpdateStatus,
   PatchProgress,
   AccountUpdateData,
@@ -37,6 +36,7 @@ import {
   RemoteWebRootPayload,
   NewsSource,
   NewsDisplayReport,
+  NewsLoadMoreRequest,
 } from "../shared/types";
 
 import type {
@@ -181,30 +181,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
     timestamp: number,
   ): Promise<LauncherLogSaveResult> =>
     ipcRenderer.invoke("launcher-log:save-for-timestamp", timestamp),
-  getNews: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get", game, service, category),
-  getNewsCache: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get-cache", game, service, category),
-  getNewsContent: (id: string, link: string) =>
-    ipcRenderer.invoke("news:get-content", id, link),
-  getNewsContentCache: (id: string) =>
-    ipcRenderer.invoke("news:get-content-cache", id),
+  getNewsContent: (source: NewsSource, id: string) =>
+    ipcRenderer.invoke("news:get-content", source, id),
+  getNewsContentCache: (source: NewsSource, id: string) =>
+    ipcRenderer.invoke("news:get-content-cache", source, id),
+  loadMoreNews: (request: NewsLoadMoreRequest) =>
+    ipcRenderer.invoke("news:load-more", request),
   refreshAllNews: () => ipcRenderer.invoke("news:refresh-all"),
-  getNewsLastUpdatedAt: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get-last-updated-at", game, service, category),
-  markNewsAsRead: (id: string, source?: NewsSource) =>
+  getNewsLastUpdatedAt: () => ipcRenderer.invoke("news:get-last-updated-at"),
+  markNewsAsRead: (id: string, source: NewsSource) =>
     ipcRenderer.invoke("news:mark-as-read", id, source),
-  markMultipleNewsAsRead: (ids: string[]) =>
-    ipcRenderer.invoke("news:mark-multiple-as-read", ids),
   getNewsView: (
     game: AppConfig["activeGame"],
     service: AppConfig["serviceChannel"],

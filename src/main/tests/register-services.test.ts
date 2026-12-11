@@ -53,6 +53,12 @@ vi.mock("../services/EventNotificationService", () => ({
   },
 }));
 
+vi.mock("../services/NewsScheduleService", () => ({
+  NewsScheduleService: class MockNewsScheduleService {
+    readonly id = "NewsScheduleService";
+  },
+}));
+
 describe("initializeCoreServices", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -76,6 +82,8 @@ describe("initializeCoreServices", () => {
       "PatchReservationService",
       "UpdateSchedulerService",
       "EventNotificationService",
+      "ScheduledTasksService",
+      "NewsScheduleService",
     ]);
     expect(serviceManager.initAll).toHaveBeenCalledOnce();
     expect(result.processWatcher).toBe(processWatcher);

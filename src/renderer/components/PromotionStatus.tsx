@@ -1,5 +1,4 @@
-import { useId } from "react";
-
+import { BoardTooltip } from "./news/BoardTooltip";
 import PromotionIcon from "./PromotionIcon";
 import {
   STASH_LINKS,
@@ -90,7 +89,6 @@ function EventBuff({
   now: number;
   relatedEvents?: PromotionEvent[];
 }) {
-  const tooltipId = useId();
   const label = kind === "twitch-drops" ? "트위치 드롭스" : "보관함 할인";
   const active = events.length > 0;
   const delta = nextEvent ? Date.parse(nextEvent.startsAt) - now : 0;
@@ -103,81 +101,82 @@ function EventBuff({
     </span>
   );
   return (
-    <span className="promotion-buff-slot" data-promotion-status={kind}>
-      {(active || (kind === "twitch-drops" && upcoming)) && href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`${label} ${active ? "진행 중" : "시작 예정"} · ${destination}`}
-          aria-describedby={tooltipId}
-        >
-          {icon}
-        </a>
-      ) : (
-        <span
-          tabIndex={0}
-          role="img"
-          aria-label={`${label}: ${nextEvent ? "다음 이벤트 예정" : estimate ? "다음 예상 일정" : "예정된 일정이 없습니다"}`}
-          aria-describedby={tooltipId}
-        >
-          {icon}
-        </span>
-      )}
-      <span className="promotion-buff-tooltip" id={tooltipId} role="tooltip">
-        {active ? (
-          <>
-            {events.map((event) => (
-              <span
-                className="promotion-buff-period"
-                key={promotionScheduleKey(event)}
-              >
-                <strong>{promotionTitle(event)}</strong>
-                {kind === "twitch-drops" && (
-                  <span>적용 게임: {promotionGames(event, relatedEvents)}</span>
-                )}
-                <span>{period(event)}</span>
-                {kind === "twitch-drops" && (
-                  <span>
-                    {formatPromotionCountdown(event.endsAt, now, "end")}
-                  </span>
-                )}
-              </span>
-            ))}
-            <span className="promotion-buff-destination">{destination}</span>
-          </>
-        ) : nextEvent ? (
-          <>
-            {kind !== "twitch-drops" && (
-              <span className="promotion-buff-next">다음 이벤트</span>
-            )}
-            <span className="promotion-buff-period">
-              <strong>{promotionTitle(nextEvent)}</strong>
+    <BoardTooltip
+      className="promotion-buff-slot"
+      data-promotion-status={kind}
+      trigger={(tooltipId) =>
+        (active || (kind === "twitch-drops" && upcoming)) && href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`${label} ${active ? "진행 중" : "시작 예정"} · ${destination}`}
+            aria-describedby={tooltipId}
+          >
+            {icon}
+          </a>
+        ) : (
+          <span
+            tabIndex={0}
+            role="img"
+            aria-label={`${label}: ${nextEvent ? "다음 이벤트 예정" : estimate ? "다음 예상 일정" : "예정된 일정이 없습니다"}`}
+            aria-describedby={tooltipId}
+          >
+            {icon}
+          </span>
+        )
+      }
+    >
+      {active ? (
+        <>
+          {events.map((event) => (
+            <span
+              className="promotion-buff-period"
+              key={promotionScheduleKey(event)}
+            >
+              <strong>{promotionTitle(event)}</strong>
+              {kind === "twitch-drops" && (
+                <span>적용 게임: {promotionGames(event, relatedEvents)}</span>
+              )}
+              <span>{period(event)}</span>
               {kind === "twitch-drops" && (
                 <span>
-                  적용 게임: {promotionGames(nextEvent, relatedEvents)}
+                  {formatPromotionCountdown(event.endsAt, now, "end")}
                 </span>
               )}
-              <span>{period(nextEvent)}</span>
-              <span>{formatPromotionCountdown(nextEvent.startsAt, now)}</span>
             </span>
-          </>
-        ) : estimate ? (
-          <>
-            <span className="promotion-buff-next">다음 예상 일정</span>
-            <span className="promotion-buff-period">
-              <strong>{label}</strong>
-              <span>{formatStashEstimate(estimate)} (한국시간)</span>
-            </span>
-          </>
-        ) : (
-          <>
+          ))}
+          <span className="promotion-buff-destination">{destination}</span>
+        </>
+      ) : nextEvent ? (
+        <>
+          {kind !== "twitch-drops" && (
+            <span className="promotion-buff-next">다음 이벤트</span>
+          )}
+          <span className="promotion-buff-period">
+            <strong>{promotionTitle(nextEvent)}</strong>
+            {kind === "twitch-drops" && (
+              <span>적용 게임: {promotionGames(nextEvent, relatedEvents)}</span>
+            )}
+            <span>{period(nextEvent)}</span>
+            <span>{formatPromotionCountdown(nextEvent.startsAt, now)}</span>
+          </span>
+        </>
+      ) : estimate ? (
+        <>
+          <span className="promotion-buff-next">다음 예상 일정</span>
+          <span className="promotion-buff-period">
             <strong>{label}</strong>
-            <span>예정된 일정이 없습니다</span>
-          </>
-        )}
-      </span>
-    </span>
+            <span>{formatStashEstimate(estimate)} (한국시간)</span>
+          </span>
+        </>
+      ) : (
+        <>
+          <strong>{label}</strong>
+          <span>예정된 일정이 없습니다</span>
+        </>
+      )}
+    </BoardTooltip>
   );
 }
 

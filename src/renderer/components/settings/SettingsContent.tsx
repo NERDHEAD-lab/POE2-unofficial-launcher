@@ -15,6 +15,7 @@ import { SelectItem } from "./items/SettingSelect";
 import { SliderItem } from "./items/SettingSlider";
 import { SwitchItem } from "./items/SettingSwitch";
 import { TextItem } from "./items/SettingText";
+import { useScrollToSetting } from "./useScrollToSetting";
 import {
   SettingsCategory,
   SettingItem,
@@ -252,18 +253,7 @@ const SettingItemRenderer: React.FC<{
     refreshOnValues,
   ]);
 
-  // Handle auto-scroll to highlighted item
-  useEffect(() => {
-    if (isHighlighted && itemRef.current) {
-      const timer = setTimeout(() => {
-        itemRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
-      }, 500); // Wait for modal animation + content layout
-      return () => clearTimeout(timer);
-    }
-  }, [isHighlighted]);
+  useScrollToSetting(itemRef, isHighlighted);
 
   const isDependentVisible = (() => {
     if (!item.dependsOn) return true;
@@ -739,6 +729,12 @@ export const SettingsContent: React.FC<Props> = ({
                   />
                 );
               },
+            )}
+            {section.extra && (
+              <section.extra.component
+                onShowToast={onShowToast}
+                isHighlighted={section.extra.id === highlightSettingId}
+              />
             )}
           </div>
         ))}

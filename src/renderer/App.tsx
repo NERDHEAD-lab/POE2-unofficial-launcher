@@ -8,6 +8,7 @@ import React, {
 } from "react";
 
 import { CONFIG_KEYS, DEFAULT_CONFIG } from "../shared/config";
+import { NEWS_KEYWORD_CONFIG_KEY } from "../shared/news-keywords";
 import {
   assessGameVersion,
   gameVersionKey,
@@ -19,7 +20,7 @@ import {
   RemoteWebRootPayload,
   RunStatus,
   NewsItem,
-  NewsCategory,
+  NewsSource,
   NewsOpenMode,
   ChangelogItem,
   UpdateStatus,
@@ -63,7 +64,7 @@ import { PatchFixModal } from "./components/modals/PatchFixModal";
 import { PatchReservationModal } from "./components/modals/PatchReservationModal";
 import EventNotificationModal from "./components/modals/EventNotificationModal";
 import NewsDashboard from "./components/news/NewsDashboard";
-import NewsSection from "./components/news/NewsSection";
+import { BoardTooltip } from "./components/news/BoardTooltip";
 import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
@@ -158,28 +159,6 @@ const STATUS_MESSAGES: Record<RunStatus, StatusMessageConfig> = {
   error: { message: "실행 오류 발생", timeout: 3000 },
 };
 
-const DEV_NOTICE_SOURCE = {
-  game: "POE1",
-  service: "GGG",
-  category: "dev-notice",
-} as const;
-
-const NEWS_REFRESH_SOURCES: Array<{
-  game: AppConfig["activeGame"];
-  service: AppConfig["serviceChannel"];
-  category: NewsCategory;
-}> = [
-  DEV_NOTICE_SOURCE,
-  { game: "POE1", service: "GGG", category: "notice" },
-  { game: "POE1", service: "GGG", category: "patch-notes" },
-  { game: "POE2", service: "GGG", category: "notice" },
-  { game: "POE2", service: "GGG", category: "patch-notes" },
-  { game: "POE1", service: "Kakao Games", category: "notice" },
-  { game: "POE1", service: "Kakao Games", category: "patch-notes" },
-  { game: "POE2", service: "Kakao Games", category: "notice" },
-  { game: "POE2", service: "Kakao Games", category: "patch-notes" },
-];
-
 const formatNewsRefreshTime = (lastUpdatedAt: number | null) => {
   if (!lastUpdatedAt) {
     return "마지막 확인: 아직 확인 전";
@@ -244,9 +223,20 @@ const NEWS_OPEN_MODE_OPTIONS: Array<{
   mode: NewsOpenMode;
   icon: string;
   label: string;
+  description: string;
 }> = [
-  { mode: "inline", icon: "view_agenda", label: "목록에서 펼치기" },
-  { mode: "modal", icon: "open_in_full", label: "팝업으로 열기" },
+  {
+    mode: "inline",
+    icon: "view_agenda",
+    label: "목록에서 펼치기",
+    description: "선택한 글의 본문을 제목 아래에 펼칩니다.",
+  },
+  {
+    mode: "modal",
+    icon: "open_in_full",
+    label: "팝업으로 열기",
+    description: "선택한 글의 본문을 팝업에서 읽습니다.",
+  },
 ];
 
 // Session-level flags or refs
@@ -2125,17 +2115,26 @@ function App() {
     logger.log(`Game Start Triggered via IPC (${config.activeGame})`);
   };
 
-  // Developer Notices State
-  const [devNotices, setDevNotices] = useState<NewsItem[]>([]);
   const [newsLastUpdatedAt, setNewsLastUpdatedAt] = useState<number | null>(
     null,
   );
   const [isNewsRefreshing, setIsNewsRefreshing] = useState(false);
-  const [selectedNotice, setSelectedNotice] = useState<NewsItem | null>(null);
-
-  const handleNoticeClick = useCallback((item: NewsItem) => {
-    setSelectedNotice(item);
-  }, []);
+  const [openedNews, setOpenedNews] = useState<{
+    item: NewsItem;
+    source: NewsSource;
+  } | null>(null);
+  const selectedNotice =
+    openedNews?.source.game === config.activeGame &&
+    openedNews.source.service === config.serviceChannel
+      ? openedNews
+      : null;
+  if (openedNews && !selectedNotice) setOpenedNews(null);
+  const handleNoticeClick = useCallback(
+    (item: NewsItem, source: NewsSource) => {
+      setOpenedNews({ item, source });
+    },
+    [],
+  );
 
   const handleNewsOpenModeChange = useCallback((mode: NewsOpenMode) => {
     setConfigState((prev) => ({
@@ -2145,25 +2144,6 @@ function App() {
     void window.electronAPI?.setConfig(CONFIG_KEYS.NEWS_OPEN_MODE, mode);
   }, []);
 
-  const loadNewsLastUpdatedAt = useCallback(async () => {
-    if (!window.electronAPI) return null;
-
-    const timestamps = await Promise.all(
-      NEWS_REFRESH_SOURCES.map((source) =>
-        window.electronAPI.getNewsLastUpdatedAt(
-          source.game,
-          source.service,
-          source.category,
-        ),
-      ),
-    );
-    const validTimestamps = timestamps.filter(
-      (timestamp): timestamp is number => typeof timestamp === "number",
-    );
-
-    return validTimestamps.length > 0 ? Math.max(...validTimestamps) : null;
-  }, []);
-
   useEffect(() => {
     if (!window.electronAPI) return;
     let isMounted = true;
@@ -2171,17 +2151,13 @@ function App() {
 
     const load = async () => {
       const request = ++requestSerial;
-      const [notices, lastUpdatedAt] = await Promise.all([
-        window.electronAPI.getNewsCache(
-          DEV_NOTICE_SOURCE.game,
-          DEV_NOTICE_SOURCE.service,
-          DEV_NOTICE_SOURCE.category,
-        ),
-        loadNewsLastUpdatedAt(),
-      ]);
-      if (!isMounted || request !== requestSerial) return;
-      setDevNotices(notices);
-      setNewsLastUpdatedAt(lastUpdatedAt);
+      try {
+        const lastUpdatedAt = await window.electronAPI.getNewsLastUpdatedAt();
+        if (isMounted && request === requestSerial)
+          setNewsLastUpdatedAt(lastUpdatedAt);
+      } catch (error) {
+        logger.error("Failed to read news refresh time:", error);
+      }
     };
 
     const unsubscribe = window.electronAPI.onNewsUpdated(() => {
@@ -2193,7 +2169,7 @@ function App() {
       isMounted = false;
       unsubscribe();
     };
-  }, [loadNewsLastUpdatedAt]);
+  }, []);
 
   const handleManualNewsRefresh = useCallback(async () => {
     if (!window.electronAPI || isNewsRefreshing) return;
@@ -2207,13 +2183,6 @@ function App() {
       setIsNewsRefreshing(false);
     }
   }, [isNewsRefreshing]);
-
-  const handleDevRead = (id: string) => {
-    window.electronAPI.markNewsAsRead(id);
-    setDevNotices((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, isNew: false } : item)),
-    );
-  };
 
   const handleOnboardingFinish = () => {
     window.electronAPI?.setConfig(CONFIG_KEYS.SHOW_ONBOARDING, false);
@@ -2490,8 +2459,8 @@ function App() {
       />
 
       <NoticeModal
-        item={selectedNotice}
-        onClose={() => setSelectedNotice(null)}
+        article={selectedNotice}
+        onClose={() => setOpenedNews(null)}
       />
 
       {isForcedRepairOpen && repairVersionInfo && (
@@ -2729,62 +2698,100 @@ function App() {
                     aria-label="게시글 열기 방식"
                   >
                     {NEWS_OPEN_MODE_OPTIONS.map((option) => (
-                      <button
+                      <BoardTooltip
                         key={option.mode}
-                        className={`news-open-mode-button ${
-                          currentNewsOpenMode === option.mode ? "active" : ""
-                        }`}
-                        onClick={() => handleNewsOpenModeChange(option.mode)}
-                        title={option.label}
-                        aria-label={option.label}
-                        aria-pressed={currentNewsOpenMode === option.mode}
-                        type="button"
+                        trigger={(id) => (
+                          <button
+                            className={`news-open-mode-button ${
+                              currentNewsOpenMode === option.mode
+                                ? "active"
+                                : ""
+                            }`}
+                            onClick={() =>
+                              handleNewsOpenModeChange(option.mode)
+                            }
+                            aria-describedby={id}
+                            aria-label={option.label}
+                            aria-pressed={currentNewsOpenMode === option.mode}
+                            type="button"
+                          >
+                            <span className="material-symbols-outlined">
+                              {option.icon}
+                            </span>
+                          </button>
+                        )}
                       >
-                        <span className="material-symbols-outlined">
-                          {option.icon}
-                        </span>
-                      </button>
+                        <strong>{option.label}</strong>
+                        <span>{option.description}</span>
+                      </BoardTooltip>
                     ))}
                   </div>
                 </div>
+                <BoardTooltip
+                  trigger={(id) => (
+                    <button
+                      type="button"
+                      className="news-keyword-shortcut"
+                      aria-describedby={id}
+                      onClick={() =>
+                        openSettingsWithFocus(NEWS_KEYWORD_CONFIG_KEY)
+                      }
+                    >
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        sell
+                      </span>
+                      관심 키워드
+                    </button>
+                  )}
+                >
+                  <strong>관심 키워드</strong>
+                  <span>
+                    게시글 제목 강조와 새 글 Windows 알림을 설정합니다.
+                  </span>
+                </BoardTooltip>
                 <div className="news-refresh-status-panel">
                   <span className="news-refresh-toolbar-time">
                     {formatNewsRefreshTime(newsLastUpdatedAt)}
                   </span>
-                  <button
-                    className="news-refresh-toolbar-button"
-                    onClick={handleManualNewsRefresh}
-                    disabled={isNewsRefreshing}
-                    title="전체 게시판 새로고침"
-                    aria-label="전체 게시판 새로고침"
-                    type="button"
+                  <BoardTooltip
+                    trigger={(id) => (
+                      <button
+                        className="news-refresh-toolbar-button"
+                        onClick={handleManualNewsRefresh}
+                        disabled={isNewsRefreshing}
+                        aria-describedby={id}
+                        aria-label="전체 게시판 새로고침"
+                        type="button"
+                      >
+                        <span
+                          className={`material-symbols-outlined ${
+                            isNewsRefreshing ? "spinning" : ""
+                          }`}
+                        >
+                          refresh
+                        </span>
+                      </button>
+                    )}
                   >
-                    <span
-                      className={`material-symbols-outlined ${
-                        isNewsRefreshing ? "spinning" : ""
-                      }`}
-                    >
-                      refresh
+                    <strong>전체 게시판 새로고침</strong>
+                    <span>
+                      {isNewsRefreshing
+                        ? "새 글을 확인하고 있습니다."
+                        : "공지사항, 패치노트, 이벤트의 새 글을 확인합니다."}
                     </span>
-                  </button>
+                  </BoardTooltip>
                 </div>
-              </div>
-              <div className="dev-notice-container">
-                <NewsSection
-                  title="개발자 공지사항"
-                  items={devNotices}
-                  forumUrl=""
-                  openMode={currentNewsOpenMode}
-                  onRead={handleDevRead}
-                  onShowModal={handleNoticeClick}
-                  isDevSection={true}
-                  headerVariant="long"
-                />
               </div>
               <NewsDashboard
                 activeGame={config.activeGame}
                 serviceChannel={config.serviceChannel}
                 openMode={currentNewsOpenMode}
+                initialCount={config.newsInitialCount}
+                loadMoreCount={config.newsLoadMoreCount}
+                keywordPreferences={config.newsKeywordPreferences}
                 onItemClick={handleNoticeClick}
                 visibilityBlocked={Boolean(
                   config.showOnboarding ||

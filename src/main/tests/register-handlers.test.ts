@@ -44,6 +44,7 @@ const CORE_HANDLER_IDS = [
   "DebugLogHandler",
   "ConfigChangeSyncHandler",
   "NewsSelectionHandler",
+  "NewsSettingsDeleteHandler",
   "ConfigDeleteSyncHandler",
   "StartPoe1KakaoHandler",
   "StartPoe2KakaoHandler",

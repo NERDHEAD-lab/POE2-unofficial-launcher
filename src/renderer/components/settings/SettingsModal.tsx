@@ -17,35 +17,33 @@ const SettingsModal: React.FC<Props> = ({
   onClose,
   initialSettingId,
 }) => {
-  const [activeCatId, setActiveCatId] = useState(() => {
-    if (initialSettingId) {
-      for (const cat of SETTINGS_CONFIG) {
-        const hasItem = cat.sections.some((s) =>
-          s.items.some((i) => i.id === initialSettingId),
-        );
-        if (hasItem) return cat.id;
-      }
-    }
-    return SETTINGS_CONFIG[0].id;
+  const targetCategoryId = initialSettingId
+    ? SETTINGS_CONFIG.find(({ sections }) =>
+        sections.some(
+          ({ items, extra }) =>
+            extra?.id === initialSettingId ||
+            items.some(({ id }) => id === initialSettingId),
+        ),
+      )?.id
+    : undefined;
+  const [navigation, setNavigation] = useState({
+    categoryId: targetCategoryId ?? SETTINGS_CONFIG[0].id,
+    settingId: initialSettingId,
   });
 
   // Sync active category when initialSettingId changes (e.g., from external navigation)
   useEffect(() => {
-    if (isOpen && initialSettingId) {
-      for (const cat of SETTINGS_CONFIG) {
-        const hasItem = cat.sections.some((s) =>
-          s.items.some((i) => i.id === initialSettingId),
-        );
-        if (hasItem) {
-          // Use setTimeout to avoid synchronous setState inside effect (cascading render)
-          const timer = setTimeout(() => {
-            setActiveCatId(cat.id);
-          }, 0);
-          return () => clearTimeout(timer);
-        }
-      }
-    }
-  }, [isOpen, initialSettingId]);
+    if (!isOpen || !targetCategoryId) return;
+    const timer = setTimeout(
+      () =>
+        setNavigation({
+          categoryId: targetCategoryId,
+          settingId: initialSettingId,
+        }),
+      0,
+    );
+    return () => clearTimeout(timer);
+  }, [isOpen, initialSettingId, targetCategoryId]);
 
   const [isVisible, setIsVisible] = useState(false);
   const [isRestartNeeded, setIsRestartNeeded] = useState(false);
@@ -68,11 +66,7 @@ const SettingsModal: React.FC<Props> = ({
     (
       msg: string,
       variant:
-        | "default"
-        | "success"
-        | "warning"
-        | "error"
-        | "white" = "default",
+        "default" | "success" | "warning" | "error" | "white" = "default",
     ) => {
       setToastMsg(msg);
       setToastVariant(variant);
@@ -111,7 +105,8 @@ const SettingsModal: React.FC<Props> = ({
   if (!isVisible && !isOpen) return null;
 
   const activeCategory =
-    SETTINGS_CONFIG.find((c) => c.id === activeCatId) || SETTINGS_CONFIG[0];
+    SETTINGS_CONFIG.find((c) => c.id === navigation.categoryId) ||
+    SETTINGS_CONFIG[0];
 
   const handleRelaunch = () => {
     if (window.electronAPI) {
@@ -141,8 +136,10 @@ const SettingsModal: React.FC<Props> = ({
         {/* Left Sidebar */}
         <SettingsSidebar
           categories={SETTINGS_CONFIG}
-          activeCategoryId={activeCatId}
-          onSelectCategory={setActiveCatId}
+          activeCategoryId={navigation.categoryId}
+          onSelectCategory={(categoryId) =>
+            setNavigation({ categoryId, settingId: undefined })
+          }
         />
 
         {/* Right Content */}
@@ -152,7 +149,11 @@ const SettingsModal: React.FC<Props> = ({
           onClose={handleCloseAttempt}
           onShowToast={showToast}
           onRestartRequired={() => setIsRestartNeeded(true)}
-          highlightSettingId={initialSettingId}
+          highlightSettingId={
+            isOpen && navigation.settingId === initialSettingId
+              ? initialSettingId
+              : undefined
+          }
         />
 
         {/* Restart Confirmation Popup */}

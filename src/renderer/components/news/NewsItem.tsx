@@ -1,28 +1,40 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import { BoardTooltip } from "./BoardTooltip";
 import { getNewsContentClassName, renderNewsContentHtml } from "./news-content";
 import { scrollExpandedNewsItemIntoView } from "./news-scroll";
-import { NewsItem as NewsItemType, NewsOpenMode } from "../../../shared/types";
 import itemBg from "../../assets/layout/img-news-bg.png";
 import { logger } from "../../utils/logger";
 
+import type { NewsHighlightMode } from "../../../shared/news-keywords";
+import type {
+  NewsItem as NewsItemType,
+  NewsOpenMode,
+  NewsSource,
+} from "../../../shared/types";
+
 interface NewsItemProps {
   item: NewsItemType;
+  source: NewsSource;
   openMode: NewsOpenMode;
   onRead: (id: string) => void;
-  onShowModal?: (item: NewsItemType) => void;
+  onShowModal: (item: NewsItemType, source: NewsSource) => void;
+  highlight?: { mode: NewsHighlightMode; matches: string[] };
 }
 
 const NewsItem: React.FC<NewsItemProps> = ({
   item,
+  source,
   openMode,
   onRead,
   onShowModal,
+  highlight,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [content, setContent] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const itemRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
   const pendingOpenScrollRef = useRef(false);
 
   useEffect(() => {
@@ -58,9 +70,9 @@ const NewsItem: React.FC<NewsItemProps> = ({
     };
   }, [openMode]);
 
-  const handleToggle = async () => {
-    if (openMode === "modal" && onShowModal) {
-      onShowModal(item);
+  const handleToggle = () => {
+    if (openMode === "modal") {
+      onShowModal(item, source);
       onRead(item.id);
       return;
     }
@@ -75,58 +87,82 @@ const NewsItem: React.FC<NewsItemProps> = ({
     }
 
     setIsExpanded(nextExpanded);
-
-    if (nextExpanded) {
-      // 1. Try to load from cache first for instant feedback
-      let currentContent = content;
-      if (!currentContent) {
-        const cached = await window.electronAPI.getNewsContentCache(item.id);
-        if (cached) {
-          currentContent = cached;
-          setContent(cached);
-        }
-      }
-
-      // 2. Fetch live content in background to ensure it's up to date
-      try {
-        const result = await window.electronAPI.getNewsContent(
-          item.id,
-          item.link,
-        );
-        // Update ONLY if content actually changed from what we have (cached or previous)
-        if (result !== currentContent) {
-          setContent(result);
-        }
-      } catch (error) {
-        logger.error("Failed to load news content:", error);
-        if (!currentContent) {
-          setContent("내용을 불러오는 데 실패했습니다.");
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    }
   };
 
+  useEffect(() => {
+    if (!isExpanded || openMode !== "inline") return;
+    let cancelled = false;
+    const load = async () => {
+      let cached: string | null = null;
+      try {
+        cached = await window.electronAPI.getNewsContentCache(source, item.id);
+        if (cancelled) return;
+        if (cached) setContent(cached);
+        const result = await window.electronAPI.getNewsContent(source, item.id);
+        if (!cancelled) setContent(result);
+      } catch (error) {
+        logger.error("Failed to load news content:", error);
+        if (!cached && !cancelled)
+          setContent("내용을 불러오는 데 실패했습니다.");
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isExpanded, item.id, openMode, source]);
+
+  const bordered = highlight && highlight.mode !== "star";
   return (
     <div
       ref={itemRef}
       className={`news-item-container ${isExpanded ? "expanded" : ""}`}
       style={{ backgroundImage: `url(${itemBg})` }}
     >
-      <div className="news-item-header" onClick={handleToggle}>
-        <div className="news-item-title-row" data-news-title-id={item.id}>
-          {item.isSticky && <span className="news-sticky-icon">📌</span>}
-          <span className="news-item-title">{item.title}</span>
-          {item.isNew && <span className="new-badge">N</span>}
-        </div>
-        <span className="news-item-date">{item.date}</span>
-      </div>
+      <BoardTooltip
+        overflowRef={titleRef}
+        trigger={() => (
+          <button
+            className={
+              bordered
+                ? "news-item-header news-keyword-border"
+                : "news-item-header"
+            }
+            onClick={handleToggle}
+            aria-expanded={openMode === "inline" ? isExpanded : undefined}
+            aria-description={
+              highlight
+                ? "관심 키워드 " + highlight.matches.join(", ")
+                : undefined
+            }
+            type="button"
+          >
+            <div className="news-item-title-row" data-news-title-id={item.id}>
+              {item.isSticky && <span className="news-sticky-icon">📌</span>}
+              {highlight && highlight.mode !== "border" && (
+                <span className="news-keyword-star" aria-hidden="true">
+                  ★
+                </span>
+              )}
+              <span ref={titleRef} className="news-item-title">
+                {item.title}
+              </span>
+              {item.isNew && <span className="new-badge">N</span>}
+            </div>
+            <span className="news-item-date">{item.date}</span>
+          </button>
+        )}
+      >
+        <strong>{item.title}</strong>
+      </BoardTooltip>
 
       {isExpanded && (
         <div className="news-item-content-wrapper">
           <button
             className="news-browser-btn"
+            type="button"
             onClick={(e) => {
               e.stopPropagation(); // 부모의 toggle 이벤트 전파 방지
               window.open(item.link, "_blank");
@@ -137,7 +173,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
 
           <div className="news-scroll-view">
             {isLoading && !content ? (
-              <div className="news-content-loading">Loading content...</div>
+              <div className="news-content-loading">내용을 불러오는 중…</div>
             ) : (
               <div
                 className={getNewsContentClassName(item, "inline")}
