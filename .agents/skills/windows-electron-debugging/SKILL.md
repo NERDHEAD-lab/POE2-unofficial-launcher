@@ -92,7 +92,11 @@ matching run/worker/supervisor/target identity; otherwise report cleanup failure
 
 ## Verify Windows Electron
 
-Launch Electron detached with caller-provided hidden-start, isolated user-data,
+For a user-approved manual test from WSL, use the detached runner above for
+the project's Windows `npm run dev` command. Follow the user-test procedure in
+[AGENTS.md](../../../AGENTS.md) for the existing profile and visible launcher window.
+
+For automated verification, launch Electron detached with hidden-start, isolated user-data,
 debugging, and application-specific environment values. Never use a normal user
 profile. Use a readiness probe selected by the project, then inspect the owned
 stdout/stderr logs before CDP or visual claims.
