@@ -136,7 +136,9 @@ describe("board keyword settings", () => {
   it("persists distinct keyword tags, restores the shared preview mode, and keeps OS examples illustrative", async () => {
     await render();
     expect(notification().checked).toBe(false);
-    expect(mode("별 + 테두리").checked).toBe(true);
+    const combinedMode = mode("별 표시 + 테두리 강조");
+    expect(combinedMode.checked).toBe(true);
+    expect(combinedMode.labels?.[0].textContent).toBe("★ 표시 + 테두리 강조");
     expect(
       container.querySelector("figure[aria-label]")?.getAttribute("aria-label"),
     ).toContain("트위치 드롭스 이벤트 안내");

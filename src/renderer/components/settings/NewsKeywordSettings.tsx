@@ -26,7 +26,11 @@ const modes: {
 }[] = [
   { value: "star", label: "별 표시", starCaption: "표시" },
   { value: "border", label: "테두리 강조" },
-  { value: "both", label: "별 + 테두리", starCaption: "+ 테두리" },
+  {
+    value: "both",
+    label: "별 표시 + 테두리 강조",
+    starCaption: "표시 + 테두리 강조",
+  },
 ];
 
 const previewTitle = "트위치 드롭스 이벤트 안내";
