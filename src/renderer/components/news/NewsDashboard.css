@@ -204,7 +204,7 @@
   );
   filter: drop-shadow(0 0 2px #e9c470);
   offset-path: inset(1px round 4px);
-  animation: news-keyword-orbit 3s linear infinite;
+  animation: news-keyword-orbit 6s linear infinite;
 }
 
 @keyframes news-keyword-orbit {
