@@ -22,11 +22,11 @@
   user-select: none; /* [Fix] Prevent text selection */
 }
 
-.support-link:hover {
+.support-link:enabled:hover {
   color: var(--theme-accent, #dfcf99);
 }
 
-.event-notification-menu {
+button.support-link {
   width: 100%;
   border: 0;
   background: transparent;
@@ -34,14 +34,7 @@
   font-family: inherit;
 }
 
-.event-notification-menu .support-link-icon {
-  width: 20px;
-  height: 20px;
-  margin-right: 10px;
-  font-size: 20px;
-}
-
-.event-notification-menu:focus-visible {
+button.support-link:focus-visible {
   outline: 2px solid var(--theme-accent, #dfcf99);
   outline-offset: 2px;
   border-radius: 4px;
@@ -53,7 +46,7 @@
   transition: transform 0.2s ease-in-out;
 }
 
-.support-link:hover .support-link-icon {
+.support-link:enabled:hover .support-link-icon {
   animation: support-icon-swing 0.5s ease-in-out;
 }
 

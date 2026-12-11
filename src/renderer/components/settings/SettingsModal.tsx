@@ -3,20 +3,25 @@ import React, { useState, useEffect, useCallback } from "react";
 import "../../settings/Settings.css";
 import SettingsContent from "./SettingsContent";
 import SettingsSidebar from "./SettingsSidebar";
+import { SettingScrollSuspended } from "./useScrollToSetting";
 import { SETTINGS_CONFIG } from "../../settings/settings-config";
 import { Toast } from "../ui/Toast";
+import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   initialSettingId?: string;
+  covered?: boolean;
 }
 
 const SettingsModal: React.FC<Props> = ({
   isOpen,
   onClose,
   initialSettingId,
+  covered = false,
 }) => {
+  const dialogFocus = useCoveredDialogFocus(isOpen, covered);
   const targetCategoryId = initialSettingId
     ? SETTINGS_CONFIG.find(({ sections }) =>
         sections.some(
@@ -31,7 +36,6 @@ const SettingsModal: React.FC<Props> = ({
     settingId: initialSettingId,
   });
 
-  // Sync active category when initialSettingId changes (e.g., from external navigation)
   useEffect(() => {
     if (!isOpen || !targetCategoryId) return;
     const timer = setTimeout(
@@ -116,9 +120,15 @@ const SettingsModal: React.FC<Props> = ({
 
   return (
     <div
+      {...dialogFocus}
       className="settings-overlay"
+      inert={!isOpen || covered}
       onClick={handleCloseAttempt}
-      style={{ opacity: isOpen ? 1 : 0, transition: "opacity 0.2s" }}
+      style={{
+        display: covered ? "none" : undefined,
+        opacity: isOpen ? 1 : 0,
+        transition: "opacity 0.2s",
+      }}
     >
       <div
         className="settings-modal"
@@ -143,18 +153,20 @@ const SettingsModal: React.FC<Props> = ({
         />
 
         {/* Right Content */}
-        <SettingsContent
-          key={activeCategory.id} // Force remount on category change to reset internal state
-          category={activeCategory}
-          onClose={handleCloseAttempt}
-          onShowToast={showToast}
-          onRestartRequired={() => setIsRestartNeeded(true)}
-          highlightSettingId={
-            isOpen && navigation.settingId === initialSettingId
-              ? initialSettingId
-              : undefined
-          }
-        />
+        <SettingScrollSuspended.Provider value={covered}>
+          <SettingsContent
+            key={activeCategory.id} // Force remount on category change to reset internal state
+            category={activeCategory}
+            onClose={handleCloseAttempt}
+            onShowToast={showToast}
+            onRestartRequired={() => setIsRestartNeeded(true)}
+            highlightSettingId={
+              isOpen && navigation.settingId === initialSettingId
+                ? initialSettingId
+                : undefined
+            }
+          />
+        </SettingScrollSuspended.Provider>
 
         {/* Restart Confirmation Popup */}
         {showRestartConfirm && (

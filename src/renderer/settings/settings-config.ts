@@ -1,3 +1,4 @@
+import { GAME_TOOLS } from "./game-tools";
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
 import {
   NEWS_INITIAL_COUNT,
@@ -627,18 +628,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       },
     ],
   },
-  /* {
-    id: "display",
-    label: "화면",
-    icon: "display_settings",
-    sections: [
-      {
-        id: "disp_theme",
-        title: "테마 및 모양",
-        items: [],
-      },
-    ],
-  }, */
   {
     id: "account",
     label: "계정",
@@ -769,17 +758,17 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       },
     ],
   },
-  /* {
-    id: "notification",
-    label: "알림",
-    icon: "notifications_active",
-    sections: [],
-  }, */
   {
     id: "game",
     label: "게임",
     icon: "sports_esports",
     sections: [
+      { id: "game_events", title: "게임 이벤트", items: [GAME_TOOLS.events] },
+      {
+        id: "patch_management",
+        title: "패치 관리",
+        items: [GAME_TOOLS.reservation],
+      },
       {
         id: "install_path",
         title: "설치 경로",
@@ -861,25 +850,13 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       {
         id: "custom_ui",
         title: "커스텀 환경 설정",
-        items: [
-          {
-            id: "openFontManagerBtn",
-            type: "button",
-            label: "커스텀 폰트 관리",
-            buttonText: "열기",
-            variant: "primary",
-            description: "게임 내 폰트를 교체하거나 원본으로 복구합니다.",
-            icon: "font_download",
-            onClickListener: () => {
-              window.dispatchEvent(new CustomEvent("open-font-manager-modal"));
-            },
-          },
-        ],
+        items: [GAME_TOOLS.font],
       },
       {
         id: "adv_patch",
         title: "패치 복구 설정",
         items: [
+          GAME_TOOLS.repair,
           {
             id: "autoFixPatchError",
             type: "check",
@@ -960,7 +937,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "카카오 POE1 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_kakao_poe1",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) =>
@@ -974,7 +950,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "카카오 POE2 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_kakao_poe2",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) =>
@@ -988,7 +963,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "GGG POE1 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_ggg_poe1",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) => initBackupButton(context, "GGG", "POE1"),
@@ -1001,7 +975,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "GGG POE2 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_ggg_poe2",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) => initBackupButton(context, "GGG", "POE2"),

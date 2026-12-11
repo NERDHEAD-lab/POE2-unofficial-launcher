@@ -70,6 +70,13 @@ import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
 import SettingsModal from "./components/settings/SettingsModal";
+import {
+  GAME_TOOLS,
+  SettingActionsContext,
+  type GameToolSettingId,
+  type SettingAction,
+} from "./settings/game-tools";
+import { useRepairTool } from "./settings/useRepairTool";
 import SupportLinks from "./components/SupportLinks";
 import ThemeRevalidator from "./components/ThemeRevalidator";
 import TitleBar from "./components/TitleBar";
@@ -309,6 +316,7 @@ function App() {
 
   // Patch Reservation State
   const [isPatchReservationOpen, setIsPatchReservationOpen] = useState(false);
+  const [reservationSettingId, setReservationSettingId] = useState<string>();
   const [isEventNotificationOpen, setIsEventNotificationOpen] = useState(false);
 
   // UI States (Local only)
@@ -486,17 +494,6 @@ function App() {
         setIsChangelogOpen(true);
       });
     }
-
-    // [New] Event Listener for Font Manager
-    const handleOpenFontModal = () => setIsFontModalOpen(true);
-    window.addEventListener("open-font-manager-modal", handleOpenFontModal);
-
-    return () => {
-      window.removeEventListener(
-        "open-font-manager-modal",
-        handleOpenFontModal,
-      );
-    };
   }, []);
 
   // Forced Repair Modal State
@@ -900,6 +897,10 @@ function App() {
   };
 
   const closeSettings = () => {
+    if (reservationSettingId) {
+      setReservationSettingId(undefined);
+      return;
+    }
     setIsSettingsOpen(false);
     setSettingsFocusId(undefined);
   };
@@ -908,6 +909,33 @@ function App() {
     setSettingsFocusId(configId);
     setIsSettingsOpen(true);
   };
+
+  const settingsOpen = isSettingsOpen || !!reservationSettingId;
+  const settingsCovered =
+    gamePathModalState !== null ||
+    isEventNotificationOpen ||
+    isFontModalOpen ||
+    isForcedRepairOpen ||
+    patchModalState.isOpen ||
+    (isPatchReservationOpen && !reservationSettingId);
+  const repairTool = useRepairTool(
+    repairVersion,
+    installationUnavailable,
+    settingsOpen && !settingsCovered,
+    handleForcedRepairRequest,
+  );
+  const toolActions = {
+    [GAME_TOOLS.events.id]: { run: () => setIsEventNotificationOpen(true) },
+    [GAME_TOOLS.reservation.id]: {
+      run: () => {
+        if (isSettingsOpen) setSettingsFocusId(GAME_TOOLS.reservation.id);
+        setReservationSettingId(undefined);
+        setIsPatchReservationOpen(true);
+      },
+    },
+    [GAME_TOOLS.font.id]: { run: () => setIsFontModalOpen(true) },
+    [GAME_TOOLS.repair.id]: repairTool,
+  } satisfies Record<GameToolSettingId, SettingAction>;
 
   // Effect: Handle Generic Status Message & Timers
   useEffect(() => {
@@ -2427,11 +2455,14 @@ function App() {
         }
       />
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={closeSettings}
-        initialSettingId={settingsFocusId}
-      />
+      <SettingActionsContext.Provider value={toolActions}>
+        <SettingsModal
+          isOpen={settingsOpen}
+          covered={settingsCovered}
+          onClose={closeSettings}
+          initialSettingId={reservationSettingId ?? settingsFocusId}
+        />
+      </SettingActionsContext.Provider>
 
       <PatchFixModal
         isOpen={patchModalState.isOpen}
@@ -2457,6 +2488,7 @@ function App() {
       {/* Modal: Patch Reservation */}
       <PatchReservationModal
         isOpen={isPatchReservationOpen}
+        covered={!!reservationSettingId}
         reservations={config.patchReservations}
         renewedReservations={config.renewedPatchReservations || []}
         activeGame={config.activeGame}
@@ -2470,7 +2502,7 @@ function App() {
         onAddRenewed={handleAddRenewedPatchReservation}
         onDeleteRenewed={handleRemoveRenewedPatchReservation}
         onClose={() => setIsPatchReservationOpen(false)}
-        onNavigateToSetting={openSettingsWithFocus}
+        onNavigateToSetting={setReservationSettingId}
         launcherConfig={{
           autoLaunch: config.autoLaunch,
           closeAction: config.closeAction,
@@ -2621,18 +2653,8 @@ function App() {
                 }}
               >
                 <SupportLinks
-                  repairVersion={repairVersion}
-                  installationUnavailable={installationUnavailable}
-                  onEventNotificationRequest={() =>
-                    setIsEventNotificationOpen(true)
-                  }
-                  onForcedRepairRequest={handleForcedRepairRequest}
-                  onPatchReservationRequest={() =>
-                    setIsPatchReservationOpen(true)
-                  }
-                  onFontManagerSettingsRequest={() =>
-                    openSettingsWithFocus("openFontManagerBtn")
-                  }
+                  repair={repairTool}
+                  onOpenSetting={openSettingsWithFocus}
                 />
               </div>
 

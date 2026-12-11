@@ -9,6 +9,7 @@ import imgKakao from "../../assets/img-ci-kakaogames_158x28.png";
 import logoPoe1 from "../../assets/poe1/logo.png";
 import logoPoe2 from "../../assets/poe2/logo.png";
 import { Toast } from "../ui/Toast";
+import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
 import "./PatchReservationModal.css";
 
 import type {
@@ -487,6 +488,7 @@ const InlineTimeSelect: React.FC<InlineTimeSelectProps> = ({
 
 interface PatchReservationModalProps {
   isOpen: boolean;
+  covered?: boolean;
   reservations: PatchReservation[];
   renewedReservations: RenewedPatchReservation[];
   activeGame: AppConfig["activeGame"];
@@ -523,6 +525,7 @@ interface StabilityCheck {
 }
 export const PatchReservationModal: React.FC<PatchReservationModalProps> = ({
   isOpen,
+  covered = false,
   onClose,
   reservations,
   renewedReservations,
@@ -1074,6 +1077,7 @@ export const PatchReservationModal: React.FC<PatchReservationModalProps> = ({
       : legacyFormInvalidReason;
   const isAddUnavailable = addUnavailableReason !== null;
 
+  const dialogFocus = useCoveredDialogFocus(isOpen, covered);
   if (!isOpen) return null;
 
   const handleAdd = async () => {
@@ -1186,6 +1190,9 @@ export const PatchReservationModal: React.FC<PatchReservationModalProps> = ({
 
   return (
     <div
+      {...dialogFocus}
+      inert={covered}
+      style={{ display: covered ? "none" : undefined }}
       className="patch-reservation-modal-overlay"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
