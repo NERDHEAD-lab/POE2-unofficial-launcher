@@ -217,17 +217,18 @@
 
 .setting-item.highlighted {
   border-color: var(--theme-accent, #dfcf99);
-  box-shadow: 0 0 15px rgba(223, 207, 153, 0.3);
+  box-shadow: 0 0 15px color-mix(in srgb, var(--theme-accent) 30%, transparent);
   animation: highlightFlash 2s ease-out;
 }
 
 @keyframes highlightFlash {
   0% {
-    background: rgba(223, 207, 153, 0.4);
-    box-shadow: 0 0 30px rgba(223, 207, 153, 0.6);
+    background: color-mix(in srgb, var(--theme-accent) 40%, transparent);
+    box-shadow: 0 0 30px
+      color-mix(in srgb, var(--theme-accent) 60%, transparent);
   }
   30% {
-    background: rgba(223, 207, 153, 0.1);
+    background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
   }
   100% {
     background: #252525;
@@ -454,7 +455,7 @@
 }
 
 .toggle-switch-input:checked + .toggle-switch-track {
-  background: rgba(223, 207, 153, 0.2);
+  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
   border-color: var(--theme-accent, #dfcf99);
 }
 .toggle-switch-input:checked + .toggle-switch-track .toggle-switch-thumb {
@@ -554,13 +555,16 @@
   font-weight: bold;
 }
 
-/* Number */
+/* Input fields */
+.setting-input,
 .setting-number {
   background: #333;
   color: #fff;
   border: 1px solid #444;
   padding: 8px;
   border-radius: 4px;
+}
+.setting-number {
   width: 80px;
   text-align: right;
 }
