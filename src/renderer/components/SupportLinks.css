@@ -74,3 +74,41 @@ button.support-link:focus-visible {
   margin: 12px 10px;
   width: calc(100% - 20px);
 }
+
+.middle-menu-area {
+  min-height: 0;
+}
+.support-links-wrapper {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.support-links-wrapper > * {
+  flex-shrink: 0;
+}
+.quick-tools-menu-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--theme-text, #ccc);
+  font-size: 12px;
+}
+.quick-tools-menu-heading button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.quick-tools-menu-heading button:hover,
+.quick-tools-menu-heading button:focus-visible {
+  color: var(--theme-accent, #dfcf99);
+  background: #ffffff14;
+}
+.quick-tools-menu-heading .material-symbols-outlined {
+  font-size: 16px;
+}

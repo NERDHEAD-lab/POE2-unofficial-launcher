@@ -4,7 +4,9 @@ import "./SupportLinks.css";
 import { buildErrorReportData } from "../../shared/debug-log-policy";
 import { SUPPORT_URLS } from "../../shared/urls";
 import iconDiscord from "../assets/icon-discord.svg?raw";
-import { GAME_TOOLS, type GameToolSettingId } from "../settings/game-tools";
+import { GAME_TOOLS } from "../settings/game-tools";
+
+import type { QuickTool } from "../settings/quick-tools";
 
 interface SupportLinkItemDef {
   id: string;
@@ -85,26 +87,27 @@ const SupportLinkItemRenderer: React.FC<{
 
 interface SupportLinksProps {
   repair: { label: string; disabled: boolean };
-  onOpenSetting: (id: GameToolSettingId) => void;
+  tools: QuickTool[];
+  onOpenSetting: (id: string) => void;
+  onEdit: () => void;
+  editDisabled?: boolean;
 }
 
 const SupportLinks: React.FC<SupportLinksProps> = ({
   repair,
+  tools,
   onOpenSetting,
+  onEdit,
+  editDisabled,
 }) => {
   const linkDefinitions = useMemo<SupportLinkItemDef[]>(
     () => [
-      ...Object.values(GAME_TOOLS).map((tool) => ({
+      ...tools.map((tool) => ({
         id: tool.id,
         type: "link" as const,
         icon: tool.icon,
-        label:
-          tool === GAME_TOOLS.repair
-            ? repair.label
-            : tool === GAME_TOOLS.font
-              ? "커스텀 폰트 설정"
-              : tool.label,
-        disabled: tool === GAME_TOOLS.repair && repair.disabled,
+        label: tool.id === GAME_TOOLS.repair.id ? repair.label : tool.menuLabel,
+        disabled: tool.id === GAME_TOOLS.repair.id && repair.disabled,
         onClick: () => onOpenSetting(tool.id),
       })),
       { id: "sep_1", type: "separator" },
@@ -182,11 +185,25 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
         },
       },
     ],
-    [onOpenSetting, repair.label, repair.disabled],
+    [tools, onOpenSetting, repair.label, repair.disabled],
   );
 
   return (
-    <div className="support-links-wrapper">
+    <div className="support-links-wrapper custom-scrollbar">
+      <div className="quick-tools-menu-heading">
+        <span>빠른 도구</span>
+        <button
+          type="button"
+          disabled={editDisabled}
+          onClick={onEdit}
+          aria-label="빠른 도구 목록 편집"
+          title="빠른 도구 목록 편집"
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            edit
+          </span>
+        </button>
+      </div>
       {linkDefinitions.map((def) => (
         <SupportLinkItemRenderer key={def.id} item={def} />
       ))}

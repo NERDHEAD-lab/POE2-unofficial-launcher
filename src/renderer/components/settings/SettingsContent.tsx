@@ -44,6 +44,27 @@ interface Props {
   ) => void;
   onRestartRequired: () => void;
   highlightSettingId?: string;
+  highlightSectionId?: string;
+}
+
+function SectionTitle({
+  title,
+  highlighted,
+}: {
+  title: string;
+  highlighted: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollToSetting(ref, highlighted);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className={"section-title" + (highlighted ? " highlighted" : "")}
+    >
+      {title}
+    </div>
+  );
 }
 
 // Individual Item Renderer to manage its own initialization and dynamic state
@@ -524,6 +545,20 @@ const SettingItemRenderer: React.FC<{
     }
   };
 
+  if (isHighlighted && !isFinalVisible) {
+    return (
+      <div ref={itemRef} tabIndex={-1} className="setting-item highlighted">
+        <div className="setting-info">
+          <div className="setting-label">
+            <div className="label-wrapper">{label}</div>
+          </div>
+          <div className="setting-description-block">
+            현재 설정에서는 이 항목을 사용할 수 없습니다.
+          </div>
+        </div>
+      </div>
+    );
+  }
   const isText = item.type === "text";
   const getSVal = (v: SettingValue | undefined) => String(v ?? "");
   const isExpandable = isText && getSVal(currentVal).length > 50;
@@ -531,6 +566,7 @@ const SettingItemRenderer: React.FC<{
   return (
     <div
       ref={itemRef}
+      tabIndex={isHighlighted ? -1 : undefined}
       className={`setting-item type-${item.type} ${
         isExpanded ? "is-expanded" : ""
       } ${isExpandable ? "is-clickable" : ""} ${isDisabled ? "is-disabled" : ""} ${
@@ -631,6 +667,7 @@ export const SettingsContent: React.FC<Props> = ({
   onShowToast,
   onRestartRequired,
   highlightSettingId,
+  highlightSectionId,
 }) => {
   // Global Config Sync State
   const [config, setConfig] = useState<Record<string, SettingValue>>({});
@@ -727,7 +764,10 @@ export const SettingsContent: React.FC<Props> = ({
         {category.sections.map((section) => (
           <div key={section.id} className="settings-section">
             {section.title && (
-              <div className="section-title">{section.title}</div>
+              <SectionTitle
+                title={section.title}
+                highlighted={section.id === highlightSectionId}
+              />
             )}
 
             {sortSettingItemsByDependency(section.items as SettingItem[]).map(

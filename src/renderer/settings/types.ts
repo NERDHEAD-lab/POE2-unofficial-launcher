@@ -320,6 +320,8 @@ export interface SettingsSection {
   items: SettingItem[];
   extra?: {
     id: string;
+    label: string;
+    icon?: string;
     component: ComponentType<{
       onShowToast: SettingChangeContext["showToast"];
       isHighlighted: boolean;

@@ -77,6 +77,7 @@ export interface AppConfig {
   newsInitialCount: number;
   newsLoadMoreCount: number;
   newsKeywordPreferences: NewsKeywordPreferences;
+  quickToolIds: string[];
   eventNotifications: EventNotificationPreferences;
   /**
    * - "resource-saving": Optimization Mode (Background Scan OFF)

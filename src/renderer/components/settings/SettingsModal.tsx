@@ -4,6 +4,7 @@ import "../../settings/Settings.css";
 import SettingsContent from "./SettingsContent";
 import SettingsSidebar from "./SettingsSidebar";
 import { SettingScrollSuspended } from "./useScrollToSetting";
+import { settingsTargets } from "../../settings/quick-tools";
 import { SETTINGS_CONFIG } from "../../settings/settings-config";
 import { Toast } from "../ui/Toast";
 import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
@@ -22,15 +23,10 @@ const SettingsModal: React.FC<Props> = ({
   covered = false,
 }) => {
   const dialogFocus = useCoveredDialogFocus(isOpen, covered);
-  const targetCategoryId = initialSettingId
-    ? SETTINGS_CONFIG.find(({ sections }) =>
-        sections.some(
-          ({ items, extra }) =>
-            extra?.id === initialSettingId ||
-            items.some(({ id }) => id === initialSettingId),
-        ),
-      )?.id
+  const target = initialSettingId
+    ? settingsTargets.get(initialSettingId)
     : undefined;
+  const targetCategoryId = target?.pageId;
   const [navigation, setNavigation] = useState({
     categoryId: targetCategoryId ?? SETTINGS_CONFIG[0].id,
     settingId: initialSettingId,
@@ -160,6 +156,15 @@ const SettingsModal: React.FC<Props> = ({
             onClose={handleCloseAttempt}
             onShowToast={showToast}
             onRestartRequired={() => setIsRestartNeeded(true)}
+            highlightSectionId={
+              isOpen && navigation.settingId === initialSettingId
+                ? target?.kind === "section"
+                  ? target.sectionId
+                  : target?.kind === "page"
+                    ? activeCategory.sections[0]?.id
+                    : undefined
+                : undefined
+            }
             highlightSettingId={
               isOpen && navigation.settingId === initialSettingId
                 ? initialSettingId

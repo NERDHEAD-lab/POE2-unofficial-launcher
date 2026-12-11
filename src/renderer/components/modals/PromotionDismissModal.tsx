@@ -9,6 +9,7 @@ import {
   type PromotionNotification,
 } from "../../../shared/promotions";
 
+import "../ui/ToolDialog.css";
 import "./EventNotificationModal.css";
 import "./PromotionDismissModal.css";
 
@@ -61,12 +62,12 @@ export default function PromotionDismissModal({
   };
   return (
     <div
-      className="event-notification-overlay promotion-dismiss-overlay"
+      className="tool-dialog-overlay event-notification-overlay promotion-dismiss-overlay"
       onClick={close}
     >
       <div
         ref={dialog}
-        className="event-notification-modal promotion-dismiss-modal"
+        className="tool-dialog event-notification-modal promotion-dismiss-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="promotion-dismiss-title"
@@ -93,11 +94,11 @@ export default function PromotionDismissModal({
           }
         }}
       >
-        <header className="event-notification-header">
+        <header className="tool-dialog-header">
           <h2 id="promotion-dismiss-title">알림 삭제</h2>
           <button
             type="button"
-            className="event-notification-close"
+            className="tool-dialog-close event-notification-close"
             aria-label="알림 삭제 닫기"
             aria-disabled={saving}
             onClick={close}

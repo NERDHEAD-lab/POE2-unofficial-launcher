@@ -1,4 +1,4 @@
-import { GAME_TOOLS } from "./game-tools";
+import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
 import {
   NEWS_INITIAL_COUNT,
@@ -412,9 +412,32 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
         ],
       },
       {
+        id: "quick_tools",
+        title: "빠른 도구",
+        items: [
+          {
+            id: QUICK_TOOL_EDITOR_ID,
+            type: "button",
+            label: "빠른 도구 목록 편집",
+            description:
+              "메인 화면에 표시할 설정 바로가기와 순서를 변경합니다.",
+            buttonText: "목록 편집",
+            icon: "edit_note",
+            variant: "primary",
+            defaultValue: false,
+            actionId: QUICK_TOOL_EDITOR_ID,
+          },
+        ],
+      },
+      {
         id: "news_boards",
         title: "게시판",
-        extra: { id: NEWS_KEYWORD_CONFIG_KEY, component: NewsKeywordSettings },
+        extra: {
+          id: NEWS_KEYWORD_CONFIG_KEY,
+          label: "관심 키워드",
+          icon: "star",
+          component: NewsKeywordSettings,
+        },
         items: [
           {
             id: "newsInitialCount",

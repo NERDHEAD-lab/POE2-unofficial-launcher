@@ -69,10 +69,13 @@ import { BoardTooltip } from "./components/news/BoardTooltip";
 import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
+import { QuickToolsModal } from "./components/modals/QuickToolsModal";
+import { resolveQuickTools } from "./settings/quick-tools";
 import SettingsModal from "./components/settings/SettingsModal";
 import {
   GAME_TOOLS,
   SettingActionsContext,
+  QUICK_TOOL_EDITOR_ID,
   type GameToolSettingId,
   type SettingAction,
 } from "./settings/game-tools";
@@ -320,6 +323,11 @@ function App() {
   const [isEventNotificationOpen, setIsEventNotificationOpen] = useState(false);
 
   // UI States (Local only)
+  const [isQuickToolsOpen, setIsQuickToolsOpen] = useState(false);
+  const quickTools = useMemo(
+    () => resolveQuickTools(config.quickToolIds),
+    [config.quickToolIds],
+  );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isFontModalOpen, setIsFontModalOpen] = useState(false);
   const [isFontCatalogOpen, setIsFontCatalogOpen] = useState(false);
@@ -912,6 +920,7 @@ function App() {
 
   const settingsOpen = isSettingsOpen || !!reservationSettingId;
   const settingsCovered =
+    isQuickToolsOpen ||
     gamePathModalState !== null ||
     isEventNotificationOpen ||
     isFontModalOpen ||
@@ -925,6 +934,10 @@ function App() {
     handleForcedRepairRequest,
   );
   const toolActions = {
+    [QUICK_TOOL_EDITOR_ID]: {
+      run: () => setIsQuickToolsOpen(true),
+      disabled: !isConfigLoaded,
+    },
     [GAME_TOOLS.events.id]: { run: () => setIsEventNotificationOpen(true) },
     [GAME_TOOLS.reservation.id]: {
       run: () => {
@@ -935,7 +948,10 @@ function App() {
     },
     [GAME_TOOLS.font.id]: { run: () => setIsFontModalOpen(true) },
     [GAME_TOOLS.repair.id]: repairTool,
-  } satisfies Record<GameToolSettingId, SettingAction>;
+  } satisfies Record<
+    GameToolSettingId | typeof QUICK_TOOL_EDITOR_ID,
+    SettingAction
+  >;
 
   // Effect: Handle Generic Status Message & Timers
   useEffect(() => {
@@ -2464,6 +2480,17 @@ function App() {
         />
       </SettingActionsContext.Provider>
 
+      {isQuickToolsOpen && (
+        <QuickToolsModal
+          tools={quickTools}
+          onClose={() => setIsQuickToolsOpen(false)}
+          onSave={async (ids) => {
+            await window.electronAPI.setConfig("quickToolIds", ids);
+            setConfigState((current) => ({ ...current, quickToolIds: ids }));
+          }}
+        />
+      )}
+
       <PatchFixModal
         isOpen={patchModalState.isOpen}
         mode={patchModalState.mode}
@@ -2654,6 +2681,9 @@ function App() {
               >
                 <SupportLinks
                   repair={repairTool}
+                  tools={quickTools}
+                  editDisabled={!isConfigLoaded}
+                  onEdit={() => setIsQuickToolsOpen(true)}
                   onOpenSetting={openSettingsWithFocus}
                 />
               </div>
@@ -2856,6 +2886,7 @@ function App() {
                 onItemClick={handleNoticeClick}
                 visibilityBlocked={Boolean(
                   config.showOnboarding ||
+                  isQuickToolsOpen ||
                   isSettingsOpen ||
                   isFontModalOpen ||
                   isFontCatalogOpen ||

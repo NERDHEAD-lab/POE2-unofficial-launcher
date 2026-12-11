@@ -31,11 +31,10 @@ export function useScrollToSetting(
         document.activeElement === previousFocus &&
         !row.contains(document.activeElement)
       ) {
-        row
-          .querySelector<HTMLElement>(
-            "button:enabled, input:enabled, select:enabled",
-          )
-          ?.focus({ preventScroll: true });
+        const control = row.querySelector<HTMLElement>(
+          "button:enabled, input:enabled, select:enabled",
+        );
+        (control ?? row).focus({ preventScroll: true });
       }
     }, 500);
     return () => clearTimeout(timer);

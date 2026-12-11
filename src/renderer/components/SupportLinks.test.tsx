@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import SettingsModal from "./settings/SettingsModal";
 import SupportLinks from "./SupportLinks";
 import { GAME_TOOLS, SettingActionsContext } from "../settings/game-tools";
+import { resolveQuickTools } from "../settings/quick-tools";
 import { useRepairTool } from "../settings/useRepairTool";
 
 import type { RemoteWebRootPayload } from "../../shared/types";
@@ -51,6 +52,8 @@ it("keeps the verified version visible without an installation and only opens re
       <>
         <SupportLinks
           repair={repair}
+          tools={resolveQuickTools(undefined)}
+          onEdit={() => {}}
           onOpenSetting={(id) => {
             navigate(id);
             setDestination(id);
