@@ -30,11 +30,14 @@ import {
   FORWARDED_FORUM_POSTS,
   openNewsBoard,
   publishedBoardItems,
+  retainNewsBoardPages,
   type NewsBoard,
+  type NewsHeadBoundary,
 } from "./news/news-board";
 import {
   eventGames,
   forumArticleBody,
+  forumArticlePublication,
   isEventTopic,
   parseArticleLink,
   parseCommunityPage,
@@ -60,9 +63,34 @@ import type {
   NewsViewSnapshot,
 } from "../../shared/types";
 
-type NewsSelection = Pick<NewsSource, "game" | "service">;
-type NewsRefreshContext = NewsSelection & { reason?: string; force?: boolean };
-type SourceRefreshResult = { changed: boolean; failure?: Error };
+export type NewsSelection = Pick<NewsSource, "game" | "service">;
+type NewsRefreshContext = NewsSelection & {
+  reason?: string;
+  force?: boolean;
+  prime?: boolean;
+};
+export interface NewsFeedHead {
+  source: NewsSource;
+  feedId: string;
+  items: NewsItem[];
+  checkedAt: number;
+}
+export interface NewsScheduleHooks {
+  backgroundAllowed: () => boolean;
+  capture: (source: NewsSource) => number | undefined;
+  observed: (token: number, heads: NewsFeedHead[]) => void;
+  boundary: (
+    token: number,
+    source: NewsSource,
+    feedId: string,
+  ) => NewsHeadBoundary | undefined;
+  reschedule: () => void;
+}
+type SourceRefreshResult = {
+  changed: boolean;
+  failure?: Error;
+  observation?: { token: number; heads: NewsFeedHead[] };
+};
 type HttpPage = { body: string; url: string };
 type HttpFailure = Pick<Response, "status" | "body" | "url" | "redirected">;
 type PageRequests = {
@@ -71,6 +99,8 @@ type PageRequests = {
 };
 type NewsRefreshBatch = {
   requests: Map<string, Promise<SourceRefreshResult>>;
+  observers: Map<string, number | undefined>;
+  completedHeads: Set<string>;
   pages: PageRequests;
   done: Promise<Set<string>>;
   manual: boolean;
@@ -90,6 +120,13 @@ const HTTP_HEADERS = {
 const boardKey = ({ game, service, category }: NewsSource) =>
   [service, game, category].join("-");
 const readKey = (key: string, id: string) => JSON.stringify([key, id]);
+const extensionKey = (request: NewsLoadMoreRequest) =>
+  JSON.stringify([
+    boardKey(request),
+    request.generation,
+    request.selectionRevision,
+    request.boardRevision,
+  ]);
 const newPageRequests = (): PageRequests => ({
   http: new Map(),
   community: new Map(),
@@ -123,7 +160,7 @@ export class NewsService {
     name: NEWS_CACHE_STORE_NAME,
     defaults: NEWS_CACHE_DEFAULTS,
   });
-  private refreshTimer: NodeJS.Timeout | null = null;
+  private schedule?: NewsScheduleHooks;
   private onUpdated: (() => void) | null = null;
   private getInitialCount: () => number = () => NEWS_INITIAL_COUNT;
   private getLoadMoreCount: () => number = () => NEWS_LOAD_MORE_COUNT;
@@ -142,6 +179,10 @@ export class NewsService {
   private boardRevisions = new Map<string, number>();
   private extensions = new Map<string, Promise<boolean>>();
   private details = new Map<string, Promise<string>>();
+  private communityArticles = new Map<
+    string,
+    ReturnType<CommunityReader["article"]>
+  >();
   private logger = new Logger({ type: "NEWS_SERVICE", typeColor: "#ce9178" });
   private refreshLogger = new Logger({
     type: NEWS_REFRESH_LOG_TYPE,
@@ -163,20 +204,15 @@ export class NewsService {
     if (getInitialCount) this.getInitialCount = getInitialCount;
     if (getLoadMoreCount) this.getLoadMoreCount = getLoadMoreCount;
     if (isShuttingDown) this.isShuttingDown = isShuttingDown;
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
-    this.refreshTimer = setInterval(
-      () => void this.refreshDue({ reason: "timer" }),
-      NEWS_REFRESH_INTERVAL,
-    );
+  }
+
+  setSchedule(schedule?: NewsScheduleHooks) {
+    this.schedule = schedule;
   }
 
   stop() {
     this.lifecycleRevision++;
     this.isActive = false;
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
   }
 
   private captureReadBaseline() {
@@ -209,10 +245,12 @@ export class NewsService {
     return true;
   }
 
-  setSelectedContext(context: NewsSelection) {
+  setSelectedContext(context: NewsSelection, refresh = true) {
     if (!this.updateSelectedContext(context)) return;
     this.emitUpdated();
-    if (this.isActive) void this.refreshDue({ reason: "selection" });
+    if (refresh && this.canRefreshAutomatically())
+      void this.refreshSelection("selection", this.isActive);
+    this.schedule?.reschedule();
   }
 
   setActive(isActive: boolean, context?: NewsRefreshContext) {
@@ -224,9 +262,65 @@ export class NewsService {
     }
     this.isActive = isActive;
     if (changed || selectionChanged) this.emitUpdated();
-    if (isActive && this.selectedContext) {
-      void this.refreshDue({ reason: context?.reason ?? "resume" });
+    if (
+      (changed || selectionChanged || isActive) &&
+      this.canRefreshAutomatically() &&
+      this.selectedContext
+    ) {
+      void this.refreshSelection(
+        context?.reason ?? "resume",
+        isActive && (changed || !!selectionChanged),
+      );
     }
+    if (changed || selectionChanged) this.schedule?.reschedule();
+  }
+
+  private async refreshSelection(reason: string, restore: boolean) {
+    const selection = this.selectedContext;
+    const generation = this.generation;
+    const selectionRevision = this.selectionRevision;
+    await this.refreshDue({ reason });
+    if (!restore || !selection) return;
+    await Promise.all(
+      NEWS_BOARD_CATEGORIES.map(async (category) => {
+        const source = { ...selection, category };
+        const getRequest = (): NewsLoadMoreRequest | undefined => {
+          const board = this.boards.get(boardKey(source));
+          if (
+            !board ||
+            !boardHasMore(board) ||
+            board.feeds.some(
+              ({ failure, headFailure }) => failure || headFailure,
+            )
+          )
+            return undefined;
+          const target = Math.max(
+            normalizeNewsCount(this.getInitialCount(), NEWS_INITIAL_COUNT),
+            board.restoreTarget ?? 0,
+          );
+          const request = {
+            ...source,
+            generation,
+            selectionRevision,
+            boardRevision: board.revision,
+            target,
+          };
+          return this.isCurrentView(request) &&
+            publishedBoardItems(board).filter((item) => !item.isSticky).length <
+              target
+            ? request
+            : undefined;
+        };
+        let request = getRequest();
+        if (!request) return;
+        const existing = this.extensions.get(extensionKey(request));
+        if (existing) {
+          await existing;
+          request = getRequest();
+        }
+        if (request) await this.extendBoard(request, true);
+      }),
+    );
   }
 
   getView(
@@ -279,7 +373,10 @@ export class NewsService {
     return {
       revision: board?.revision ?? (knownEmpty ? 1 : 0),
       hasMore: board ? boardHasMore(board) : !knownEmpty,
-      failed: board?.feeds.some(({ failure }) => !!failure) ?? false,
+      failed:
+        board?.feeds.some(
+          ({ failure, headFailure }) => !!(failure || headFailure),
+        ) ?? false,
     };
   }
 
@@ -380,11 +477,38 @@ export class NewsService {
   }
 
   async refreshDue(context?: Partial<NewsRefreshContext>): Promise<boolean> {
-    if (this.isShuttingDown() || (!this.isActive && !context?.force))
+    if (
+      this.isShuttingDown() ||
+      (!this.canRefreshAutomatically() && !context?.force)
+    )
       return false;
     const game = context?.game ?? this.selectedContext?.game;
     const service = context?.service ?? this.selectedContext?.service;
     if (!game || !service) return false;
+    if (context?.prime) {
+      const sample = { game, service, category: "notice" } as const;
+      const token = this.schedule?.capture(sample);
+      if (token === undefined) return false;
+      const selection = this.selectionRevision;
+      const pending = this.refreshBatch;
+      const obsolete =
+        pending &&
+        NEWS_BOARD_CATEGORIES.some((category) => {
+          const key = boardKey({ game, service, category });
+          return (
+            pending.requests.has(key) && pending.observers.get(key) !== token
+          );
+        });
+      if (obsolete) {
+        await pending.done;
+        if (
+          this.isShuttingDown() ||
+          selection !== this.selectionRevision ||
+          this.schedule?.capture(sample) !== token
+        )
+          return false;
+      }
+    }
     const sources = NEWS_BOARD_CATEGORIES.map((category) => ({
       game,
       service,
@@ -393,6 +517,7 @@ export class NewsService {
       const key = boardKey(source);
       return (
         context?.force ||
+        context?.prime ||
         this.refreshBatch?.requests.has(key) ||
         this.isRefreshDue(key)
       );
@@ -403,6 +528,7 @@ export class NewsService {
       context?.reason ?? "timer",
       false,
       !context?.force && this.sameSelection({ game, service }),
+      !context?.force && (!this.isActive || context?.prime === true),
     );
     return sources.some((source) => changed.has(boardKey(source)));
   }
@@ -424,15 +550,40 @@ export class NewsService {
     return Date.now() - lastAttempt >= NEWS_REFRESH_INTERVAL;
   }
 
+  private canRefreshAutomatically(): boolean {
+    return this.isActive || this.schedule?.backgroundAllowed() === true;
+  }
+
+  nextAutomaticRefreshAt(): number | null {
+    if (
+      this.isShuttingDown() ||
+      !this.selectedContext ||
+      !this.canRefreshAutomatically()
+    )
+      return null;
+    const selection = this.selectedContext;
+    const lastUpdatedAt = this.store.get("lastUpdatedAt") || {};
+    const times = NEWS_BOARD_CATEGORIES.map((category) => {
+      const key = boardKey({ ...selection, category });
+      return Math.max(lastUpdatedAt[key] ?? 0, this.lastFailedAt.get(key) ?? 0);
+    });
+    return times.some((time) => !time)
+      ? Date.now()
+      : Math.min(...times) + NEWS_REFRESH_INTERVAL;
+  }
+
   private queueRefresh(
     sources: NewsSource[],
     reason: string,
     manual = false,
     selectionOnly = false,
+    headsOnly = false,
   ): Promise<Set<string>> {
     if (!this.refreshBatch) {
       const batch: NewsRefreshBatch = {
         requests: new Map(),
+        observers: new Map(),
+        completedHeads: new Set(),
         pages: newPageRequests(),
         done: Promise.resolve().then(() => this.finishRefresh(batch)),
         manual: false,
@@ -444,7 +595,11 @@ export class NewsService {
     batch.manual ||= manual;
     const added = sources.filter((source) => {
       const key = boardKey(source);
-      return !batch.requests.has(key) || batch.cancelled.has(key);
+      return (
+        !batch.requests.has(key) ||
+        batch.cancelled.has(key) ||
+        (manual && batch.completedHeads.has(key))
+      );
     });
     if (added.length) {
       this.logger.log(
@@ -458,15 +613,18 @@ export class NewsService {
         this.lifecycleRevision === lifetime &&
         (batch.manual ||
           !selectionOnly ||
-          (this.isActive &&
-            generation === this.generation &&
-            selection === this.selectionRevision));
+          (selection === this.selectionRevision &&
+            (this.schedule?.backgroundAllowed() === true ||
+              (this.isActive && generation === this.generation))));
       for (const source of added) {
         const key = boardKey(source);
+        const token = this.schedule?.capture(source);
         batch.cancelled.delete(key);
+        batch.completedHeads.delete(key);
+        batch.observers.set(key, token);
         batch.requests.set(
           key,
-          this.refreshBoard(source, batch, shouldContinue),
+          this.refreshBoard(source, batch, shouldContinue, headsOnly, token),
         );
       }
     }
@@ -489,15 +647,25 @@ export class NewsService {
       failure ? [failure.message] : [],
     );
     if (failures.length) this.refreshLogger.error(failures.join("\n"));
+    const observations = new Map<number, NewsFeedHead[]>();
+    for (const { observation } of results) {
+      if (!observation) continue;
+      const heads = observations.get(observation.token) ?? [];
+      heads.push(...observation.heads);
+      observations.set(observation.token, heads);
+    }
+    for (const [token, heads] of observations)
+      this.schedule?.observed(token, heads);
     const selected = this.selectedContext;
     if (
-      this.isActive &&
+      this.canRefreshAutomatically() &&
       selected &&
       NEWS_BOARD_CATEGORIES.some((category) =>
         batch.cancelled.has(boardKey({ ...selected, category })),
       )
     )
       void this.refreshDue({ reason: "selection-resumed" });
+    this.schedule?.reschedule();
     return new Set(
       entries
         .filter((_entry, index) => results[index].changed)
@@ -509,22 +677,33 @@ export class NewsService {
     source: NewsSource,
     batch: NewsRefreshBatch,
     shouldContinue: () => boolean,
+    headsOnly: boolean,
+    observationToken?: number,
   ): Promise<SourceRefreshResult> {
     const key = boardKey(source);
+    const checkedAt = Date.now();
     const revision = (this.boardRevisions.get(key) ?? 0) + 1;
     this.boardRevisions.set(key, revision);
     const initialCount = normalizeNewsCount(
       this.getInitialCount(),
       NEWS_INITIAL_COUNT,
     );
-    const target = Math.max(initialCount, this.boards.get(key)?.target ?? 0);
+    const previous = this.boards.get(key);
+    const cached = this.cachedItems(source);
+    const published = cached.filter((item) => !item.isSticky).length;
+    const target = Math.max(
+      initialCount,
+      published,
+      previous?.restoreTarget ?? 0,
+    );
     const board = openNewsBoard(
       getNewsFeeds(source),
-      this.cachedItems(source),
+      cached,
       revision,
       legacyForumId(source),
     );
     try {
+      const bounded = headsOnly && !batch.manual;
       if (
         !(await this.fillBoard(
           source,
@@ -532,26 +711,74 @@ export class NewsService {
           target,
           batch.pages,
           shouldContinue,
+          bounded,
+          observationToken,
         ))
       ) {
         batch.cancelled.add(key);
         return { changed: false };
       }
-      const changed = this.saveBoard(source, board);
+      if (bounded && batch.manual) {
+        if (
+          !(await this.fillBoard(
+            source,
+            board,
+            target,
+            batch.pages,
+            shouldContinue,
+            false,
+            observationToken,
+          ))
+        ) {
+          batch.cancelled.add(key);
+          return { changed: false };
+        }
+      }
+      const observation =
+        observationToken === undefined
+          ? undefined
+          : {
+              token: observationToken,
+              heads: board.feeds.flatMap(
+                ({ feed, observedHead, headNeedsContinuation }) =>
+                  observedHead && !headNeedsContinuation
+                    ? [
+                        {
+                          source,
+                          feedId: feed.id,
+                          items: observedHead,
+                          checkedAt,
+                        },
+                      ]
+                    : [],
+              ),
+            };
       const failures = board.feeds.flatMap(({ failure }) =>
         failure ? [this.errorMessage(failure)] : [],
       );
+      if (bounded && !batch.manual) {
+        retainNewsBoardPages(board, previous);
+        if (
+          boardHasMore(board) &&
+          publishedBoardItems(board).filter((item) => !item.isSticky).length <
+            target
+        )
+          board.restoreTarget = target;
+        batch.completedHeads.add(key);
+      }
+      const changed = this.saveBoard(source, board);
       if (!failures.length) {
         this.store.set("lastUpdatedAt", {
           ...this.store.get("lastUpdatedAt"),
           [key]: Date.now(),
         });
         this.lastFailedAt.delete(key);
-        return { changed };
+        return { changed, observation };
       }
       this.lastFailedAt.set(key, Date.now());
       return {
         changed,
+        observation,
         failure: this.boardError(source, [...new Set(failures)].join(" / ")),
       };
     } catch (error) {
@@ -594,6 +821,13 @@ export class NewsService {
   }
 
   async loadMore(request: NewsLoadMoreRequest): Promise<boolean> {
+    return this.extendBoard(request);
+  }
+
+  private async extendBoard(
+    request: NewsLoadMoreRequest,
+    restore = false,
+  ): Promise<boolean> {
     if (this.isShuttingDown() || !this.isCurrentView(request)) return false;
     const key = boardKey(request);
     const board = this.boards.get(key);
@@ -614,15 +848,12 @@ export class NewsService {
       this.getLoadMoreCount(),
       NEWS_LOAD_MORE_COUNT,
     );
-    if (request.target > Math.max(initialCount, publishedCount + loadMoreCount))
-      return false;
-    const extensionKey = JSON.stringify([
-      key,
-      request.generation,
-      request.selectionRevision,
-      request.boardRevision,
-    ]);
-    const current = this.extensions.get(extensionKey);
+    const limit = restore
+      ? Math.max(initialCount, board?.restoreTarget ?? 0)
+      : Math.max(initialCount, publishedCount + loadMoreCount);
+    if (request.target > limit) return false;
+    const extensionId = extensionKey(request);
+    const current = this.extensions.get(extensionId);
     if (current) return current;
 
     const revision = this.boardRevisions.get(key) ?? 0;
@@ -641,13 +872,43 @@ export class NewsService {
           legacyForumId(request),
         );
     next.target = publishedCount;
-    const extension = this.fillBoard(
-      request,
-      next,
-      request.target,
-      newPageRequests(),
-      shouldContinue,
-    )
+    const extend = async () => {
+      const pages = newPageRequests();
+      const failedHeads = next.feeds.filter(({ headFailure }) => headFailure);
+      if (failedHeads.length) {
+        const retry = openNewsBoard(
+          failedHeads.map(({ feed }) => feed),
+          cached,
+          revision,
+          legacyForumId(request),
+        );
+        if (
+          !(await this.fillBoard(
+            request,
+            retry,
+            request.target,
+            pages,
+            shouldContinue,
+            true,
+          ))
+        )
+          return false;
+        retainNewsBoardPages(retry, next);
+        next.feeds = next.feeds.map(
+          (state) =>
+            retry.feeds.find(({ feed }) => feed.id === state.feed.id) ?? state,
+        );
+        if (retry.feeds.some(({ headFailure }) => headFailure)) return true;
+      }
+      return this.fillBoard(
+        request,
+        next,
+        request.target,
+        pages,
+        shouldContinue,
+      );
+    };
+    const extension = extend()
       .then((completed) => {
         if (!completed || !shouldContinue()) return false;
         next.revision = revision + 1;
@@ -658,10 +919,10 @@ export class NewsService {
       })
       .catch(() => false)
       .finally(() => {
-        if (this.extensions.get(extensionKey) === extension)
-          this.extensions.delete(extensionKey);
+        if (this.extensions.get(extensionId) === extension)
+          this.extensions.delete(extensionId);
       });
-    this.extensions.set(extensionKey, extension);
+    this.extensions.set(extensionId, extension);
     return extension;
   }
 
@@ -671,6 +932,8 @@ export class NewsService {
     target: number,
     requests: PageRequests,
     shouldContinue: () => boolean,
+    headsOnly = false,
+    observationToken?: number,
   ) {
     return fillNewsBoard(
       board,
@@ -678,12 +941,22 @@ export class NewsService {
       (feed, cursor) =>
         this.readPage(source, feed, cursor, requests, shouldContinue),
       shouldContinue,
+      headsOnly,
+      observationToken === undefined
+        ? undefined
+        : (feedId) => this.schedule?.boundary(observationToken, source, feedId),
     );
   }
 
   private saveBoard(source: NewsSource, board: NewsBoard): boolean {
     const key = boardKey(source);
     const items = publishedBoardItems(board);
+    if (
+      board.restoreTarget &&
+      (items.filter((item) => !item.isSticky).length >= board.restoreTarget ||
+        !boardHasMore(board))
+    )
+      board.restoreTarget = undefined;
     const previous = this.store.get("items") || {};
     const changed =
       JSON.stringify(previous[key] ?? []) !== JSON.stringify(items);
@@ -748,6 +1021,9 @@ export class NewsService {
           ? extractKakaoMaintenanceInfoFromHtml(result.body, result.url)
           : null;
       if (maintenance && source.category !== "events") {
+        if (cursor !== feed.url) {
+          throw new NewsFetchError("게시판의 다음 페이지가 점검 중입니다.");
+        }
         const item = createKakaoMaintenanceNewsItem(
           maintenance,
           source.category,
@@ -756,7 +1032,7 @@ export class NewsService {
         item.feedId = feed.id;
         item.isNew = undefined;
         this.updateContent(item.id, formatKakaoMaintenanceContent(maintenance));
-        return { items: [item], next: null };
+        return { items: [item], next: null, maintenance: true };
       }
       if (feed.kind === "landing") {
         try {
@@ -1075,6 +1351,46 @@ export class NewsService {
     return this.store.get("contents")?.[id]?.content || null;
   }
 
+  private readCommunityArticle(
+    id: string,
+    url: string,
+    service: NewsSource["service"],
+  ) {
+    const request = shareRequest(this.communityArticles, id, () =>
+      this.community.article(url, service),
+    );
+    return request.finally(() => {
+      if (this.communityArticles.get(id) === request)
+        this.communityArticles.delete(id);
+    });
+  }
+
+  async readArticlePublication(
+    source: NewsSource,
+    item: NewsItem,
+  ): Promise<number | undefined> {
+    const article = parseArticleLink(item.link, source.service);
+    if (!article || article.id !== item.id) return undefined;
+    try {
+      if (article.kind === "community") {
+        return (
+          await this.readCommunityArticle(
+            article.id,
+            article.url.href,
+            source.service,
+          )
+        ).publishedAt;
+      }
+      const { body } = await this.fetchWithRetry(
+        article.url.href,
+        (target) => parseArticleLink(target, source.service)?.id === article.id,
+      );
+      return forumArticlePublication(body);
+    } catch {
+      return undefined;
+    }
+  }
+
   async fetchNewsContent(source: NewsSource, id: string): Promise<string> {
     if (!source || !isBoardCategory(source.category)) return CONTENT_FAILURE;
     const item = this.cachedItems(source).find((entry) => entry.id === id);
@@ -1086,7 +1402,8 @@ export class NewsService {
         if (!article) return cached ?? CONTENT_FAILURE;
         let content: string;
         if (article.kind === "community") {
-          const page = await this.community.article(
+          const page = await this.readCommunityArticle(
+            id,
             article.url.href,
             source.service,
           );

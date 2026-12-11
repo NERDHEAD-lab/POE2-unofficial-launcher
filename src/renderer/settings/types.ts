@@ -1,3 +1,5 @@
+import type { ComponentType } from "react";
+
 /**
  * 설정 항목의 UI 타입을 정의합니다.
  */
@@ -316,6 +318,7 @@ export interface SettingsSection {
   title?: string;
   /** 섹션에 포함된 설정 항목들 */
   items: SettingItem[];
+  extra?: ComponentType<{ onShowToast: SettingChangeContext["showToast"] }>;
 }
 
 /**

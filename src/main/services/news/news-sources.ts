@@ -11,6 +11,7 @@ export type NewsCursor = string | number;
 export interface NewsPage {
   items: NewsItem[];
   next: NewsCursor | null;
+  maintenance?: boolean;
   oldest?: number;
   failure?: Error;
   signature?: string;
@@ -66,20 +67,32 @@ export function parseArticleLink(
   return null;
 }
 
-export function parseNewsDate(date: string): number | undefined {
+export function parseNewsDate(
+  date: string,
+  koreanZone: "KST" | "local" = "KST",
+): number | undefined {
   const korean =
     /^(\d{4})(?:년|\.)\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})(?:일|\.)?\s*(?:(오전|오후)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(
       date,
     );
   if (korean) {
     const [, year, month, day, meridiem, hour, minute, second] = korean;
-    return Date.UTC(
+    const parts = [
       Number(year),
       Number(month) - 1,
       Number(day),
-      (Number(hour ?? 0) % 12) + (meridiem === "오후" ? 12 : 0) - 9,
+      (Number(hour ?? 0) % 12) + (meridiem === "오후" ? 12 : 0),
       Number(minute ?? 0),
       Number(second ?? 0),
+    ] as const;
+    if (koreanZone === "local") return new Date(...parts).getTime();
+    return Date.UTC(
+      parts[0],
+      parts[1],
+      parts[2],
+      parts[3] - 9,
+      parts[4],
+      parts[5],
     );
   }
   const timestamp = Date.parse(date.replace(/\s+at\s+/i, " "));
@@ -225,9 +238,16 @@ export function parseCommunityPage(
 ): NewsPage {
   const items = rows.flatMap(({ href, title, date, pinned }) => {
     const article = parseArticleLink(href, source.service, url);
-    return article?.kind === "community" && title.trim()
-      ? [newsItem(article, title.trim(), date.trim(), source, feed, pinned)]
-      : [];
+    if (article?.kind !== "community" || !title.trim()) return [];
+    const item = newsItem(
+      article,
+      title.trim(),
+      date.trim(),
+      source,
+      feed,
+      pinned,
+    );
+    return [{ ...item, publishedAt: parseNewsDate(item.date, "local") }];
   });
   return { items, next };
 }
@@ -303,6 +323,14 @@ export function forumArticleBody(html: string): HTMLElement[] {
     root.querySelector(".newsPost .content") ??
     root.querySelector(".content-container .content");
   return content ? [content] : root.querySelectorAll(".lbox-container");
+}
+
+export function forumArticlePublication(html: string): number | undefined {
+  const date = parse(html)
+    .querySelector("tr.newsPost.newsPostInfo .posted-by > span.post_date")
+    ?.text.trim()
+    .replace(/^,\s*/, "");
+  return date ? parseNewsDate(date) : undefined;
 }
 
 export function prepareArticleHtml(parts: HTMLElement[], url: string): string {

@@ -9,19 +9,31 @@ const PAGES_PER_BATCH = 4;
 interface FeedState {
   feed: NewsFeed;
   items: NewsItem[];
+  partial?: NewsItem[];
   cached: NewsItem[];
   cursor: NewsCursor | null;
   seen: Set<NewsCursor>;
   pageSignatures: Set<string>;
   started: boolean;
+  firstPage?: NewsItem[];
+  observedHead?: NewsItem[];
+  headNeedsContinuation?: boolean;
   failure?: Error;
+  headFailure?: Error;
+  discardCachedOrdinary?: boolean;
   oldest?: number;
 }
 
 export interface NewsBoard {
   revision: number;
   target: number;
+  restoreTarget?: number;
   feeds: FeedState[];
+}
+
+export interface NewsHeadBoundary {
+  newest: number;
+  identities: ReadonlySet<string>;
 }
 
 export function openNewsBoard(
@@ -58,6 +70,68 @@ export function copyNewsBoard(board: NewsBoard): NewsBoard {
   };
 }
 
+/** Applies a new first page without reloading the pages retained for scrolling. */
+export function retainNewsBoardPages(
+  board: NewsBoard,
+  previous: NewsBoard | undefined,
+): void {
+  for (const next of board.feeds) {
+    if (next.firstPage && next.cursor === null) continue;
+    const prior = previous?.feeds.find(({ feed }) => feed.id === next.feed.id);
+    const previousHead = prior?.firstPage;
+    if (
+      next.firstPage &&
+      (!previousHead ||
+        next.firstPage.length !== previousHead.length ||
+        next.firstPage.some(
+          (item, index) =>
+            item.id !== previousHead[index].id ||
+            !!item.isSticky !== !!previousHead[index].isSticky,
+        ))
+    ) {
+      // A changed first page can shift every later cursor and invalidate prior page signatures.
+      next.discardCachedOrdinary = true;
+      continue;
+    }
+    const recent = new Map(next.items.map((item) => [item.id, item]));
+    for (const item of [...(prior?.items ?? []), ...next.cached]) {
+      if (recent.has(item.id)) continue;
+      if (
+        next.firstPage &&
+        (item.isSticky || item.id.startsWith("kakao-maintenance-"))
+      )
+        continue;
+      if (
+        next.started &&
+        !next.firstPage &&
+        item.id.startsWith("kakao-maintenance-")
+      )
+        continue;
+      recent.set(item.id, item);
+    }
+    next.items = [...recent.values()];
+
+    if (!prior?.started) continue;
+    next.headFailure = next.failure;
+    const advanced =
+      next.seen.size > 1 &&
+      (prior.cursor === null || next.seen.has(prior.cursor));
+    if (advanced) continue;
+    next.failure = prior.failure;
+    next.partial = prior.partial;
+    next.firstPage ??= prior.firstPage;
+    next.started = true;
+    next.seen = new Set([...prior.seen, ...next.seen]);
+    next.pageSignatures = new Set([
+      ...prior.pageSignatures,
+      ...next.pageSignatures,
+    ]);
+    if (prior.cursor !== null || prior.seen.size > 1)
+      next.cursor = prior.cursor;
+    if (prior.seen.size > 1) next.oldest = prior.oldest;
+  }
+}
+
 export function dateOrder(a: NewsItem, b: NewsItem): number {
   return (b.publishedAt ?? 0) - (a.publishedAt ?? 0);
 }
@@ -73,8 +147,14 @@ export function boardItems(
   confirmedOnly = false,
 ): NewsItem[] {
   const feedRows = (state: FeedState) =>
-    confirmedOnly && state.failure
-      ? [...state.items, ...state.cached]
+    confirmedOnly && (state.failure || state.headFailure)
+      ? [
+          ...state.items,
+          ...(state.partial ?? []),
+          ...state.cached.filter((item) =>
+            item.isSticky ? !state.firstPage : !state.discardCachedOrdinary,
+          ),
+        ]
       : state.items;
   const direct = new Set(
     board.feeds.flatMap((state) => feedRows(state).map(({ id }) => id)),
@@ -139,7 +219,9 @@ export function publishedBoardItems(board: NewsBoard): NewsItem[] {
 
 export function boardHasMore(board: NewsBoard): boolean {
   return (
-    board.feeds.some(({ cursor }) => cursor !== null) ||
+    board.feeds.some(
+      ({ cursor, headFailure }) => cursor !== null || !!headFailure,
+    ) ||
     boardItems(board, Infinity, true).filter(({ isSticky }) => !isSticky)
       .length > board.target
   );
@@ -150,6 +232,8 @@ export async function fillNewsBoard(
   target: number,
   fetchPage: (feed: NewsFeed, cursor: NewsCursor) => Promise<NewsPage>,
   shouldContinue: () => boolean,
+  headsOnly = false,
+  notificationBoundary?: (feedId: string) => NewsHeadBoundary | undefined,
 ): Promise<boolean> {
   board.target = Math.max(board.target, target);
   const attempted = new Set<FeedState>();
@@ -159,11 +243,9 @@ export async function fillNewsBoard(
       (state) => state.feed.priority === feed.priority,
     );
     if (group[0].feed !== feed) continue;
-    if (
+    const filledFromEarlier =
       boardItems(board, feed.priority - 1).filter((item) => !item.isSticky)
-        .length >= target
-    )
-      break;
+        .length >= target;
 
     while (true) {
       if (!shouldContinue()) return false;
@@ -175,12 +257,18 @@ export async function fillNewsBoard(
         (state) =>
           state.cursor !== null &&
           (!state.failure || !attempted.has(state)) &&
-          (!state.started ||
-            state.failure ||
-            ordinary.length < target ||
-            (group.length > 1 &&
-              state.oldest !== undefined &&
-              state.oldest > cutoff)),
+          (headsOnly
+            ? !state.started || state.headNeedsContinuation
+            : filledFromEarlier
+              ? state.headNeedsContinuation ||
+                (state.feed.kind === "forum" && !state.started)
+              : !state.started ||
+                state.headNeedsContinuation ||
+                state.failure ||
+                ordinary.length < target ||
+                (group.length > 1 &&
+                  state.oldest !== undefined &&
+                  state.oldest > cutoff)),
       );
       if (!candidates.length) break;
 
@@ -190,21 +278,42 @@ export async function fillNewsBoard(
           if (cursor === null) return;
           attempted.add(state);
           try {
-            const { items, next, oldest, failure, signature } = await fetchPage(
-              state.feed,
-              cursor,
-            );
+            const { items, next, oldest, failure, signature, maintenance } =
+              await fetchPage(state.feed, cursor);
             if (!shouldContinue()) return;
+            if (failure) {
+              state.failure = failure;
+              state.partial = items.map((item) =>
+                state.started && state.feed.kind === "forum" && item.isSticky
+                  ? { ...item, isSticky: false }
+                  : item,
+              );
+              return;
+            }
             const merged = new Map(state.items.map((item) => [item.id, item]));
-            for (const item of items) {
+            const rows = maintenance
+              ? [
+                  ...items,
+                  ...state.cached.filter(
+                    (item) => item.isSticky && item.id.startsWith("forum:"),
+                  ),
+                ]
+              : items;
+            for (const row of rows) {
+              const item =
+                state.started && state.feed.kind === "forum" && row.isSticky
+                  ? { ...row, isSticky: false }
+                  : row;
               const previous = merged.get(item.id);
               if (!previous) merged.set(item.id, item);
               else if (item.isSticky && !previous.isSticky)
                 merged.set(item.id, { ...previous, isSticky: true });
             }
             state.items = [...merged.values()];
-            state.failure = failure;
-            if (failure) return;
+            state.failure = undefined;
+            state.partial = undefined;
+            const first = !state.started;
+            if (first && !maintenance) state.firstPage = items;
             state.oldest = oldest;
             state.started = true;
             state.seen.add(cursor);
@@ -215,6 +324,21 @@ export async function fillNewsBoard(
               next !== null && !state.seen.has(next) && !duplicate
                 ? next
                 : null;
+            if ((first || state.headNeedsContinuation) && !maintenance) {
+              const boundary = notificationBoundary?.(state.feed.id);
+              state.observedHead = [...(state.observedHead ?? []), ...items];
+              state.headNeedsContinuation = !!(
+                boundary &&
+                state.cursor !== null &&
+                oldest !== undefined &&
+                oldest >= boundary.newest &&
+                !items.some(
+                  ({ id, isSticky }) =>
+                    !isSticky &&
+                    boundary.identities.has(FORWARDED_FORUM_POSTS[id] ?? id),
+                )
+              );
+            }
           } catch (error) {
             state.failure =
               error instanceof Error

@@ -1,3 +1,4 @@
+import type { NewsKeywordPreferences } from "./news-keywords";
 import type {
   EventNotificationPreferences,
   PromotionDismissRequest,
@@ -75,6 +76,7 @@ export interface AppConfig {
   newsOpenMode: NewsOpenMode;
   newsInitialCount: number;
   newsLoadMoreCount: number;
+  newsKeywordPreferences: NewsKeywordPreferences;
   eventNotifications: EventNotificationPreferences;
   /**
    * - "resource-saving": Optimization Mode (Background Scan OFF)

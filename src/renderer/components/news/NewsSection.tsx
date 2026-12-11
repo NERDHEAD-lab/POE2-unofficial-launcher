@@ -9,7 +9,9 @@ import React, {
 
 import NewsItem from "./NewsItem";
 import { useNewsVisibility } from "./useNewsVisibility";
+import { matchNewsKeywords } from "../../../shared/news-keywords";
 
+import type { NewsKeywordPreferences } from "../../../shared/news-keywords";
 import type {
   NewsItem as NewsItemType,
   NewsOpenMode,
@@ -29,6 +31,7 @@ interface NewsSectionProps {
   visibilityEnabled: boolean;
   newsView?: NewsViewSnapshot;
   source: NewsSource;
+  keywordPreferences?: NewsKeywordPreferences;
 }
 
 const NewsSection: React.FC<NewsSectionProps> = ({
@@ -43,6 +46,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   visibilityEnabled,
   newsView,
   source,
+  keywordPreferences,
 }) => {
   const [visibleCount, setVisibleCount] = useState(initialCount);
   const pinnedStorageKey = `poe-launcher:pinned-open:${source.game}:${source.service}:${source.category}`;
@@ -139,22 +143,32 @@ const NewsSection: React.FC<NewsSectionProps> = ({
       !retry &&
       (ordinary.length >= target || !board?.hasMore || board.failed)
     ) {
-      setVisibleCount(target);
+      setVisibleCount((current) => Math.max(current, target));
     } else if (await requestPage(target)) {
-      setVisibleCount(target);
+      setVisibleCount((current) => Math.max(current, target));
     }
   };
 
-  const renderItem = (item: NewsItemType) => (
-    <NewsItem
-      key={item.id}
-      item={item}
-      source={source}
-      openMode={openMode}
-      onRead={(id) => void window.electronAPI.markNewsAsRead(id, source)}
-      onShowModal={onShowModal}
-    />
-  );
+  const renderItem = (item: NewsItemType) => {
+    const matches = keywordPreferences
+      ? matchNewsKeywords(item.title, keywordPreferences.keywords)
+      : [];
+    return (
+      <NewsItem
+        key={item.id}
+        item={item}
+        source={source}
+        openMode={openMode}
+        onRead={(id) => void window.electronAPI.markNewsAsRead(id, source)}
+        onShowModal={onShowModal}
+        highlight={
+          keywordPreferences && matches.length
+            ? { mode: keywordPreferences.highlightMode, matches }
+            : undefined
+        }
+      />
+    );
+  };
 
   const togglePinned = () => {
     const nextOpen = !pinnedOpen;

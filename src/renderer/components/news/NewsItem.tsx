@@ -5,6 +5,7 @@ import { scrollExpandedNewsItemIntoView } from "./news-scroll";
 import itemBg from "../../assets/layout/img-news-bg.png";
 import { logger } from "../../utils/logger";
 
+import type { NewsHighlightMode } from "../../../shared/news-keywords";
 import type {
   NewsItem as NewsItemType,
   NewsOpenMode,
@@ -17,6 +18,7 @@ interface NewsItemProps {
   openMode: NewsOpenMode;
   onRead: (id: string) => void;
   onShowModal: (item: NewsItemType, source: NewsSource) => void;
+  highlight?: { mode: NewsHighlightMode; matches: string[] };
 }
 
 const NewsItem: React.FC<NewsItemProps> = ({
@@ -25,6 +27,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
   openMode,
   onRead,
   onShowModal,
+  highlight,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [content, setContent] = useState<string | null>(null);
@@ -109,6 +112,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
     };
   }, [isExpanded, item.id, openMode, source]);
 
+  const bordered = highlight && highlight.mode !== "star";
   return (
     <div
       ref={itemRef}
@@ -116,13 +120,25 @@ const NewsItem: React.FC<NewsItemProps> = ({
       style={{ backgroundImage: `url(${itemBg})` }}
     >
       <button
-        className="news-item-header"
+        className={
+          bordered ? "news-item-header news-keyword-border" : "news-item-header"
+        }
         onClick={handleToggle}
         aria-expanded={openMode === "inline" ? isExpanded : undefined}
+        aria-description={
+          highlight
+            ? "즐겨찾기 키워드 " + highlight.matches.join(", ")
+            : undefined
+        }
         type="button"
       >
         <div className="news-item-title-row" data-news-title-id={item.id}>
           {item.isSticky && <span className="news-sticky-icon">📌</span>}
+          {highlight && highlight.mode !== "border" && (
+            <span className="news-keyword-star" aria-hidden="true">
+              ★
+            </span>
+          )}
           <span className="news-item-title">{item.title}</span>
           {item.isNew && <span className="new-badge">N</span>}
         </div>

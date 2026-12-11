@@ -9,6 +9,7 @@ import {
   getNewsBoardUrl,
   normalizeNewsCount,
 } from "../../../shared/news-config";
+import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
 
 import type {
   AppConfig,
@@ -23,6 +24,7 @@ interface NewsDashboardProps {
   openMode: AppConfig["newsOpenMode"];
   initialCount: number;
   loadMoreCount: number;
+  keywordPreferences?: AppConfig["newsKeywordPreferences"];
   onItemClick: (item: NewsItem, source: NewsSource) => void;
   visibilityBlocked: boolean;
 }
@@ -33,10 +35,15 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
   openMode,
   initialCount,
   loadMoreCount,
+  keywordPreferences,
   onItemClick,
   visibilityBlocked,
 }) => {
   const [snapshot, setSnapshot] = useState<NewsViewSnapshot>();
+  const keywords = useMemo(
+    () => normalizeNewsKeywordPreferences(keywordPreferences),
+    [keywordPreferences],
+  );
   const sources = useMemo(
     () =>
       ({
@@ -113,6 +120,7 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
         wide={category === "events"}
         initialCount={firstCount}
         loadMoreCount={nextCount}
+        keywordPreferences={keywords}
         visibilityEnabled={!!view && !visibilityBlocked}
         newsView={view}
         source={source}

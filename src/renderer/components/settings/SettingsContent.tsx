@@ -740,6 +740,7 @@ export const SettingsContent: React.FC<Props> = ({
                 );
               },
             )}
+            {section.extra && <section.extra onShowToast={onShowToast} />}
           </div>
         ))}
       </div>

@@ -175,6 +175,53 @@
   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.5));
 }
 
+.news-keyword-star {
+  flex: none;
+  color: #efcd80;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.news-keyword-border {
+  position: relative;
+  box-shadow: inset 0 0 0 1px #aa905e;
+  border-radius: 4px;
+}
+
+.news-keyword-border::after {
+  position: absolute;
+  inset: 0 auto auto 0;
+  content: "";
+  width: min(92px, 25%);
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #dfcf99 52%,
+    #fff7d2 84%,
+    transparent
+  );
+  filter: drop-shadow(0 0 2px #e9c470);
+  offset-path: inset(1px round 4px);
+  animation: news-keyword-orbit 3s linear infinite;
+}
+
+@keyframes news-keyword-orbit {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-keyword-border::after {
+    display: none;
+  }
+}
+
 .new-badge {
   background: #ff4d4f;
   color: white;

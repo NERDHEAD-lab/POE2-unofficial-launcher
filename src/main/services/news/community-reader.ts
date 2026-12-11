@@ -2,6 +2,7 @@ import { WebContentsView, session } from "electron";
 
 import {
   parseArticleLink,
+  parseNewsDate,
   publicHttpsLink,
   type CommunityRow,
 } from "./news-sources";
@@ -10,7 +11,7 @@ import type { AppConfig } from "../../../shared/types";
 
 type Service = AppConfig["serviceChannel"];
 type CommunityList = { rows: CommunityRow[]; next: number | null; url: string };
-type CommunityArticle = { html: string; url: string };
+type CommunityArticle = { html: string; url: string; publishedAt?: number };
 
 export interface CommunityReader {
   list(url: string, offset: number): Promise<CommunityList>;
@@ -64,7 +65,14 @@ function scrollListDom() {
 }
 
 function readArticleDom() {
-  return document.querySelector("main .post .user-content")?.innerHTML ?? "";
+  const post = document.querySelector("main .post");
+  return {
+    html: post?.querySelector(".user-content")?.innerHTML ?? "",
+    date:
+      post
+        ?.querySelector(".author-footer .author-footer__author > span[title]")
+        ?.getAttribute("title") ?? "",
+  };
 }
 
 async function readInCommunityWindow<T>(
@@ -182,8 +190,13 @@ export const communityReader: CommunityReader = {
     };
     return readInCommunityWindow(url, validUrl, async (contents) => {
       while (!contents.isDestroyed()) {
-        const html = await evaluate(contents, readArticleDom);
-        if (html.trim()) return { html, url: contents.getURL() };
+        const { html, date } = await evaluate(contents, readArticleDom);
+        if (html.trim())
+          return {
+            html,
+            url: contents.getURL(),
+            publishedAt: parseNewsDate(date.trim(), "local"),
+          };
         await pollDelay();
       }
       throw new Error("Community article closed");

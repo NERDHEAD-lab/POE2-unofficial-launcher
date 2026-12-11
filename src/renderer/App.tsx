@@ -2731,6 +2731,7 @@ function App() {
                 openMode={currentNewsOpenMode}
                 initialCount={config.newsInitialCount}
                 loadMoreCount={config.newsLoadMoreCount}
+                keywordPreferences={config.newsKeywordPreferences}
                 onItemClick={handleNoticeClick}
                 visibilityBlocked={Boolean(
                   config.showOnboarding ||

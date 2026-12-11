@@ -7,6 +7,7 @@ import {
 } from "../../shared/news-config";
 import { BackupMetadata, AppConfig, ThemeDefinition } from "../../shared/types";
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
+import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
 
 // Helper for Process Watch Mode Description (Warnings Only)
@@ -411,6 +412,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       {
         id: "news_boards",
         title: "게시판",
+        extra: NewsKeywordSettings,
         items: [
           {
             id: "newsInitialCount",

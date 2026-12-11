@@ -1,8 +1,19 @@
 import { NEWS_INITIAL_COUNT, NEWS_LOAD_MORE_COUNT } from "./news-config";
+import {
+  NEWS_KEYWORD_CONFIG_KEY,
+  normalizeNewsKeywordPreferences,
+} from "./news-keywords";
 import { normalizeEventPreferences } from "./promotions";
 import { AppConfig, ConfigDefinition } from "./types";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
+  NEWS_KEYWORD_PREFERENCES: {
+    key: NEWS_KEYWORD_CONFIG_KEY,
+    name: "Favorite Board Keywords",
+    category: "Display",
+    description:
+      "게시글 제목에서 찾을 키워드와 강조 방식, Windows 알림을 설정합니다.",
+  },
   EVENT_NOTIFICATIONS: {
     key: "eventNotifications",
     name: "Event Notifications",
@@ -321,6 +332,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   newsOpenMode: "inline",
   newsInitialCount: NEWS_INITIAL_COUNT,
   newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
+  newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
   eventNotifications: normalizeEventPreferences(undefined),
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,
