@@ -230,8 +230,24 @@
 }
 
 .news-pinned-toggle {
+  flex: none;
   padding-left: 10px;
   text-align: left;
+}
+
+.news-pinned-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 4px;
+  color: #cfbd91;
+  font-size: 11px;
+}
+
+.news-pinned-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid rgba(207, 189, 145, 0.55);
 }
 
 .news-pinned-toggle:hover,

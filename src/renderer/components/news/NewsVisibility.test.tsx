@@ -150,6 +150,14 @@ describe("news title display reports", () => {
       "button[aria-expanded=true]",
     )!;
     expect(summary.textContent).toContain("고정글 1개");
+    const list = container.querySelector<HTMLDivElement>(".news-list")!;
+    expect(list.contains(summary)).toBe(false);
+    const group = document.getElementById(
+      summary.getAttribute("aria-controls")!,
+    )!;
+    const divider = list.querySelector('[role="separator"]');
+    expect(group.nextElementSibling).toBe(divider);
+    expect(divider?.nextElementSibling?.textContent).toContain("visible");
     expect(container.textContent).toContain("visible pin");
     expect(container.textContent).toContain("outside");
     send(observers.at(-1)!, true);
@@ -159,12 +167,16 @@ describe("news title display reports", () => {
 
     await act(async () => summary.click());
     expect(summary.getAttribute("aria-expanded")).toBe("false");
+    expect(list.querySelector('[role="separator"]')).toBeNull();
     expect(container.textContent).not.toContain("visible pin");
     expect(container.textContent).toContain("outside");
     send(observers.at(-1)!, true);
     expect(report).toHaveBeenLastCalledWith(
       expect.objectContaining({ ids: ["visible"] }),
     );
+    list.scrollTop = 120;
+    await act(async () => summary.click());
+    expect(list.scrollTop).toBe(0);
   });
 
   it("restores the last pin toggle for each game, service and board", async () => {

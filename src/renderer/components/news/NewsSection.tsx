@@ -158,6 +158,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
 
   const togglePinned = () => {
     const nextOpen = !pinnedOpen;
+    if (nextOpen && listRef.current) listRef.current.scrollTop = 0;
     setPinnedOpen(nextOpen);
     try {
       window.localStorage.setItem(pinnedStorageKey, String(nextOpen));
@@ -199,23 +200,33 @@ const NewsSection: React.FC<NewsSectionProps> = ({
         </button>
       </div>
 
+      {!!pinned.length && (
+        <button
+          className="news-pinned-toggle"
+          aria-expanded={pinnedOpen}
+          aria-controls={pinnedId}
+          type="button"
+          onClick={togglePinned}
+        >
+          <span aria-hidden="true">{pinnedOpen ? "▾" : "▸"}</span> 고정글{" "}
+          {pinned.length}개
+        </button>
+      )}
+
       <div className="news-list" ref={listRef} onScroll={handleScroll}>
         {!!pinned.length && (
-          <>
-            <button
-              className="news-pinned-toggle"
-              aria-expanded={pinnedOpen}
-              aria-controls={pinnedId}
-              type="button"
-              onClick={togglePinned}
-            >
-              <span aria-hidden="true">{pinnedOpen ? "▾" : "▸"}</span> 고정글{" "}
-              {pinned.length}개
-            </button>
-            <div id={pinnedId} hidden={!pinnedOpen}>
-              {pinnedOpen && pinned.map(renderItem)}
-            </div>
-          </>
+          <div id={pinnedId} hidden={!pinnedOpen}>
+            {pinnedOpen && pinned.map(renderItem)}
+          </div>
+        )}
+        {pinnedOpen && pinned.length > 0 && shown.length > 0 && (
+          <div
+            className="news-pinned-divider"
+            role="separator"
+            aria-label="일반 게시글"
+          >
+            일반 게시글
+          </div>
         )}
         {shown.map(renderItem)}
         {!items.length && !board?.failed && (
