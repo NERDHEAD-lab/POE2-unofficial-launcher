@@ -197,6 +197,8 @@
 
 /* Setting Items */
 .setting-item {
+  --setting-hover-border: color-mix(in srgb, var(--theme-accent) 50%, #444);
+  --setting-hover-surface: color-mix(in srgb, var(--theme-accent) 10%, #252525);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -256,12 +258,12 @@
     padding 0.3s ease;
 }
 
-.setting-item:hover {
-  border-color: #444;
+.setting-item:where(:hover) {
+  border-color: var(--setting-hover-border);
 }
 
 .setting-item.is-clickable:hover {
-  background: #2a2a2a;
+  background-color: var(--setting-hover-surface);
   border-color: var(--theme-accent, #dfcf99);
 }
 
@@ -682,14 +684,10 @@
   margin-left: 6px;
 }
 
-/* --- Custom Select Dropdown Styles (Integrated) --- */
-/* --- Custom Select Dropdown Styles (Integrated) --- */
+/* Select cards share the base card's appearance and interaction states. */
 .setting-item.type-select {
-  flex-direction: column !important; /* Force Stack */
-  align-items: stretch !important;
-  background: #252525;
-  border: 1px solid transparent;
-  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
 }
 
@@ -776,12 +774,14 @@
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
-  color: #eee;
+  color: var(--theme-text);
 }
 
-.custom-select-header:hover {
-  background: #252525;
-  border-color: #555;
+.custom-select-header:hover,
+.custom-select-container.open > .custom-select-header {
+  background-color: var(--setting-hover-surface);
+  border-color: var(--setting-hover-border);
+  color: var(--theme-accent);
 }
 
 .header-icon {
@@ -797,19 +797,18 @@
 
 .selected-value-text {
   font-size: 14px;
-  color: #ccc;
   font-weight: 500;
 }
 
 .dropdown-chevron {
   font-size: 20px;
-  color: #888;
 }
 
 .custom-select-list {
   position: absolute;
   top: calc(100% + 6px); /* Slight gap */
   left: 0;
+  box-sizing: border-box;
   width: 100%;
   background: #1e1e1e; /* Slightly darker than header */
   border: 1px solid #333;
@@ -836,12 +835,14 @@
 }
 
 .custom-select-option:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
+  background-color: var(--setting-hover-surface);
+  color: var(--theme-text);
+  outline: 1px solid var(--setting-hover-border);
+  outline-offset: -1px;
 }
 
 .custom-select-option.selected {
-  background: rgba(223, 207, 153, 0.15); /* Theme Accent tint */
+  background-color: color-mix(in srgb, var(--theme-accent) 18%, transparent);
   color: var(--theme-accent, #dfcf99);
   font-weight: 600;
 }
