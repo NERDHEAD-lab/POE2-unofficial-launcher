@@ -19,7 +19,7 @@ import {
   RemoteWebRootPayload,
   RunStatus,
   NewsItem,
-  NewsCategory,
+  NewsSource,
   NewsOpenMode,
   ChangelogItem,
   UpdateStatus,
@@ -63,7 +63,6 @@ import { PatchFixModal } from "./components/modals/PatchFixModal";
 import { PatchReservationModal } from "./components/modals/PatchReservationModal";
 import EventNotificationModal from "./components/modals/EventNotificationModal";
 import NewsDashboard from "./components/news/NewsDashboard";
-import NewsSection from "./components/news/NewsSection";
 import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
@@ -157,28 +156,6 @@ const STATUS_MESSAGES: Record<RunStatus, StatusMessageConfig> = {
   stopping: { message: "게임이 종료되었습니다.", timeout: 0 }, // Shown during transition
   error: { message: "실행 오류 발생", timeout: 3000 },
 };
-
-const DEV_NOTICE_SOURCE = {
-  game: "POE1",
-  service: "GGG",
-  category: "dev-notice",
-} as const;
-
-const NEWS_REFRESH_SOURCES: Array<{
-  game: AppConfig["activeGame"];
-  service: AppConfig["serviceChannel"];
-  category: NewsCategory;
-}> = [
-  DEV_NOTICE_SOURCE,
-  { game: "POE1", service: "GGG", category: "notice" },
-  { game: "POE1", service: "GGG", category: "patch-notes" },
-  { game: "POE2", service: "GGG", category: "notice" },
-  { game: "POE2", service: "GGG", category: "patch-notes" },
-  { game: "POE1", service: "Kakao Games", category: "notice" },
-  { game: "POE1", service: "Kakao Games", category: "patch-notes" },
-  { game: "POE2", service: "Kakao Games", category: "notice" },
-  { game: "POE2", service: "Kakao Games", category: "patch-notes" },
-];
 
 const formatNewsRefreshTime = (lastUpdatedAt: number | null) => {
   if (!lastUpdatedAt) {
@@ -2125,17 +2102,26 @@ function App() {
     logger.log(`Game Start Triggered via IPC (${config.activeGame})`);
   };
 
-  // Developer Notices State
-  const [devNotices, setDevNotices] = useState<NewsItem[]>([]);
   const [newsLastUpdatedAt, setNewsLastUpdatedAt] = useState<number | null>(
     null,
   );
   const [isNewsRefreshing, setIsNewsRefreshing] = useState(false);
-  const [selectedNotice, setSelectedNotice] = useState<NewsItem | null>(null);
-
-  const handleNoticeClick = useCallback((item: NewsItem) => {
-    setSelectedNotice(item);
-  }, []);
+  const [openedNews, setOpenedNews] = useState<{
+    item: NewsItem;
+    source: NewsSource;
+  } | null>(null);
+  const selectedNotice =
+    openedNews?.source.game === config.activeGame &&
+    openedNews.source.service === config.serviceChannel
+      ? openedNews
+      : null;
+  if (openedNews && !selectedNotice) setOpenedNews(null);
+  const handleNoticeClick = useCallback(
+    (item: NewsItem, source: NewsSource) => {
+      setOpenedNews({ item, source });
+    },
+    [],
+  );
 
   const handleNewsOpenModeChange = useCallback((mode: NewsOpenMode) => {
     setConfigState((prev) => ({
@@ -2145,25 +2131,6 @@ function App() {
     void window.electronAPI?.setConfig(CONFIG_KEYS.NEWS_OPEN_MODE, mode);
   }, []);
 
-  const loadNewsLastUpdatedAt = useCallback(async () => {
-    if (!window.electronAPI) return null;
-
-    const timestamps = await Promise.all(
-      NEWS_REFRESH_SOURCES.map((source) =>
-        window.electronAPI.getNewsLastUpdatedAt(
-          source.game,
-          source.service,
-          source.category,
-        ),
-      ),
-    );
-    const validTimestamps = timestamps.filter(
-      (timestamp): timestamp is number => typeof timestamp === "number",
-    );
-
-    return validTimestamps.length > 0 ? Math.max(...validTimestamps) : null;
-  }, []);
-
   useEffect(() => {
     if (!window.electronAPI) return;
     let isMounted = true;
@@ -2171,17 +2138,13 @@ function App() {
 
     const load = async () => {
       const request = ++requestSerial;
-      const [notices, lastUpdatedAt] = await Promise.all([
-        window.electronAPI.getNewsCache(
-          DEV_NOTICE_SOURCE.game,
-          DEV_NOTICE_SOURCE.service,
-          DEV_NOTICE_SOURCE.category,
-        ),
-        loadNewsLastUpdatedAt(),
-      ]);
-      if (!isMounted || request !== requestSerial) return;
-      setDevNotices(notices);
-      setNewsLastUpdatedAt(lastUpdatedAt);
+      try {
+        const lastUpdatedAt = await window.electronAPI.getNewsLastUpdatedAt();
+        if (isMounted && request === requestSerial)
+          setNewsLastUpdatedAt(lastUpdatedAt);
+      } catch (error) {
+        logger.error("Failed to read news refresh time:", error);
+      }
     };
 
     const unsubscribe = window.electronAPI.onNewsUpdated(() => {
@@ -2193,7 +2156,7 @@ function App() {
       isMounted = false;
       unsubscribe();
     };
-  }, [loadNewsLastUpdatedAt]);
+  }, []);
 
   const handleManualNewsRefresh = useCallback(async () => {
     if (!window.electronAPI || isNewsRefreshing) return;
@@ -2207,13 +2170,6 @@ function App() {
       setIsNewsRefreshing(false);
     }
   }, [isNewsRefreshing]);
-
-  const handleDevRead = (id: string) => {
-    window.electronAPI.markNewsAsRead(id);
-    setDevNotices((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, isNew: false } : item)),
-    );
-  };
 
   const handleOnboardingFinish = () => {
     window.electronAPI?.setConfig(CONFIG_KEYS.SHOW_ONBOARDING, false);
@@ -2490,8 +2446,8 @@ function App() {
       />
 
       <NoticeModal
-        item={selectedNotice}
-        onClose={() => setSelectedNotice(null)}
+        article={selectedNotice}
+        onClose={() => setOpenedNews(null)}
       />
 
       {isForcedRepairOpen && repairVersionInfo && (
@@ -2769,22 +2725,12 @@ function App() {
                   </button>
                 </div>
               </div>
-              <div className="dev-notice-container">
-                <NewsSection
-                  title="개발자 공지사항"
-                  items={devNotices}
-                  forumUrl=""
-                  openMode={currentNewsOpenMode}
-                  onRead={handleDevRead}
-                  onShowModal={handleNoticeClick}
-                  isDevSection={true}
-                  headerVariant="long"
-                />
-              </div>
               <NewsDashboard
                 activeGame={config.activeGame}
                 serviceChannel={config.serviceChannel}
                 openMode={currentNewsOpenMode}
+                initialCount={config.newsInitialCount}
+                loadMoreCount={config.newsLoadMoreCount}
                 onItemClick={handleNoticeClick}
                 visibilityBlocked={Boolean(
                   config.showOnboarding ||

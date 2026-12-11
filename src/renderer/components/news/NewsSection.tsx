@@ -1,23 +1,34 @@
-import React, { useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import NewsItem from "./NewsItem";
 import { useNewsVisibility } from "./useNewsVisibility";
-import { NewsItem as NewsItemType, NewsOpenMode } from "../../../shared/types";
 
-import type { NewsSource, NewsViewSnapshot } from "../../../shared/types";
+import type {
+  NewsItem as NewsItemType,
+  NewsOpenMode,
+  NewsSource,
+  NewsViewSnapshot,
+} from "../../../shared/types";
 
 interface NewsSectionProps {
   title: string;
   items: NewsItemType[];
   forumUrl: string;
   openMode: NewsOpenMode;
-  onRead: (id: string) => void;
-  onShowModal?: (item: NewsItemType) => void;
-  isDevSection?: boolean;
-  headerVariant?: "long" | "short";
-  visibilityEnabled?: boolean;
+  onShowModal: (item: NewsItemType, source: NewsSource) => void;
+  wide: boolean;
+  initialCount: number;
+  loadMoreCount: number;
+  visibilityEnabled: boolean;
   newsView?: NewsViewSnapshot;
-  source?: NewsSource;
+  source: NewsSource;
 }
 
 const NewsSection: React.FC<NewsSectionProps> = ({
@@ -25,53 +36,196 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   items,
   forumUrl,
   openMode,
-  onRead,
   onShowModal,
-  isDevSection,
-  headerVariant,
-  visibilityEnabled = false,
+  wide,
+  initialCount,
+  loadMoreCount,
+  visibilityEnabled,
   newsView,
   source,
 }) => {
+  const [visibleCount, setVisibleCount] = useState(initialCount);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  useNewsVisibility(listRef, visibilityEnabled, newsView, source);
-  const handleOpenForum = () => {
-    if (forumUrl) {
-      window.open(forumUrl, "_blank");
+  const requestPending = useRef(false);
+  const initialRequest = useRef(false);
+  const pinnedId = useId();
+  const board = newsView?.boards[source.category];
+  const pinned = useMemo(
+    () => items.filter(({ isSticky }) => isSticky),
+    [items],
+  );
+  const ordinary = useMemo(
+    () => items.filter(({ isSticky }) => !isSticky),
+    [items],
+  );
+  const shown = useMemo(
+    () => ordinary.slice(0, visibleCount),
+    [ordinary, visibleCount],
+  );
+  useNewsVisibility(
+    listRef,
+    visibilityEnabled,
+    newsView,
+    source,
+    visibleCount,
+    pinnedOpen,
+  );
+
+  const requestPage = useCallback(
+    async (target: number) => {
+      if (!newsView?.active || !board?.hasMore || requestPending.current)
+        return false;
+      requestPending.current = true;
+      setIsLoading(true);
+      try {
+        return await window.electronAPI.loadMoreNews({
+          ...source,
+          generation: newsView.generation,
+          selectionRevision: newsView.selectionRevision,
+          boardRevision: board.revision,
+          target,
+        });
+      } catch {
+        return false;
+      } finally {
+        requestPending.current = false;
+        setIsLoading(false);
+      }
+    },
+    [board, newsView, source],
+  );
+
+  useEffect(() => {
+    if (
+      initialRequest.current ||
+      !visibilityEnabled ||
+      !newsView?.active ||
+      !board?.hasMore ||
+      board.failed ||
+      (!board.revision && !ordinary.length) ||
+      ordinary.length >= initialCount
+    )
+      return;
+    initialRequest.current = true;
+    void requestPage(initialCount).then((accepted) => {
+      if (!accepted) initialRequest.current = false;
+    });
+  }, [
+    board,
+    initialCount,
+    newsView,
+    ordinary.length,
+    requestPage,
+    visibilityEnabled,
+  ]);
+
+  const loadMore = async (retry = false) => {
+    if (requestPending.current || !visibilityEnabled || !newsView?.active)
+      return;
+    const target = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.max(initialCount, shown.length + loadMoreCount),
+    );
+    if (
+      !retry &&
+      (ordinary.length >= target || !board?.hasMore || board.failed)
+    ) {
+      setVisibleCount(target);
+    } else if (await requestPage(target)) {
+      setVisibleCount(target);
+    }
+  };
+
+  const renderItem = (item: NewsItemType) => (
+    <NewsItem
+      key={item.id}
+      item={item}
+      source={source}
+      openMode={openMode}
+      onRead={(id) => void window.electronAPI.markNewsAsRead(id, source)}
+      onShowModal={onShowModal}
+    />
+  );
+
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
+    if (
+      scrollHeight > clientHeight &&
+      scrollHeight - scrollTop - clientHeight <= 16 &&
+      (ordinary.length > shown.length || (board?.hasMore && !board.failed))
+    ) {
+      void loadMore();
     }
   };
 
   return (
-    <div className={`news-section ${isDevSection ? "dev-section" : ""}`}>
-      <div className={`news-section-header ${headerVariant || "short"}`}>
+    <section
+      className={wide ? "news-section event-news-section" : "news-section"}
+    >
+      <div
+        className={
+          wide ? "news-section-header long" : "news-section-header short"
+        }
+      >
         <h3 className="news-section-title">{title}</h3>
-        {forumUrl && (
+        <button
+          className="view-more-btn"
+          onClick={() => window.open(forumUrl, "_blank")}
+          type="button"
+        >
+          자세히 보기{" "}
+          <span className="arrow" aria-hidden="true">
+            ▶
+          </span>
+        </button>
+      </div>
+
+      <div className="news-list" ref={listRef} onScroll={handleScroll}>
+        {!!pinned.length && (
+          <>
+            <button
+              className="news-pinned-toggle"
+              aria-expanded={pinnedOpen}
+              aria-controls={pinnedId}
+              type="button"
+              onClick={() => setPinnedOpen((open) => !open)}
+            >
+              <span aria-hidden="true">{pinnedOpen ? "▾" : "▸"}</span> 고정글{" "}
+              {pinned.length}개
+            </button>
+            <div id={pinnedId} hidden={!pinnedOpen}>
+              {pinnedOpen && pinned.map(renderItem)}
+            </div>
+          </>
+        )}
+        {shown.map(renderItem)}
+        {!items.length && !board?.failed && (
+          <div className="no-news">
+            {board?.revision
+              ? board.hasMore
+                ? "이 페이지에서 표시할 게시글을 찾지 못했습니다."
+                : "게시글이 없습니다."
+              : "게시글을 불러오는 중…"}
+          </div>
+        )}
+        {(ordinary.length > shown.length || board?.hasMore) && (
           <button
-            className="view-more-btn"
-            onClick={handleOpenForum}
+            className="news-more-button"
             type="button"
+            disabled={isLoading}
+            onClick={() => void loadMore(!!board?.failed)}
           >
-            자세히 보기 <span className="arrow">▶</span>
+            {isLoading
+              ? "불러오는 중…"
+              : board?.failed
+                ? "불러오기 다시 시도"
+                : "게시글 더 보기"}
           </button>
         )}
       </div>
-
-      <div className="news-list" ref={listRef}>
-        {items.length > 0 ? (
-          items.map((item) => (
-            <NewsItem
-              key={item.id}
-              item={item}
-              openMode={openMode}
-              onRead={onRead}
-              onShowModal={onShowModal}
-            />
-          ))
-        ) : (
-          <div className="no-news">게시글이 없습니다-</div>
-        )}
-      </div>
-    </div>
+    </section>
   );
 };
 

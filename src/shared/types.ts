@@ -73,6 +73,8 @@ export interface AppConfig {
   quitOnGameStart: boolean;
   showOnboarding: boolean;
   newsOpenMode: NewsOpenMode;
+  newsInitialCount: number;
+  newsLoadMoreCount: number;
   eventNotifications: EventNotificationPreferences;
   /**
    * - "resource-saving": Optimization Mode (Background Scan OFF)
@@ -882,26 +884,15 @@ export interface ElectronAPI {
   saveLauncherLogsForTimestamp: (
     timestamp: number,
   ) => Promise<LauncherLogSaveResult>;
-  getNews: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<NewsItem[]>;
-  getNewsCache: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<NewsItem[]>;
-  getNewsContent: (id: string, link: string) => Promise<string>;
-  getNewsContentCache: (id: string) => Promise<string | null>;
+  getNewsContent: (source: NewsSource, id: string) => Promise<string>;
+  getNewsContentCache: (
+    source: NewsSource,
+    id: string,
+  ) => Promise<string | null>;
+  loadMoreNews: (request: NewsLoadMoreRequest) => Promise<boolean>;
   refreshAllNews: () => Promise<boolean>;
-  getNewsLastUpdatedAt: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<number | null>;
-  markNewsAsRead: (id: string, source?: NewsSource) => Promise<void>;
-  markMultipleNewsAsRead: (ids: string[]) => Promise<void>;
+  getNewsLastUpdatedAt: () => Promise<number | null>;
+  markNewsAsRead: (id: string, source: NewsSource) => Promise<void>;
   getNewsView: (
     game: AppConfig["activeGame"],
     service: AppConfig["serviceChannel"],
@@ -1081,9 +1072,12 @@ export interface NewsItem {
   type: NewsCategory;
   isNew?: boolean;
   isSticky?: boolean;
+  publishedAt?: number;
+  feedId?: string;
 }
 
-export type NewsCategory = "notice" | "news" | "patch-notes" | "dev-notice";
+export type NewsBoardCategory = "notice" | "patch-notes" | "events";
+export type NewsCategory = NewsBoardCategory | "news" | "dev-notice";
 
 export interface KakaoMaintenanceInfo {
   url: string;
@@ -1119,7 +1113,20 @@ export interface NewsServiceState {
 export interface NewsSource {
   game: AppConfig["activeGame"];
   service: AppConfig["serviceChannel"];
-  category: "notice" | "patch-notes";
+  category: NewsBoardCategory;
+}
+
+export interface NewsBoardStatus {
+  revision: number;
+  hasMore: boolean;
+  failed: boolean;
+}
+
+export interface NewsLoadMoreRequest extends NewsSource {
+  generation: number;
+  selectionRevision: number;
+  boardRevision: number;
+  target: number;
 }
 
 export interface NewsViewSnapshot {
@@ -1131,6 +1138,8 @@ export interface NewsViewSnapshot {
   active: boolean;
   notices: NewsItem[];
   patchNotes: NewsItem[];
+  events: NewsItem[];
+  boards: Record<NewsBoardCategory, NewsBoardStatus>;
 }
 
 export interface NewsDisplayReport extends NewsSource {

@@ -1,4 +1,10 @@
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
+import {
+  NEWS_INITIAL_COUNT,
+  NEWS_LOAD_MORE_COUNT,
+  NEWS_MAX_BATCH_COUNT,
+  normalizeNewsCount,
+} from "../../shared/news-config";
 import { BackupMetadata, AppConfig, ThemeDefinition } from "../../shared/types";
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
 import { logger } from "../utils/logger";
@@ -399,6 +405,56 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
                 });
               });
             },
+          },
+        ],
+      },
+      {
+        id: "news_boards",
+        title: "게시판",
+        items: [
+          {
+            id: "newsInitialCount",
+            type: "number",
+            label: "최초 표시 수",
+            description: "게시판을 열 때 표시할 일반 게시글 수입니다.",
+            min: 1,
+            max: NEWS_MAX_BATCH_COUNT,
+            step: 1,
+            suffix: "개",
+            onInit: async ({ setValue }) =>
+              setValue(
+                normalizeNewsCount(
+                  await window.electronAPI.getConfig("newsInitialCount"),
+                  NEWS_INITIAL_COUNT,
+                ),
+              ),
+          },
+          {
+            id: "newsLoadMoreCount",
+            type: "number",
+            label: "추가 표시 수",
+            description:
+              "목록 끝까지 스크롤할 때 한 번에 추가할 게시글 수입니다.",
+            min: 1,
+            max: NEWS_MAX_BATCH_COUNT,
+            step: 1,
+            suffix: "개",
+            onInit: async ({ setValue }) =>
+              setValue(
+                normalizeNewsCount(
+                  await window.electronAPI.getConfig("newsLoadMoreCount"),
+                  NEWS_LOAD_MORE_COUNT,
+                ),
+              ),
+          },
+          {
+            id: "newsOpenMode",
+            type: "select",
+            label: "게시글 열기 방식",
+            options: [
+              { label: "목록에서 펼치기", value: "inline" },
+              { label: "별도 창에서 열기", value: "modal" },
+            ],
           },
         ],
       },

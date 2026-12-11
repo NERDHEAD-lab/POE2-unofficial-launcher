@@ -13,6 +13,7 @@ type Observer = {
   disconnected: boolean;
 };
 const source = { game: "POE2", service: "GGG", category: "notice" } as const;
+const finished = { revision: 1, hasMore: false, failed: false };
 const view: NewsViewSnapshot = {
   ...source,
   generation: 4,
@@ -28,6 +29,8 @@ const view: NewsViewSnapshot = {
     isNew: true,
   })),
   patchNotes: [],
+  events: [],
+  boards: { notice: finished, "patch-notes": finished, events: finished },
 };
 
 describe("news title display reports", () => {
@@ -55,7 +58,10 @@ describe("news title display reports", () => {
           items={snapshot.notices}
           forumUrl=""
           openMode="modal"
-          onRead={vi.fn()}
+          onShowModal={vi.fn()}
+          wide={false}
+          initialCount={15}
+          loadMoreCount={5}
           visibilityEnabled={enabled}
           newsView={snapshot}
           source={source}
@@ -127,6 +133,69 @@ describe("news title display reports", () => {
     expect(report).toHaveBeenCalledOnce();
   });
 
+  it("keeps ordinary titles visible and excludes collapsed pinned titles from display reports", async () => {
+    const pinned = {
+      ...view.notices[0],
+      id: "visible-pin",
+      title: "visible pin",
+      isSticky: true,
+    };
+    await render(true, { ...view, notices: [pinned, ...view.notices] });
+    const summary = container.querySelector<HTMLButtonElement>(
+      "button[aria-expanded=false]",
+    )!;
+    expect(summary.textContent).toContain("고정글 1개");
+    expect(container.textContent).not.toContain("visible pin");
+    expect(container.textContent).toContain("outside");
+    send(observers.at(-1)!, true);
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ids: ["visible"] }),
+    );
+
+    await act(async () => summary.click());
+    expect(container.textContent).toContain("visible pin");
+    send(observers.at(-1)!, true);
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ids: ["visible-pin", "visible"] }),
+    );
+  });
+
+  it("requests exactly the configured number of additional items", async () => {
+    const loadMore = vi.fn().mockResolvedValue(true);
+    window.electronAPI.loadMoreNews = loadMore;
+    await act(async () => {
+      root.render(
+        <NewsSection
+          title="공지사항"
+          items={view.notices}
+          forumUrl="https://www.pathofexile.com/forum/view-forum/news"
+          openMode="inline"
+          onShowModal={vi.fn()}
+          wide={false}
+          initialCount={2}
+          loadMoreCount={7}
+          visibilityEnabled
+          newsView={{
+            ...view,
+            boards: { ...view.boards, notice: { ...finished, hasMore: true } },
+          }}
+          source={source}
+        />,
+      );
+    });
+    const more = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "게시글 더 보기",
+    );
+    await act(async () => more?.click());
+    expect(loadMore).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        ...source,
+        target: 9,
+        boardRevision: 1,
+      }),
+    );
+  });
+
   it("keeps the newest Main snapshot when cache requests return in reverse order", async () => {
     const pending: Array<(value: NewsViewSnapshot) => void> = [];
     let updated = () => {};
@@ -135,7 +204,7 @@ describe("news title display reports", () => {
       getNewsView: vi.fn(
         () => new Promise<NewsViewSnapshot>((resolve) => pending.push(resolve)),
       ),
-      getNews: vi.fn(),
+      loadMoreNews: vi.fn(),
       onNewsUpdated: vi.fn((callback) => {
         updated = callback;
         return () => {};
@@ -147,6 +216,10 @@ describe("news title display reports", () => {
           activeGame="POE2"
           serviceChannel="GGG"
           openMode="modal"
+          onItemClick={vi.fn()}
+          initialCount={15}
+          loadMoreCount={5}
+          visibilityBlocked={false}
         />,
       ),
     );
@@ -169,6 +242,6 @@ describe("news title display reports", () => {
     });
     expect(container.textContent).toContain("new snapshot");
     expect(container.textContent).not.toContain("stale snapshot");
-    expect(window.electronAPI.getNews).not.toHaveBeenCalled();
+    expect(window.electronAPI.loadMoreNews).not.toHaveBeenCalled();
   });
 });

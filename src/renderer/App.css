@@ -362,7 +362,7 @@ img {
   }
 }
 
-.dev-notice-container {
+.event-news-container {
   width: auto;
   margin: 100px 60px 0 20px;
   flex: 4 1 0%; /* Explicitly set basis to 0 to force ratio */

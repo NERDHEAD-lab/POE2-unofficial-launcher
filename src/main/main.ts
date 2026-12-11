@@ -33,6 +33,11 @@ import {
   normalizeInstallPath,
 } from "../shared/game-version";
 import { getGameName, getLauncherTitle, getAppName } from "../shared/naming";
+import {
+  NEWS_INITIAL_COUNT,
+  NEWS_LOAD_MORE_COUNT,
+  normalizeNewsCount,
+} from "../shared/news-config";
 import { BASE_URLS } from "../shared/urls";
 import { syncAutoLaunch } from "./events/handlers/AutoLaunchHandler";
 import {
@@ -127,7 +132,6 @@ import { getConfig, setupStoreObservers, default as store } from "./store";
 import {
   ACTIVE_GAMES,
   AppConfig,
-  NewsCategory,
   DebugLogPayload,
   FatalErrorPayload,
   GameInstallPathConflictTarget,
@@ -176,7 +180,11 @@ import {
   enforceConstraints,
 } from "./utils/window-resolution";
 
-import type { NewsDisplayReport, NewsSource } from "../shared/types";
+import type {
+  NewsDisplayReport,
+  NewsLoadMoreRequest,
+  NewsSource,
+} from "../shared/types";
 import type { GameVersionContext, RemoteWebRootPayload } from "../shared/types";
 
 // Set App Name explicitly for Windows Branding
@@ -1332,66 +1340,31 @@ ipcMain.handle("file:get-hash", async (_event, filePath: string) => {
 });
 
 // --- News Dashboard IPC Handlers ---
-ipcMain.handle(
-  "news:get",
-  async (
-    _event,
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => {
-    if (category === "dev-notice") {
-      return newsService.fetchDevNotices();
-    }
-    return newsService.fetchNewsList(game, service, category);
-  },
-);
-
-ipcMain.handle(
-  "news:get-cache",
-  (
-    _event,
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => {
-    if (category === "dev-notice") {
-      return newsService.getCacheItems("dev-notice");
-    }
-    return newsService.getCacheItems({ game, service, category });
-  },
-);
-
-ipcMain.handle("news:get-content", async (_event, id: string, link: string) => {
-  return newsService.fetchNewsContent(id, link);
+ipcMain.handle("news:get-content", (event, source: NewsSource, id: string) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return "";
+  return newsService.fetchNewsContent(source, id);
 });
 
-ipcMain.handle("news:get-content-cache", (_event, id: string) => {
-  return newsService.getContentFromCache(id);
-});
+ipcMain.handle(
+  "news:get-content-cache",
+  (event, source: NewsSource, id: string) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+    return newsService.getContentFromCache(source, id);
+  },
+);
 
 ipcMain.handle("news:refresh-all", async () => {
   return newsService.refreshAllNews();
 });
 
-ipcMain.handle(
-  "news:get-last-updated-at",
-  (
-    _event,
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => {
-    return newsService.getLastUpdatedAt({ game, service, category });
-  },
+ipcMain.handle("news:get-last-updated-at", () =>
+  newsService.getLatestUpdatedAt(),
 );
 
-ipcMain.handle(
-  "news:mark-as-read",
-  async (_event, id: string, source?: NewsSource) => {
-    return newsService.markAsRead(id, source);
-  },
-);
+ipcMain.handle("news:mark-as-read", (event, id: string, source: NewsSource) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  return newsService.markAsRead(id, source);
+});
 
 ipcMain.handle(
   "news:get-view",
@@ -1418,8 +1391,14 @@ ipcMain.handle("news:report-displayed", (event, report: NewsDisplayReport) => {
   return newsService.reportDisplayed(report);
 });
 
-ipcMain.handle("news:mark-multiple-as-read", async (_event, ids: string[]) => {
-  return newsService.markMultipleAsRead(ids);
+ipcMain.handle("news:load-more", (event, request: NewsLoadMoreRequest) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  const config = getConfig() as AppConfig;
+  newsService.setSelectedContext({
+    game: config.activeGame,
+    service: config.serviceChannel,
+  });
+  return newsService.loadMore(request);
 });
 
 ipcMain.handle("shell:open-external", async (_event, url: string) => {
@@ -2420,15 +2399,28 @@ function initAppContext() {
 }
 
 // Initialize Services
-newsService.init(() => {
-  if (
-    mainWindow &&
-    !mainWindow.isDestroyed() &&
-    !mainWindow.webContents.isDestroyed()
-  ) {
-    mainWindow.webContents.send("news-updated");
-  }
-});
+newsService.init(
+  () => {
+    if (
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isDestroyed()
+    ) {
+      mainWindow.webContents.send("news-updated");
+    }
+  },
+  () =>
+    normalizeNewsCount(
+      (getConfig() as AppConfig).newsInitialCount,
+      NEWS_INITIAL_COUNT,
+    ),
+  isShutdownRequested,
+  () =>
+    normalizeNewsCount(
+      (getConfig() as AppConfig).newsLoadMoreCount,
+      NEWS_LOAD_MORE_COUNT,
+    ),
+);
 
 // [Unified] DevTools Visibility Sync Logic
 // [Unified] DevTools Visibility Sync Trigger

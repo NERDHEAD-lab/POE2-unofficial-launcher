@@ -1,3 +1,4 @@
+import { NEWS_INITIAL_COUNT, NEWS_LOAD_MORE_COUNT } from "./news-config";
 import { normalizeEventPreferences } from "./promotions";
 import { AppConfig, ConfigDefinition } from "./types";
 
@@ -115,6 +116,19 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     name: "News Open Mode",
     category: "General",
     description: "게시글을 목록 안에서 펼칠지 별도 모달로 열지 선택합니다.",
+  },
+  NEWS_INITIAL_COUNT: {
+    key: "newsInitialCount",
+    name: "Initial Board Items",
+    category: "Display",
+    description: "게시판별로 처음 표시할 일반 게시글 수입니다.",
+  },
+  NEWS_LOAD_MORE_COUNT: {
+    key: "newsLoadMoreCount",
+    name: "Additional Board Items",
+    category: "Display",
+    description:
+      "게시판 목록 끝에서 한 번에 추가로 표시할 일반 게시글 수입니다.",
   },
   PROCESS_WATCH_MODE: {
     key: "processWatchMode",
@@ -305,6 +319,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   quitOnGameStart: false,
   showOnboarding: true,
   newsOpenMode: "inline",
+  newsInitialCount: NEWS_INITIAL_COUNT,
+  newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
   eventNotifications: normalizeEventPreferences(undefined),
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,

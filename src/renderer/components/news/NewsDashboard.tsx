@@ -1,161 +1,139 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import "./NewsDashboard.css";
 import NewsSection from "./NewsSection";
 import {
-  NewsItem,
+  NEWS_BOARD_LABELS,
+  NEWS_INITIAL_COUNT,
+  NEWS_LOAD_MORE_COUNT,
+  getNewsBoardUrl,
+  normalizeNewsCount,
+} from "../../../shared/news-config";
+
+import type {
   AppConfig,
-  NewsOpenMode,
   NewsSource,
+  NewsItem,
   NewsViewSnapshot,
 } from "../../../shared/types";
-import { FORUM_URLS } from "../../../shared/urls";
 
 interface NewsDashboardProps {
   activeGame: AppConfig["activeGame"];
   serviceChannel: AppConfig["serviceChannel"];
-  openMode: NewsOpenMode;
-  onItemClick?: (item: NewsItem) => void;
-  visibilityBlocked?: boolean;
+  openMode: AppConfig["newsOpenMode"];
+  initialCount: number;
+  loadMoreCount: number;
+  onItemClick: (item: NewsItem, source: NewsSource) => void;
+  visibilityBlocked: boolean;
 }
-const combinations = [
-  { game: "POE1", service: "GGG" },
-  { game: "POE2", service: "GGG" },
-  { game: "POE1", service: "Kakao Games" },
-  { game: "POE2", service: "Kakao Games" },
-] as const;
 
 const NewsDashboard: React.FC<NewsDashboardProps> = ({
   activeGame,
   serviceChannel,
   openMode,
+  initialCount,
+  loadMoreCount,
   onItemClick,
-  visibilityBlocked = false,
+  visibilityBlocked,
 }) => {
-  const [views, setViews] = useState<Record<string, NewsViewSnapshot>>({});
-  const [initializedKey, setInitializedKey] = useState("");
-  const currentKey = `${serviceChannel}-${activeGame}`;
-  const isInitialized = initializedKey === currentKey;
+  const [snapshot, setSnapshot] = useState<NewsViewSnapshot>();
+  const sources = useMemo(
+    () =>
+      ({
+        notice: {
+          game: activeGame,
+          service: serviceChannel,
+          category: "notice",
+        },
+        "patch-notes": {
+          game: activeGame,
+          service: serviceChannel,
+          category: "patch-notes",
+        },
+        events: {
+          game: activeGame,
+          service: serviceChannel,
+          category: "events",
+        },
+      }) satisfies Record<NewsSource["category"], NewsSource>,
+    [activeGame, serviceChannel],
+  );
 
   useEffect(() => {
     let disposed = false;
     let requestSerial = 0;
-    const key = `${serviceChannel}-${activeGame}`;
     const loadView = async () => {
       const request = ++requestSerial;
-      const snapshot = await window.electronAPI.getNewsView(
-        activeGame,
-        serviceChannel,
-      );
-      if (
-        disposed ||
-        request !== requestSerial ||
-        snapshot.game !== activeGame ||
-        snapshot.service !== serviceChannel
-      )
-        return;
-      setViews((previous) => {
-        if ((previous[key]?.revision ?? -1) > snapshot.revision)
-          return previous;
-        return { ...previous, [key]: snapshot };
-      });
-      setInitializedKey(key);
+      try {
+        const view = await window.electronAPI.getNewsView(
+          activeGame,
+          serviceChannel,
+        );
+        if (
+          !disposed &&
+          request === requestSerial &&
+          view.game === activeGame &&
+          view.service === serviceChannel
+        ) {
+          setSnapshot((previous) =>
+            previous && previous.revision > view.revision ? previous : view,
+          );
+        }
+      } catch {
+        // Keep the last known snapshot during an IPC interruption.
+      }
     };
-    const unsubscribe = window.electronAPI.onNewsUpdated(() => {
-      void loadView();
-    });
+    const unsubscribe = window.electronAPI.onNewsUpdated(() => void loadView());
     void loadView();
     return () => {
       disposed = true;
-      requestSerial++;
       unsubscribe();
     };
   }, [activeGame, serviceChannel]);
 
-  const handleRead = (id: string, source: NewsSource) => {
-    void window.electronAPI.markNewsAsRead(id, source);
-  };
-
-  const getForumUrls = (game: string, service: string) => {
-    // urls.ts의 상수를 사용하여 로직 간소화
-    // Service Channel 타입을 단언하거나 일치하는지 확인 필요하지만, 여기서는 string으로 들어오므로 매핑
-    const serviceKey = service as AppConfig["serviceChannel"];
-    const baseUrl = FORUM_URLS[serviceKey] || FORUM_URLS["GGG"];
-
-    return {
-      notice:
-        game === "POE2"
-          ? service === "GGG"
-            ? `${baseUrl}/2211`
-            : `${baseUrl}/news2`
-          : `${baseUrl}/news`,
-      patchNotes:
-        game === "POE2"
-          ? service === "GGG"
-            ? `${baseUrl}/2212`
-            : `${baseUrl}/patch-notes2`
-          : `${baseUrl}/patch-notes`,
-    };
+  const view =
+    snapshot?.game === activeGame && snapshot.service === serviceChannel
+      ? snapshot
+      : undefined;
+  const firstCount = normalizeNewsCount(initialCount, NEWS_INITIAL_COUNT);
+  const nextCount = normalizeNewsCount(loadMoreCount, NEWS_LOAD_MORE_COUNT);
+  const renderSection = (
+    category: NewsSource["category"],
+    items: NewsItem[] | undefined,
+  ) => {
+    const source = sources[category];
+    return (
+      <NewsSection
+        key={[activeGame, serviceChannel, category, firstCount].join("-")}
+        title={NEWS_BOARD_LABELS[category]}
+        items={items ?? []}
+        forumUrl={getNewsBoardUrl(source)}
+        openMode={openMode}
+        onShowModal={onItemClick}
+        wide={category === "events"}
+        initialCount={firstCount}
+        loadMoreCount={nextCount}
+        visibilityEnabled={!!view && !visibilityBlocked}
+        newsView={view}
+        source={source}
+      />
+    );
   };
 
   return (
-    <div className="news-dashboard-container">
-      {!isInitialized && (
-        <div className="news-dashboard-loading-overlay">
-          <span>최신 소식을 불러오는 중...</span>
-        </div>
-      )}
-      <div className="news-dashboard-content">
-        {combinations.map(({ game, service }) => {
-          const key = `${service}-${game}`;
-          const selected = key === currentKey;
-          const urls = getForumUrls(game, service);
-          const view = views[key];
-          const enabled = selected && isInitialized && !visibilityBlocked;
-          return (
-            <div
-              key={key}
-              className="news-view-wrapper"
-              style={{
-                display: selected ? "flex" : "none",
-                width: "100%",
-                gap: "30px",
-              }}
-            >
-              <NewsSection
-                title="공지사항"
-                items={view?.notices || []}
-                forumUrl={urls.notice}
-                openMode={openMode}
-                onRead={(id) =>
-                  handleRead(id, { game, service, category: "notice" })
-                }
-                onShowModal={onItemClick}
-                headerVariant="short"
-                visibilityEnabled={enabled}
-                newsView={view}
-                source={{ game, service, category: "notice" }}
-              />
-              <div className="divider"></div>
-              <NewsSection
-                title="패치노트"
-                items={view?.patchNotes || []}
-                forumUrl={urls.patchNotes}
-                openMode={openMode}
-                onRead={(id) =>
-                  handleRead(id, { game, service, category: "patch-notes" })
-                }
-                onShowModal={onItemClick}
-                headerVariant="short"
-                visibilityEnabled={enabled}
-                newsView={view}
-                source={{ game, service, category: "patch-notes" }}
-              />
-            </div>
-          );
-        })}
+    <>
+      <div className="event-news-container">
+        {renderSection("events", view?.events)}
       </div>
-    </div>
+      <div className="news-dashboard-container">
+        <div className="news-dashboard-content">
+          {renderSection("notice", view?.notices)}
+          <div className="divider" />
+          {renderSection("patch-notes", view?.patchNotes)}
+        </div>
+      </div>
+    </>
   );
 };
+
 export default NewsDashboard;
