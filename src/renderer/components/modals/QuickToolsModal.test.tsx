@@ -1,0 +1,105 @@
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+
+import { QuickToolsModal } from "./QuickToolsModal";
+import { resolveQuickTools } from "../../settings/quick-tools";
+
+it("edits whole pages, sections and options independently, preserves their order, and restores the four original shortcuts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const save = vi
+    .fn<(ids: string[]) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  const close = vi.fn();
+  function Editor() {
+    const [tools, setTools] = useState(() => resolveQuickTools(undefined));
+    return (
+      <QuickToolsModal
+        tools={tools}
+        onClose={close}
+        onSave={async (ids) => {
+          await save(ids);
+          setTools(resolveQuickTools(ids));
+        }}
+      />
+    );
+  }
+  const action = (label: string) =>
+    [...host.querySelectorAll("button")].find((button) => {
+      if (button.hasAttribute("aria-label"))
+        return button.getAttribute("aria-label") === label;
+      const content = button.cloneNode(true) as HTMLElement;
+      content
+        .querySelectorAll('[aria-hidden="true"]')
+        .forEach((icon) => icon.remove());
+      return content.textContent?.trim() === label;
+    })!;
+  const click = async (label: string) => {
+    expect(action(label)).toBeDefined();
+    await act(async () => action(label).click());
+  };
+  try {
+    await act(async () => root.render(<Editor />));
+    const pages = host.querySelector("select")!;
+    expect([...pages.options].map((o) => o.text)).toEqual([
+      "일반",
+      "화면",
+      "성능",
+      "계정",
+      "게임",
+      "고급 기능",
+      "정보",
+    ]);
+    const initial = [...host.querySelectorAll("ol strong")].map(
+      (n) => n.textContent,
+    );
+    expect(initial).toEqual([
+      "이벤트 알림 관리",
+      "게임 패치 예약",
+      "커스텀 폰트 설정",
+      "실행 파일 강제 복구",
+    ]);
+    await click("일반 고정");
+    await act(async () => {
+      pages.value = "page:about";
+      pages.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click("일반 정보 고정");
+    await click("현재 버전 고정");
+    await click("선택한 도구 위로 이동");
+    expect(save.mock.lastCall?.[0].slice(-3)).toEqual([
+      "page:general",
+      "version_info",
+      "section:about/abt_info",
+    ]);
+    await click("현재 버전 고정 해제");
+    save.mockRejectedValueOnce(new Error("disk"));
+    await click("정보 고정");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "저장하지 못했습니다",
+    );
+    expect(action("정보 고정").getAttribute("aria-pressed")).toBe("false");
+    await click("기본 목록 복원");
+    expect(
+      [...host.querySelectorAll("ol strong")].map((n) => n.textContent),
+    ).toEqual(initial);
+    expect(
+      resolveQuickTools(["removed-option", "version_info", "version_info"]).map(
+        (t) => t.label,
+      ),
+    ).toEqual(["현재 버전"]);
+    expect(resolveQuickTools([])).toEqual([]);
+    expect(
+      resolveQuickTools([
+        "section:performance/perf_process",
+        "section:game/adv_process",
+      ]).map((t) => t.menuLabel),
+    ).toEqual(["성능 › 프로세스 관리", "게임 › 프로세스 관리"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

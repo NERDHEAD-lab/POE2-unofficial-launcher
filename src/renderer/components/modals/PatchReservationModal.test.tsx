@@ -119,11 +119,13 @@ describe("PatchReservationModal renewed controls", () => {
     reservations: PatchReservation[] = [],
     isOpen = true,
     launcherConfigOverrides: Partial<AppConfig> = {},
+    covered = false,
   ) => {
     await act(async () => {
       root.render(
         <PatchReservationModal
           isOpen={isOpen}
+          covered={covered}
           reservations={reservations}
           renewedReservations={renewedReservations}
           activeGame="POE1"
@@ -174,6 +176,22 @@ describe("PatchReservationModal renewed controls", () => {
     container.remove();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("keeps the unsaved reservation time while its prerequisite settings are open", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 30, 12, 0));
+    await renderModal();
+    await setInlinePart(container, "확인 시각", "mm", "23");
+    const minute = findTimeSelectTrigger(container, "확인 시각", "분")!;
+    minute.focus();
+    await renderModal([], [], true, {}, true);
+    expect(minute.closest("[inert]")).toBeTruthy();
+    await renderModal();
+    expect(
+      findTimeSelectTrigger(container, "확인 시각", "분")?.textContent,
+    ).toBe("23");
+    expect(document.activeElement).toBe(minute);
   });
 
   it("centers the selected time option when opened and keeps arrow changes visible", async () => {

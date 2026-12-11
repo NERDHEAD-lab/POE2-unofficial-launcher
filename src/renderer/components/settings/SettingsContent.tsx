@@ -16,6 +16,7 @@ import { SliderItem } from "./items/SettingSlider";
 import { SwitchItem } from "./items/SettingSwitch";
 import { TextItem } from "./items/SettingText";
 import { useScrollToSetting } from "./useScrollToSetting";
+import { SettingActionsContext } from "../../settings/game-tools";
 import {
   SettingsCategory,
   SettingItem,
@@ -43,6 +44,27 @@ interface Props {
   ) => void;
   onRestartRequired: () => void;
   highlightSettingId?: string;
+  highlightSectionId?: string;
+}
+
+function SectionTitle({
+  title,
+  highlighted,
+}: {
+  title: string;
+  highlighted: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollToSetting(ref, highlighted);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className={"section-title" + (highlighted ? " highlighted" : "")}
+    >
+      {title}
+    </div>
+  );
 }
 
 // Individual Item Renderer to manage its own initialization and dynamic state
@@ -341,8 +363,29 @@ const SettingItemRenderer: React.FC<{
     }
   };
 
-  const handleActionClick = async (_actionId: string) => {
+  const actions = React.useContext(SettingActionsContext);
+  const actionId = item.type === "button" ? item.actionId : undefined;
+  const action = actionId ? actions[actionId] : undefined;
+
+  const handleActionClick = async (opener: HTMLButtonElement) => {
     if (isProcessing) return;
+
+    if (actionId) {
+      if (!action || action.disabled) return;
+      try {
+        const result = action.run(opener);
+        if (result) {
+          setIsProcessing(true);
+          await result;
+        }
+      } catch (error) {
+        logger.error("설정 도구 열기 실패", error);
+        onShowToast("도구를 열 수 없습니다. 다시 시도해 주세요.", "error");
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
 
     // Create full context (same as above, could be memoized)
     const fullContext: SettingChangeContext = {
@@ -397,7 +440,10 @@ const SettingItemRenderer: React.FC<{
   };
 
   const currentVal = val;
-  const isDisabled = disabled || isProcessing;
+  const isDisabled =
+    disabled ||
+    isProcessing ||
+    (!!actionId && (!action || action.disabled === true));
 
   // Render Control based on type
   const renderControl = () => {
@@ -481,7 +527,7 @@ const SettingItemRenderer: React.FC<{
               buttonText: buttonText,
               variant: variant,
             }}
-            onClick={(actionId) => handleActionClick(actionId)}
+            onClick={handleActionClick}
           />
         );
       }
@@ -499,6 +545,20 @@ const SettingItemRenderer: React.FC<{
     }
   };
 
+  if (isHighlighted && !isFinalVisible) {
+    return (
+      <div ref={itemRef} tabIndex={-1} className="setting-item highlighted">
+        <div className="setting-info">
+          <div className="setting-label">
+            <div className="label-wrapper">{label}</div>
+          </div>
+          <div className="setting-description-block">
+            현재 설정에서는 이 항목을 사용할 수 없습니다.
+          </div>
+        </div>
+      </div>
+    );
+  }
   const isText = item.type === "text";
   const getSVal = (v: SettingValue | undefined) => String(v ?? "");
   const isExpandable = isText && getSVal(currentVal).length > 50;
@@ -506,6 +566,7 @@ const SettingItemRenderer: React.FC<{
   return (
     <div
       ref={itemRef}
+      tabIndex={isHighlighted ? -1 : undefined}
       className={`setting-item type-${item.type} ${
         isExpanded ? "is-expanded" : ""
       } ${isExpandable ? "is-clickable" : ""} ${isDisabled ? "is-disabled" : ""} ${
@@ -527,7 +588,7 @@ const SettingItemRenderer: React.FC<{
         <div className="setting-info">
           <div className="setting-label">
             <div className="label-wrapper">
-              {label}
+              {action?.label ?? label}
               {item.infoImage && (
                 <div
                   className="info-icon-trigger"
@@ -606,6 +667,7 @@ export const SettingsContent: React.FC<Props> = ({
   onShowToast,
   onRestartRequired,
   highlightSettingId,
+  highlightSectionId,
 }) => {
   // Global Config Sync State
   const [config, setConfig] = useState<Record<string, SettingValue>>({});
@@ -622,6 +684,8 @@ export const SettingsContent: React.FC<Props> = ({
 
       for (const section of category.sections) {
         for (const item of section.items) {
+          if (item.type === "button" && item.defaultValue !== undefined)
+            continue;
           const saved = await window.electronAPI.getConfig(item.id);
           if (saved !== undefined) newValues[item.id] = saved as SettingValue;
         }
@@ -700,7 +764,10 @@ export const SettingsContent: React.FC<Props> = ({
         {category.sections.map((section) => (
           <div key={section.id} className="settings-section">
             {section.title && (
-              <div className="section-title">{section.title}</div>
+              <SectionTitle
+                title={section.title}
+                highlighted={section.id === highlightSectionId}
+              />
             )}
 
             {sortSettingItemsByDependency(section.items as SettingItem[]).map(

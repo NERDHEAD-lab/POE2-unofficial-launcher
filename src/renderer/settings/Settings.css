@@ -195,6 +195,11 @@
   padding-bottom: 6px;
 }
 
+.section-title.highlighted {
+  color: var(--theme-accent, #dfcf99);
+  border-color: var(--theme-accent, #dfcf99);
+}
+
 /* Setting Items */
 .setting-item {
   --setting-hover-border: color-mix(in srgb, var(--theme-accent) 50%, #444);

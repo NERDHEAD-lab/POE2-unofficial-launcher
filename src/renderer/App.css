@@ -27,8 +27,8 @@
 }
 
 :root {
-  --launcher-font-family: "Noto Sans KR", "Malgun Gothic", "Segoe UI",
-    sans-serif;
+  --launcher-font-family:
+    "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
   --theme-text: #c8c8c8;
   --text-secondary: #888888;
   --theme-accent: #dfcf99;
@@ -59,21 +59,22 @@ body {
   background-color: #000;
 }
 
-#app-container > :is(
-  .update-modal-overlay,
-  .changelog-overlay,
-  .forced-repair-overlay,
-  .notice-overlay,
-  .onboarding-modal-overlay,
-  .patch-fix-modal-overlay,
-  .patch-reservation-modal-overlay,
-  .event-notification-overlay,
-  .settings-overlay,
-  .confirm-modal-overlay,
-  .game-path-modal-overlay,
-  .font-modal-overlay,
-  .font-catalog-overlay
-) {
+#app-container
+  > :is(
+    .update-modal-overlay,
+    .changelog-overlay,
+    .forced-repair-overlay,
+    .notice-overlay,
+    .onboarding-modal-overlay,
+    .patch-fix-modal-overlay,
+    .patch-reservation-modal-overlay,
+    .tool-dialog-overlay,
+    .settings-overlay,
+    .confirm-modal-overlay,
+    .game-path-modal-overlay,
+    .font-modal-overlay,
+    .font-catalog-overlay
+  ) {
   top: var(--app-modal-overlay-top, 0px);
   bottom: 0;
   height: auto;

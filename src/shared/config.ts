@@ -4,9 +4,16 @@ import {
   normalizeNewsKeywordPreferences,
 } from "./news-keywords";
 import { normalizeEventPreferences } from "./promotions";
+import { DEFAULT_QUICK_TOOLS } from "./quick-tools";
 import { AppConfig, ConfigDefinition } from "./types";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
+  QUICK_TOOL_IDS: {
+    key: "quickToolIds",
+    name: "Quick Tools",
+    category: "Display",
+    description: "메인 화면에 표시할 설정 바로가기와 순서입니다.",
+  },
   NEWS_KEYWORD_PREFERENCES: {
     key: NEWS_KEYWORD_CONFIG_KEY,
     name: "Favorite Board Keywords",
@@ -333,6 +340,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   newsInitialCount: NEWS_INITIAL_COUNT,
   newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
   newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
+  quickToolIds: [...DEFAULT_QUICK_TOOLS],
   eventNotifications: normalizeEventPreferences(undefined),
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,
