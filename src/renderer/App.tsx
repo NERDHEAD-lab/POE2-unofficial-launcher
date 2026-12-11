@@ -64,6 +64,7 @@ import { PatchFixModal } from "./components/modals/PatchFixModal";
 import { PatchReservationModal } from "./components/modals/PatchReservationModal";
 import EventNotificationModal from "./components/modals/EventNotificationModal";
 import NewsDashboard from "./components/news/NewsDashboard";
+import { BoardTooltip } from "./components/news/BoardTooltip";
 import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
@@ -222,9 +223,20 @@ const NEWS_OPEN_MODE_OPTIONS: Array<{
   mode: NewsOpenMode;
   icon: string;
   label: string;
+  description: string;
 }> = [
-  { mode: "inline", icon: "view_agenda", label: "목록에서 펼치기" },
-  { mode: "modal", icon: "open_in_full", label: "팝업으로 열기" },
+  {
+    mode: "inline",
+    icon: "view_agenda",
+    label: "목록에서 펼치기",
+    description: "선택한 글의 본문을 제목 아래에 펼칩니다.",
+  },
+  {
+    mode: "modal",
+    icon: "open_in_full",
+    label: "팝업으로 열기",
+    description: "선택한 글의 본문을 팝업에서 읽습니다.",
+  },
 ];
 
 // Session-level flags or refs
@@ -2686,58 +2698,91 @@ function App() {
                     aria-label="게시글 열기 방식"
                   >
                     {NEWS_OPEN_MODE_OPTIONS.map((option) => (
-                      <button
+                      <BoardTooltip
                         key={option.mode}
-                        className={`news-open-mode-button ${
-                          currentNewsOpenMode === option.mode ? "active" : ""
-                        }`}
-                        onClick={() => handleNewsOpenModeChange(option.mode)}
-                        title={option.label}
-                        aria-label={option.label}
-                        aria-pressed={currentNewsOpenMode === option.mode}
-                        type="button"
+                        trigger={(id) => (
+                          <button
+                            className={`news-open-mode-button ${
+                              currentNewsOpenMode === option.mode
+                                ? "active"
+                                : ""
+                            }`}
+                            onClick={() =>
+                              handleNewsOpenModeChange(option.mode)
+                            }
+                            aria-describedby={id}
+                            aria-label={option.label}
+                            aria-pressed={currentNewsOpenMode === option.mode}
+                            type="button"
+                          >
+                            <span className="material-symbols-outlined">
+                              {option.icon}
+                            </span>
+                          </button>
+                        )}
                       >
-                        <span className="material-symbols-outlined">
-                          {option.icon}
-                        </span>
-                      </button>
+                        <strong>{option.label}</strong>
+                        <span>{option.description}</span>
+                      </BoardTooltip>
                     ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="news-keyword-shortcut"
-                  title="게시글 제목 키워드와 Windows 알림 설정"
-                  onClick={() => openSettingsWithFocus(NEWS_KEYWORD_CONFIG_KEY)}
+                <BoardTooltip
+                  trigger={(id) => (
+                    <button
+                      type="button"
+                      className="news-keyword-shortcut"
+                      aria-describedby={id}
+                      onClick={() =>
+                        openSettingsWithFocus(NEWS_KEYWORD_CONFIG_KEY)
+                      }
+                    >
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        sell
+                      </span>
+                      관심 키워드
+                    </button>
+                  )}
                 >
-                  <span
-                    className="material-symbols-outlined"
-                    aria-hidden="true"
-                  >
-                    sell
+                  <strong>관심 키워드</strong>
+                  <span>
+                    게시글 제목 강조와 새 글 Windows 알림을 설정합니다.
                   </span>
-                  관심 키워드
-                </button>
+                </BoardTooltip>
                 <div className="news-refresh-status-panel">
                   <span className="news-refresh-toolbar-time">
                     {formatNewsRefreshTime(newsLastUpdatedAt)}
                   </span>
-                  <button
-                    className="news-refresh-toolbar-button"
-                    onClick={handleManualNewsRefresh}
-                    disabled={isNewsRefreshing}
-                    title="전체 게시판 새로고침"
-                    aria-label="전체 게시판 새로고침"
-                    type="button"
+                  <BoardTooltip
+                    trigger={(id) => (
+                      <button
+                        className="news-refresh-toolbar-button"
+                        onClick={handleManualNewsRefresh}
+                        disabled={isNewsRefreshing}
+                        aria-describedby={id}
+                        aria-label="전체 게시판 새로고침"
+                        type="button"
+                      >
+                        <span
+                          className={`material-symbols-outlined ${
+                            isNewsRefreshing ? "spinning" : ""
+                          }`}
+                        >
+                          refresh
+                        </span>
+                      </button>
+                    )}
                   >
-                    <span
-                      className={`material-symbols-outlined ${
-                        isNewsRefreshing ? "spinning" : ""
-                      }`}
-                    >
-                      refresh
+                    <strong>전체 게시판 새로고침</strong>
+                    <span>
+                      {isNewsRefreshing
+                        ? "새 글을 확인하고 있습니다."
+                        : "공지사항, 패치노트, 이벤트의 새 글을 확인합니다."}
                     </span>
-                  </button>
+                  </BoardTooltip>
                 </div>
               </div>
               <NewsDashboard

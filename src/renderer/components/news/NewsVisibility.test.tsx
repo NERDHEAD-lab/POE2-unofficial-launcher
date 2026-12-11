@@ -107,6 +107,52 @@ describe("news title display reports", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows the full title only when the rendered text is clipped and dismisses it on list scroll", async () => {
+    await render(false);
+    const row = container.querySelector<HTMLElement>(".news-item-container")!;
+    const title = row.querySelector<HTMLElement>(".news-item-title")!;
+    const tip = row.querySelector<HTMLElement>('[role="tooltip"]')!;
+    const show = vi.fn();
+    const hide = vi.fn();
+    Object.assign(tip, { showPopover: show, hidePopover: hide });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const renderedWidth = 127.8125;
+    const range = document.createRange();
+    Object.assign(range, {
+      getBoundingClientRect: () => DOMRect.fromRect({ width: renderedWidth }),
+    });
+    const rangeFactory = vi
+      .spyOn(document, "createRange")
+      .mockReturnValue(range);
+    const titleBox = vi.spyOn(title, "getBoundingClientRect");
+    titleBox.mockReturnValue(DOMRect.fromRect({ width: renderedWidth }));
+    const point = (type: string) =>
+      act(() => {
+        title.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerType: "mouse" }),
+        );
+      });
+
+    point("pointerover");
+    expect(show).not.toHaveBeenCalled();
+    point("pointerout");
+    titleBox.mockReturnValue(DOMRect.fromRect({ width: renderedWidth - 0.25 }));
+    point("pointerover");
+    expect(show).toHaveBeenCalledOnce();
+    expect(tip.textContent).toBe(view.notices[0].title);
+    act(() => {
+      container.querySelector(".news-list")!.dispatchEvent(new Event("scroll"));
+    });
+    expect(hide).toHaveBeenCalledOnce();
+    rangeFactory.mockRestore();
+  });
+
   it("reports only a title intersecting the scrollport, and drops a late observer report after a modal blocks it", async () => {
     await render(true);
     const observer = observers[0];

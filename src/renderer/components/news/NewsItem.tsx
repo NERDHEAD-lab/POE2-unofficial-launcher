@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import { BoardTooltip } from "./BoardTooltip";
 import { getNewsContentClassName, renderNewsContentHtml } from "./news-content";
 import { scrollExpandedNewsItemIntoView } from "./news-scroll";
 import itemBg from "../../assets/layout/img-news-bg.png";
@@ -33,6 +34,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
   const [content, setContent] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const itemRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
   const pendingOpenScrollRef = useRef(false);
 
   useEffect(() => {
@@ -119,29 +121,42 @@ const NewsItem: React.FC<NewsItemProps> = ({
       className={`news-item-container ${isExpanded ? "expanded" : ""}`}
       style={{ backgroundImage: `url(${itemBg})` }}
     >
-      <button
-        className={
-          bordered ? "news-item-header news-keyword-border" : "news-item-header"
-        }
-        onClick={handleToggle}
-        aria-expanded={openMode === "inline" ? isExpanded : undefined}
-        aria-description={
-          highlight ? "관심 키워드 " + highlight.matches.join(", ") : undefined
-        }
-        type="button"
+      <BoardTooltip
+        overflowRef={titleRef}
+        trigger={() => (
+          <button
+            className={
+              bordered
+                ? "news-item-header news-keyword-border"
+                : "news-item-header"
+            }
+            onClick={handleToggle}
+            aria-expanded={openMode === "inline" ? isExpanded : undefined}
+            aria-description={
+              highlight
+                ? "관심 키워드 " + highlight.matches.join(", ")
+                : undefined
+            }
+            type="button"
+          >
+            <div className="news-item-title-row" data-news-title-id={item.id}>
+              {item.isSticky && <span className="news-sticky-icon">📌</span>}
+              {highlight && highlight.mode !== "border" && (
+                <span className="news-keyword-star" aria-hidden="true">
+                  ★
+                </span>
+              )}
+              <span ref={titleRef} className="news-item-title">
+                {item.title}
+              </span>
+              {item.isNew && <span className="new-badge">N</span>}
+            </div>
+            <span className="news-item-date">{item.date}</span>
+          </button>
+        )}
       >
-        <div className="news-item-title-row" data-news-title-id={item.id}>
-          {item.isSticky && <span className="news-sticky-icon">📌</span>}
-          {highlight && highlight.mode !== "border" && (
-            <span className="news-keyword-star" aria-hidden="true">
-              ★
-            </span>
-          )}
-          <span className="news-item-title">{item.title}</span>
-          {item.isNew && <span className="new-badge">N</span>}
-        </div>
-        <span className="news-item-date">{item.date}</span>
-      </button>
+        <strong>{item.title}</strong>
+      </BoardTooltip>
 
       {isExpanded && (
         <div className="news-item-content-wrapper">

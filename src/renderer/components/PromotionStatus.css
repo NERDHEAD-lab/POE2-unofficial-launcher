@@ -12,10 +12,6 @@
 .promotion-status > .news-open-mode-label {
   margin-right: 2px;
 }
-.promotion-buff-slot {
-  position: relative;
-  display: flex;
-}
 .promotion-buff-slot > a {
   display: flex;
   border-radius: 5px;
@@ -79,35 +75,6 @@
   outline: 2px solid var(--theme-accent, #dfcf99);
   outline-offset: 3px;
 }
-.promotion-buff-tooltip {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: max-content;
-  max-width: 300px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent, #dfcf99) 30%, #333);
-  border-radius: 7px;
-  background: #151513;
-  box-shadow: 0 8px 24px #0009;
-  color: #aaa;
-  font-size: 12px;
-  line-height: 1.6;
-  pointer-events: none;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.promotion-buff-tooltip strong {
-  color: #e8e1c9;
-  font-size: 12px;
-  font-weight: 600;
-}
 .promotion-buff-period {
   display: flex;
   flex-direction: column;
@@ -122,11 +89,6 @@
   color: var(--theme-accent, #dfcf99);
   font-size: 11px;
 }
-.promotion-buff-slot:hover .promotion-buff-tooltip,
-.promotion-buff-slot:focus-within .promotion-buff-tooltip {
-  visibility: visible;
-  opacity: 1;
-}
 @keyframes promotion-buff-orbit {
   to {
     transform: rotate(360deg);
@@ -135,8 +97,5 @@
 @media (prefers-reduced-motion: reduce) {
   .promotion-buff.active::before {
     animation: none;
-  }
-  .promotion-buff-tooltip {
-    transition: none;
   }
 }
