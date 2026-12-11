@@ -193,7 +193,7 @@ export function NewsKeywordSettings({
           ref={inputRef}
           value={draft}
           disabled={!loaded}
-          placeholder="예: 드롭스, 핫픽스"
+          placeholder="예: 드롭스, 보관함"
           onChange={(event) => {
             draftRevision.current++;
             setDraft(event.currentTarget.value);
