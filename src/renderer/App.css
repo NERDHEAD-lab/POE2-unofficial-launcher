@@ -251,6 +251,7 @@ img {
 }
 
 .news-open-mode-panel,
+.news-keyword-shortcut,
 .news-refresh-status-panel {
   height: 32px;
   display: inline-flex;
@@ -272,6 +273,26 @@ img {
   line-height: 1;
   white-space: nowrap;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.news-keyword-shortcut {
+  gap: 5px;
+  padding: 0 9px;
+  color: #dfcf99;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.news-keyword-shortcut:is(:hover, :focus-visible) {
+  border-color: #8f8265;
+  color: #f0dfaa;
+}
+
+.news-keyword-shortcut .material-symbols-outlined {
+  font-size: 16px;
+  font-feature-settings: "liga";
 }
 
 .news-refresh-toolbar-time {

@@ -8,6 +8,7 @@ import React, {
 } from "react";
 
 import { CONFIG_KEYS, DEFAULT_CONFIG } from "../shared/config";
+import { NEWS_KEYWORD_CONFIG_KEY } from "../shared/news-keywords";
 import {
   assessGameVersion,
   gameVersionKey,
@@ -2703,6 +2704,20 @@ function App() {
                     ))}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="news-keyword-shortcut"
+                  title="게시글 제목 키워드와 Windows 알림 설정"
+                  onClick={() => openSettingsWithFocus(NEWS_KEYWORD_CONFIG_KEY)}
+                >
+                  <span
+                    className="material-symbols-outlined"
+                    aria-hidden="true"
+                  >
+                    sell
+                  </span>
+                  관심 키워드
+                </button>
                 <div className="news-refresh-status-panel">
                   <span className="news-refresh-toolbar-time">
                     {formatNewsRefreshTime(newsLastUpdatedAt)}

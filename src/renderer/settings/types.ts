@@ -318,7 +318,13 @@ export interface SettingsSection {
   title?: string;
   /** 섹션에 포함된 설정 항목들 */
   items: SettingItem[];
-  extra?: ComponentType<{ onShowToast: SettingChangeContext["showToast"] }>;
+  extra?: {
+    id: string;
+    component: ComponentType<{
+      onShowToast: SettingChangeContext["showToast"];
+      isHighlighted: boolean;
+    }>;
+  };
 }
 
 /**

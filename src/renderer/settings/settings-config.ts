@@ -5,6 +5,7 @@ import {
   NEWS_MAX_BATCH_COUNT,
   normalizeNewsCount,
 } from "../../shared/news-config";
+import { NEWS_KEYWORD_CONFIG_KEY } from "../../shared/news-keywords";
 import { BackupMetadata, AppConfig, ThemeDefinition } from "../../shared/types";
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
@@ -412,7 +413,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       {
         id: "news_boards",
         title: "게시판",
-        extra: NewsKeywordSettings,
+        extra: { id: NEWS_KEYWORD_CONFIG_KEY, component: NewsKeywordSettings },
         items: [
           {
             id: "newsInitialCount",

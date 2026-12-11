@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useScrollToSetting } from "./useScrollToSetting";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
   cleanNewsKeyword,
@@ -16,10 +17,14 @@ import type {
 } from "../../../shared/news-keywords";
 import type { SettingChangeContext } from "../../settings/types";
 
-const modes: { value: NewsHighlightMode; label: string }[] = [
-  { value: "star", label: "별 표시" },
+const modes: {
+  value: NewsHighlightMode;
+  label: string;
+  starCaption?: string;
+}[] = [
+  { value: "star", label: "별 표시", starCaption: "표시" },
   { value: "border", label: "테두리 강조" },
-  { value: "both", label: "별 + 테두리" },
+  { value: "both", label: "별 + 테두리", starCaption: "+ 테두리" },
 ];
 
 const previewTitle = "트위치 드롭스 이벤트 안내";
@@ -36,8 +41,10 @@ const previewSamples = [
 
 export function NewsKeywordSettings({
   onShowToast,
+  isHighlighted = false,
 }: {
   onShowToast: SettingChangeContext["showToast"];
+  isHighlighted?: boolean;
 }) {
   const inputId = useId();
   const modeId = useId();
@@ -54,6 +61,18 @@ export function NewsKeywordSettings({
   const [draft, setDraft] = useState("");
   const [feedback, setFeedback] = useState("");
   const [retryKeyword, setRetryKeyword] = useState<string>();
+
+  useScrollToSetting(inputRef, isHighlighted);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (
+      isHighlighted &&
+      loaded &&
+      !input?.closest(".settings-modal")?.contains(document.activeElement)
+    ) {
+      input?.focus({ preventScroll: true });
+    }
+  }, [isHighlighted, loaded]);
 
   useEffect(() => {
     const api = window.electronAPI;
@@ -149,7 +168,7 @@ export function NewsKeywordSettings({
 
   return (
     <section
-      className="news-keyword-settings setting-item"
+      className={`news-keyword-settings setting-item${isHighlighted ? " highlighted" : ""}`}
       aria-labelledby={inputId + "-title"}
     >
       <label
@@ -157,10 +176,10 @@ export function NewsKeywordSettings({
         htmlFor={inputId}
         className="news-keyword-heading"
       >
-        즐겨찾기 키워드
+        관심 키워드
       </label>
       <p className="news-keyword-help">
-        등록한 키워드가 들어간 게시글 제목을 강조합니다.
+        등록한 키워드가 제목에 포함되면 해당 글을 목록에서 강조합니다.
       </p>
       <form
         className="news-keyword-form"
@@ -244,15 +263,21 @@ export function NewsKeywordSettings({
       <fieldset className="news-keyword-modes" disabled={!loaded || isSaving}>
         <legend className="news-keyword-heading">강조 방식</legend>
         <div className="news-keyword-mode-options">
-          {modes.map(({ value, label }) => (
+          {modes.map(({ value, label, starCaption }) => (
             <label key={value}>
               <input
                 type="radio"
                 name={modeId}
+                aria-label={label}
                 checked={preferences.highlightMode === value}
                 onChange={() => save({ ...preferences, highlightMode: value })}
               />
-              {label}
+              {starCaption && (
+                <span className="news-keyword-star" aria-hidden="true">
+                  ★
+                </span>
+              )}
+              {starCaption ?? label}
             </label>
           ))}
         </div>
@@ -285,7 +310,7 @@ export function NewsKeywordSettings({
       </figure>
       <div className="news-keyword-os">
         <label className="news-keyword-os-label news-keyword-heading">
-          새 게시글 Windows 알림
+          새 글을 Windows 알림으로 받기
           <input
             type="checkbox"
             role="switch"

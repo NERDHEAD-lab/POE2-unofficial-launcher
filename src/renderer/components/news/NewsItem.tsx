@@ -126,9 +126,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
         onClick={handleToggle}
         aria-expanded={openMode === "inline" ? isExpanded : undefined}
         aria-description={
-          highlight
-            ? "즐겨찾기 키워드 " + highlight.matches.join(", ")
-            : undefined
+          highlight ? "관심 키워드 " + highlight.matches.join(", ") : undefined
         }
         type="button"
       >

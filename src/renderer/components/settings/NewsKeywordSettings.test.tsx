@@ -3,7 +3,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NewsKeywordSettings } from "./NewsKeywordSettings";
-import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
+import SettingsModal from "./SettingsModal";
+import { DEFAULT_CONFIG } from "../../../shared/config";
+import {
+  NEWS_KEYWORD_CONFIG_KEY,
+  normalizeNewsKeywordPreferences,
+} from "../../../shared/news-keywords";
 
 import type { NewsKeywordPreferences } from "../../../shared/news-keywords";
 
@@ -70,15 +75,63 @@ describe("board keyword settings", () => {
       input().dispatchEvent(new Event("input", { bubbles: true }));
     });
   const mode = (label: string) =>
-    [
-      ...container.querySelectorAll<HTMLLabelElement>(
-        ".news-keyword-mode-options label",
-      ),
-    ]
-      .find((item) => item.textContent === label)!
-      .querySelector<HTMLInputElement>("input")!;
+    container.querySelector<HTMLInputElement>(
+      `input[type="radio"][aria-label="${label}"]`,
+    )!;
   const notification = () =>
     container.querySelector<HTMLInputElement>('[role="switch"]')!;
+
+  it("opens the keyword editor from a closed settings modal and focuses it only for its shortcut", async () => {
+    vi.useFakeTimers();
+    try {
+      Object.assign(window.electronAPI, {
+        getConfig: async (key: keyof typeof DEFAULT_CONFIG) =>
+          DEFAULT_CONFIG[key],
+        getThemes: async () => [],
+      });
+      const show = (isOpen: boolean, initialSettingId?: string) =>
+        act(async () => {
+          root.render(
+            <SettingsModal
+              isOpen={isOpen}
+              initialSettingId={initialSettingId}
+              onClose={() => {}}
+            />,
+          );
+        });
+      await show(false);
+      await show(true, NEWS_KEYWORD_CONFIG_KEY);
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      expect(
+        container.querySelector(".sidebar-item.active")?.textContent,
+      ).toContain("화면");
+      expect(document.activeElement).toBe(input());
+      await change("할인");
+      expect(input().value).toBe("할인");
+      const selectCategory = (label: string) =>
+        act(async () => {
+          [...container.querySelectorAll<HTMLElement>(".sidebar-item")]
+            .find((item) => item.lastElementChild?.textContent === label)!
+            .click();
+        });
+      await selectCategory("일반");
+      await selectCategory("화면");
+      expect(
+        container.querySelector(".news-keyword-settings.highlighted"),
+      ).toBeNull();
+      expect(document.activeElement).not.toBe(input());
+      await show(false);
+      await act(() => vi.advanceTimersByTimeAsync(210));
+      await show(true, "newsInitialCount");
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      expect(
+        container.querySelector(".setting-item.highlighted")?.textContent,
+      ).toContain("최초 표시 수");
+      expect(document.activeElement).not.toBe(input());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("persists distinct keyword tags, restores the shared preview mode, and keeps OS examples illustrative", async () => {
     await render();
