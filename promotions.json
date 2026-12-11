@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-10T22:52:59.935Z",
+  "generatedAt": "2026-12-11T15:13:20.819Z",
   "events": [],
   "stashSales": {
     "version": 1,
@@ -9,33 +9,91 @@
         "service": "ggg",
         "game": "poe1",
         "sourceUrl": "https://www.pathofexile.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-10T22:52:56.061Z",
-        "status": "ok",
+        "checkedAt": "2026-12-11T15:13:16.978Z",
+        "status": "period-unavailable",
         "confirmedPeriod": null
       },
       {
         "service": "ggg",
         "game": "poe2",
         "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-10T22:52:56.747Z",
+        "checkedAt": "2026-12-11T15:13:17.711Z",
         "status": "ok",
-        "confirmedPeriod": null
+        "confirmedPeriod": {
+          "startsAt": "2026-12-11T00:00:01.000Z",
+          "endsAt": "2026-12-15T00:00:00.000Z",
+          "observedAt": "2026-12-11T15:13:17.711Z",
+          "productIds": [
+            "AbyssTab",
+            "BreachTab",
+            "CurrencyTab",
+            "DeliriumTab",
+            "EssenceTab",
+            "ExilesStashBundleAncients",
+            "ExpeditionTab",
+            "FlaskTab",
+            "FragmentTab",
+            "GemTab",
+            "MapTab",
+            "PremiumQuadTab",
+            "PremiumStashTab",
+            "PremiumStashTabBundle",
+            "RelicTab",
+            "RitualTab",
+            "SocketableTab",
+            "StashTab",
+            "StashTabBundle",
+            "TradeStashTab",
+            "TradeStashTabBundle",
+            "UniqueTab",
+            "UpgradeToPremiumStashTab"
+          ]
+        }
       },
       {
         "service": "kakao",
         "game": "poe1",
         "sourceUrl": "https://poe.kakaogames.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-10T22:52:57.998Z",
-        "status": "ok",
+        "checkedAt": "2026-12-11T15:13:19.013Z",
+        "status": "period-unavailable",
         "confirmedPeriod": null
       },
       {
         "service": "kakao",
         "game": "poe2",
         "sourceUrl": "https://poe2.kakaogames.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-10T22:52:59.934Z",
+        "checkedAt": "2026-12-11T15:13:20.816Z",
         "status": "ok",
-        "confirmedPeriod": null
+        "confirmedPeriod": {
+          "startsAt": "2026-12-11T00:00:01.000Z",
+          "endsAt": "2026-12-15T00:00:00.000Z",
+          "observedAt": "2026-12-11T15:13:20.816Z",
+          "productIds": [
+            "AbyssTab",
+            "BreachTab",
+            "CurrencyTab",
+            "DeliriumTab",
+            "EssenceTab",
+            "ExilesStashBundleAncients",
+            "ExpeditionTab",
+            "FlaskTab",
+            "FragmentTab",
+            "GemTab",
+            "MapTab",
+            "PremiumQuadTab",
+            "PremiumStashTab",
+            "PremiumStashTabBundle",
+            "RelicTab",
+            "RitualTab",
+            "SocketableTab",
+            "StashTab",
+            "StashTabBundle",
+            "TradeStashTab",
+            "TradeStashTabBundle",
+            "UniqueTab",
+            "UpgradeToPremiumStashTab"
+          ]
+        }
       }
     ],
     "anchor": {
@@ -43,10 +101,17 @@
       "service": "ggg",
       "game": "poe2",
       "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-      "startsAt": "2026-11-13T00:00:01.000Z",
-      "endsAt": "2026-11-17T00:00:00.000Z",
-      "observedAt": "2026-11-13T06:50:51.875Z"
+      "startsAt": "2026-12-11T00:00:01.000Z",
+      "endsAt": "2026-12-15T00:00:00.000Z",
+      "observedAt": "2026-12-11T15:13:17.711Z"
     },
-    "nextEstimate": null
+    "nextEstimate": {
+      "startDate": "2027-01-01",
+      "endDate": "2027-01-05",
+      "timeZone": "Asia/Seoul",
+      "intervalDays": 21,
+      "basisOrigin": "api",
+      "basisSourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2"
+    }
   }
 }
