@@ -1,7 +1,4 @@
-import {
-  gameVersionContextKey,
-  getServerTarget,
-} from "../../shared/game-version";
+import { gameVersionContextKey } from "../../shared/game-version";
 
 import type {
   GameVersionContext,
@@ -19,10 +16,12 @@ export class VersionService {
     if ((versions?.[key]?.revision ?? -1) > entry.revision) return versions!;
     return { ...versions, [key]: entry };
   }
-  public static getRemoteVersionForGame(
+  public static getSnapshot(
     versions: RemoteVersions | null,
-    context: GameVersionContext,
+    context: GameVersionContext | null,
   ): RemoteWebRootPayload | null {
-    return getServerTarget(versions?.[gameVersionContextKey(context)], context);
+    return context
+      ? (versions?.[gameVersionContextKey(context)] ?? null)
+      : null;
   }
 }

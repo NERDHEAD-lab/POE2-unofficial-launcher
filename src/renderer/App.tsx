@@ -17,6 +17,7 @@ import {
 } from "../shared/game-version";
 import {
   AppConfig,
+  GameVersionContext,
   RemoteWebRootPayload,
   RunStatus,
   NewsItem,
@@ -505,22 +506,59 @@ function App() {
   const [remoteVersions, setRemoteVersions] = useState<RemoteVersions | null>(
     null,
   );
+  const [repairLookup, setRepairLookup] = useState<{
+    selectionKey: string;
+    context: GameVersionContext | null;
+  } | null>(null);
+  const selectionKey = gameVersionContextKey(versionContextFromConfig(config));
+  const installationUnavailable =
+    activeGameStatus.status === "uninstalled" ||
+    activeGameStatus.status === "install_check_blocked";
+  const repairVersion =
+    repairLookup?.selectionKey === selectionKey
+      ? VersionService.getSnapshot(remoteVersions, repairLookup.context)
+      : undefined;
 
   useEffect(() => {
     let cancelled = false;
+    let lookupId = 0;
     const applyEntry = (entry: RemoteWebRootPayload | null) => {
       if (cancelled || !entry) return;
       setRemoteVersions((prev) => VersionService.applySnapshot(prev, entry));
     };
-    const unsubscribe = window.electronAPI.remoteVersion.onUpdated(applyEntry);
-    void window.electronAPI.remoteVersion
-      .resolve(config.activeGame, config.serviceChannel)
-      .then(applyEntry);
+    const selectLookup = (lookup: Promise<RemoteWebRootPayload | null>) => {
+      const id = ++lookupId;
+      void lookup
+        .catch(() => null)
+        .then((entry) => {
+          if (cancelled || id !== lookupId) return;
+          applyEntry(entry);
+          setRepairLookup({ selectionKey, context: entry });
+        });
+    };
+    const versions = window.electronAPI.remoteVersion;
+    const unsubscribe = versions.onUpdated((entry) => {
+      applyEntry(entry);
+      if (
+        entry.gameId !== config.activeGame ||
+        entry.serviceId !== config.serviceChannel
+      )
+        return;
+      // A different path may be newly detected, or belong to a late lookup.
+      // Main's cache for the currently verified installation distinguishes the two.
+      selectLookup(versions.peek(entry.gameId, entry.serviceId));
+    });
+    selectLookup(versions.resolve(config.activeGame, config.serviceChannel));
     return () => {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [config.activeGame, config.serviceChannel, config.gameInstallPaths]);
+  }, [
+    config.activeGame,
+    config.serviceChannel,
+    selectionKey,
+    installationUnavailable,
+  ]);
 
   const handleForcedRepairRequest = useCallback(
     (target: RemoteWebRootPayload) => {
@@ -1002,7 +1040,7 @@ function App() {
     return (
       assessGameVersion(
         context,
-        remoteVersions?.[gameVersionContextKey(context)],
+        VersionService.getSnapshot(remoteVersions, context),
         config.knownGameVersions?.[gameVersionKey(context)],
       ) === "changed"
     );
@@ -2583,7 +2621,8 @@ function App() {
                 }}
               >
                 <SupportLinks
-                  remoteVersions={remoteVersions}
+                  repairVersion={repairVersion}
+                  installationUnavailable={installationUnavailable}
                   onEventNotificationRequest={() =>
                     setIsEventNotificationOpen(true)
                   }

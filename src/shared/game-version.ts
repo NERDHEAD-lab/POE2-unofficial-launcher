@@ -46,15 +46,24 @@ export const versionContextFromConfig = (
 export const isKnownGameVersion = (version?: string) =>
   !!version && version.toLowerCase() !== "unknown";
 
+export function getServerVersion(
+  remote: RemoteWebRootPayload | null | undefined,
+) {
+  return remote?.status === "ok" &&
+    remote.source === "master-socket" &&
+    isKnownGameVersion(remote.version)
+    ? remote.version
+    : null;
+}
+
 export function getServerTarget(
   remote: RemoteWebRootPayload | null | undefined,
   context: GameVersionContext,
 ): RemoteWebRootPayload | null {
-  return !!context.installPath &&
-    remote?.status === "ok" &&
-    remote.source === "master-socket" &&
+  return remote &&
+    !!context.installPath &&
     sameVersionContext(remote, context) &&
-    isKnownGameVersion(remote.version)
+    getServerVersion(remote)
     ? remote
     : null;
 }
