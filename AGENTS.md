@@ -171,7 +171,16 @@ in its area:
   runtime/CDP/screenshots and cleanup. Read it before any Windows execution.
 - `github-cli-token` — see above.
 
+### 5단계 · 사용자 테스트용 개발 런처
+
+- 개발이 끝나고 사용자가 직접 확인할 항목이 있으면 **“기존 프로필로 `npm run dev`를 실행할까요?”**라고 한 번 묻는다. 사용자가 이미 실행을 지시했다면 그 승인을 사용한다.
+- 승인 후 작업한 체크아웃에서 Windows의 `npm run dev`를 그대로 실행하고 개발 런처 창을 열어 둔다. 기본 경로인 `%APPDATA%\POE2 Unofficial Launcher`의 기존 설정을 사용한다. `dev:test`와 `dev:wsl`은 별도 실행 모드다.
+- 이전 QA 환경을 상속한 경우 실행할 자식 프로세스에서만 `ELECTRON_QA_USER_DATA_DIR`, `ELECTRON_START_HIDDEN`, `ELECTRON_QA_RUN_ID`, `ELECTRON_REMOTE_DEBUGGING_PORT`, `VITE_SHOW_GAME_WINDOW` 재정의를 제거한다.
+- 실행을 제안하기 전에 기존 프로필을 쓰는 설치판이나 다른 개발 인스턴스가 열려 있는지 확인한다. 단일 인스턴스 잠금 때문에 교체가 필요하면 **“실행 중인 런처를 종료하고 기존 프로필로 `npm run dev`를 실행할까요?”**라고 한 번에 묻는다. 승인받은 인스턴스를 정상 종료하고 개발 창이 열렸는지 확인한다.
+
 ### Windows Electron QA visibility
+
+아래의 숨김 실행 및 임시 프로필 규칙은 에이전트가 자동 검증을 수행할 때 적용한다.
 
 - Agent-driven Windows commands and Electron QA must follow the mandatory
   `windows-electron-debugging` skill from first WSL interop through exact owned
