@@ -6,7 +6,6 @@ import { useScrollToSetting } from "./useScrollToSetting";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
   cleanNewsKeyword,
-  matchNewsKeywords,
   newsKeywordKey,
   normalizeNewsKeywordPreferences,
 } from "../../../shared/news-keywords";
@@ -39,11 +38,6 @@ const previewSource = {
   service: "Kakao Games",
   category: "events",
 } as const;
-const previewSamples = [
-  { title: previewTitle, board: "이벤트" },
-  { title: "0.4.0 핫픽스 안내", board: "패치노트" },
-  { title: "보관함 할인 이벤트 안내", board: "이벤트" },
-];
 
 export function NewsKeywordSettings({
   onShowToast,
@@ -164,13 +158,6 @@ export function NewsKeywordSettings({
     setFeedback("");
     inputRef.current?.focus();
   }
-
-  const sampleKey = preferences.keywords[0];
-  const sample = sampleKey
-    ? (previewSamples.find(
-        ({ title }) => matchNewsKeywords(title, [sampleKey]).length,
-      ) ?? { title: sampleKey + " 관련 새 소식", board: "공지사항" })
-    : null;
 
   return (
     <section
@@ -317,7 +304,7 @@ export function NewsKeywordSettings({
       </figure>
       <div className="news-keyword-os">
         <label className="news-keyword-os-label setting-label">
-          새 글을 Windows 알림으로 받기
+          Windows 알림 받기
           <span className="toggle-switch-wrapper">
             <SwitchInput
               role="switch"
@@ -334,24 +321,8 @@ export function NewsKeywordSettings({
           className="setting-description news-keyword-help"
           id={notificationsHelpId}
         >
-          키워드를 등록하면 런처를 트레이에 둔 상태에서도 선택한 게임·서비스의
-          공지, 패치노트, 이벤트를 30분마다 확인합니다.
+          관심 키워드가 제목에 포함된 새 게시글을 Windows 알림으로 알려줍니다.
         </p>
-        {preferences.notify &&
-          (sample ? (
-            <figure className="news-keyword-toast-preview">
-              <figcaption>Windows 알림 예시</figcaption>
-              <div>
-                <span>PoE 2 · 카카오게임즈 · {sample.board}</span>
-                <strong>{sample.title}</strong>
-                <span>일치한 키워드 · {sampleKey}</span>
-              </div>
-            </figure>
-          ) : (
-            <p className="news-keyword-feedback" role="status">
-              키워드를 추가하면 새 게시글 확인을 시작합니다.
-            </p>
-          ))}
       </div>
     </section>
   );
