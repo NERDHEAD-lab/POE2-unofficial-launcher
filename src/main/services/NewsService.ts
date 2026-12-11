@@ -604,9 +604,8 @@ export class NewsService {
       return false;
     if (!Number.isSafeInteger(request.target) || request.target < 1)
       return false;
-    const cached = board ? [] : this.cachedItems(request);
-    const currentCount =
-      board?.target ?? cached.filter(({ isSticky }) => !isSticky).length;
+    const cached = this.cachedItems(request);
+    const publishedCount = cached.filter(({ isSticky }) => !isSticky).length;
     const initialCount = normalizeNewsCount(
       this.getInitialCount(),
       NEWS_INITIAL_COUNT,
@@ -615,7 +614,7 @@ export class NewsService {
       this.getLoadMoreCount(),
       NEWS_LOAD_MORE_COUNT,
     );
-    if (request.target > Math.max(currentCount, initialCount) + loadMoreCount)
+    if (request.target > Math.max(initialCount, publishedCount + loadMoreCount))
       return false;
     const extensionKey = JSON.stringify([
       key,
@@ -641,6 +640,7 @@ export class NewsService {
           revision,
           legacyForumId(request),
         );
+    next.target = publishedCount;
     const extension = this.fillBoard(
       request,
       next,

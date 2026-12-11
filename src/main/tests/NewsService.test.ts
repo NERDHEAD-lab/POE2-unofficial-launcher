@@ -468,6 +468,75 @@ describe("NewsService", () => {
     ).toEqual(expected);
   });
 
+  it("applies a larger initial count before allowing its next batch", async () => {
+    const firstPage = "/forum/view-forum/patch-notes";
+    let initialCount = 15;
+    service.init(vi.fn(), () => initialCount);
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (!path.startsWith(firstPage)) return defaultResponse(String(url));
+      const page = Number(path.match(/\/page\/(\d+)$/)?.[1] ?? 1);
+      return forum(
+        rows(1000 + (page - 1) * 30, 30),
+        firstPage + "/page/" + (page + 1),
+      );
+    });
+    activate(gggPatch);
+    await service.refreshDue();
+    expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(15);
+
+    initialCount = 100;
+    await expect(service.loadMore(requestMore(gggPatch, 105))).resolves.toBe(
+      false,
+    );
+    await expect(service.loadMore(requestMore(gggPatch, 100))).resolves.toBe(
+      true,
+    );
+    expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(100);
+    await expect(service.loadMore(requestMore(gggPatch, 105))).resolves.toBe(
+      true,
+    );
+    expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(105);
+  });
+
+  it("bounds further loads by the rows actually published after a page fails", async () => {
+    const firstPage = "/forum/view-forum/patch-notes";
+    let fail = true;
+    let initialCount = 15;
+    service.init(vi.fn(), () => initialCount);
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === firstPage)
+        return forum(rows(1000, 18), firstPage + "/page/2");
+      if (path === firstPage + "/page/2")
+        return fail
+          ? new Response(null, { status: 403 })
+          : forum(rows(1018, 12));
+      return defaultResponse(String(url));
+    });
+    activate(gggPatch);
+    await service.refreshDue();
+    initialCount = 100;
+    await expect(service.loadMore(requestMore(gggPatch, 100))).resolves.toBe(
+      true,
+    );
+    const partial = service.getView("POE1", "GGG");
+    expect(partial.patchNotes).toHaveLength(18);
+    expect(partial.boards["patch-notes"].failed).toBe(true);
+
+    initialCount = 15;
+    fail = false;
+    fetchBoard.mockClear();
+    await expect(service.loadMore(requestMore(gggPatch, 24))).resolves.toBe(
+      false,
+    );
+    expect(fetchBoard).not.toHaveBeenCalled();
+    await expect(service.loadMore(requestMore(gggPatch, 23))).resolves.toBe(
+      true,
+    );
+    expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(23);
+  });
+
   it("retains previously published pages after a partial refresh and retries the failing page", async () => {
     const firstPage = "/forum/view-forum/patch-notes";
     let fail = false;
