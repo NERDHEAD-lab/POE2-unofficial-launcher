@@ -42,8 +42,13 @@ it("edits whole pages, sections and options independently, preserves their order
   };
   try {
     await act(async () => root.render(<Editor />));
-    const pages = host.querySelector("select")!;
-    expect([...pages.options].map((o) => o.text)).toEqual([
+    expect(host.querySelector("select")).toBeNull();
+    const pages = [...host.querySelectorAll(".quick-tools-branch")];
+    expect(document.activeElement).toBe(action("일반"));
+    expect(
+      pages.every((page) => page.getAttribute("aria-expanded") === "false"),
+    ).toBe(true);
+    expect(pages.map((page) => page.lastChild?.textContent)).toEqual([
       "일반",
       "화면",
       "성능",
@@ -62,12 +67,25 @@ it("edits whole pages, sections and options independently, preserves their order
       "실행 파일 강제 복구",
     ]);
     await click("일반 고정");
-    await act(async () => {
-      pages.value = "page:about";
-      pages.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    expect(action("일반").getAttribute("aria-expanded")).toBe("false");
+    expect(action("일반 고정 해제").getAttribute("aria-pressed")).toBe("true");
+    await click("화면");
+    await click("게시판");
+    await click("정보");
+    expect(action("관심 키워드 고정")).toBeDefined();
+    expect(action("현재 버전 고정")).toBeUndefined();
     await click("일반 정보 고정");
+    expect(action("현재 버전 고정")).toBeUndefined();
+    await click("일반 정보");
     await click("현재 버전 고정");
+    expect(save).toHaveBeenCalledTimes(3);
+    await click("정보");
+    expect(action("현재 버전 고정 해제")).toBeUndefined();
+    expect(action("게시판").getAttribute("aria-expanded")).toBe("true");
+    await click("정보");
+    expect(action("현재 버전 고정 해제").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     await click("선택한 도구 위로 이동");
     expect(save.mock.lastCall?.[0].slice(-3)).toEqual([
       "page:general",

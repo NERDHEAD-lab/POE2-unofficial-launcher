@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { DEFAULT_QUICK_TOOLS } from "../../../shared/quick-tools";
 import {
@@ -22,20 +22,11 @@ const glyph = (name: string) => (
 );
 
 export function QuickToolsModal({ tools, onSave, onClose }: Props) {
-  const [pageId, setPageId] = useState(settingsTree[0].target.id);
-  const [expanded, setExpanded] = useState(
-    () =>
-      new Set(
-        settingsTree.flatMap(({ sections }) =>
-          sections.slice(0, 1).map(({ target }) => target.id),
-        ),
-      ),
-  );
+  const [expanded, setExpanded] = useState(() => new Set<string>());
   const [selection, setSelection] = useState<string | undefined>(tools[0]?.id);
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
-  const page = settingsTree.find((p) => p.target.id === pageId)!;
   const ids = tools.map((tool) => tool.id);
   const selected = selection && ids.includes(selection) ? selection : ids[0];
   const index = ids.indexOf(selected);
@@ -95,8 +86,36 @@ export function QuickToolsModal({ tools, onSave, onClose }: Props) {
         aria-disabled={saving}
         onClick={() => toggle(target)}
       >
-        {glyph(pinned ? "keep" : "add")}
+        {glyph(pinned ? "check" : "add")}
       </button>
+    );
+  }
+
+  function branch(target: SettingsTarget, children: () => ReactNode) {
+    const open = expanded.has(target.id);
+    return (
+      <li key={target.id}>
+        <div className="quick-tools-tree-row">
+          <button
+            type="button"
+            className="quick-tools-branch"
+            aria-expanded={open}
+            onClick={() =>
+              setExpanded((current) => {
+                const next = new Set(current);
+                if (next.has(target.id)) next.delete(target.id);
+                else next.add(target.id);
+                return next;
+              })
+            }
+          >
+            {glyph(open ? "expand_more" : "chevron_right")}
+            {target.label}
+          </button>
+          {pin(target)}
+        </div>
+        {open && <ul aria-label={target.label}>{children()}</ul>}
+      </li>
     );
   }
 
@@ -105,7 +124,7 @@ export function QuickToolsModal({ tools, onSave, onClose }: Props) {
       name="quick-tools"
       title="빠른 도구 목록 편집"
       icon="edit_note"
-      initialFocus="select"
+      initialFocus=".quick-tools-branch"
       busy={saving}
       onClose={() => {
         if (!pending.current) onClose();
@@ -117,59 +136,25 @@ export function QuickToolsModal({ tools, onSave, onClose }: Props) {
           aria-labelledby="quick-tools-catalog-title"
         >
           <h3 id="quick-tools-catalog-title">설정 목차</h3>
-          <div className="quick-tools-page">
-            <select
-              className="custom-select-header"
-              aria-label="설정 목차"
-              value={pageId}
-              onChange={(e) => setPageId(e.target.value)}
-            >
-              {settingsTree.map((p) => (
-                <option key={p.target.id} value={p.target.id}>
-                  {p.target.label}
-                </option>
-              ))}
-            </select>
-            {pin(page.target)}
-          </div>
-          <div className="quick-tools-tree custom-scrollbar">
-            {page.sections.map(({ target, options }) => {
-              const open = expanded.has(target.id);
-              return (
-                <div className="quick-tools-group" key={target.id}>
-                  <div className="quick-tools-tree-row">
-                    <button
-                      type="button"
-                      className="quick-tools-branch"
-                      aria-expanded={open}
-                      onClick={() =>
-                        setExpanded((current) => {
-                          const next = new Set(current);
-                          if (open) next.delete(target.id);
-                          else next.add(target.id);
-                          return next;
-                        })
-                      }
-                    >
-                      {glyph(open ? "expand_more" : "chevron_right")}
-                      {target.label}
-                    </button>
-                    {pin(target)}
-                  </div>
-                  {open && (
-                    <ul>
-                      {options.map((option) => (
-                        <li key={option.id}>
-                          <span>{option.label}</span>
-                          {pin(option)}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <ul
+            className="quick-tools-tree custom-scrollbar"
+            aria-labelledby="quick-tools-catalog-title"
+          >
+            {settingsTree.map(({ target, sections }) =>
+              branch(target, () =>
+                sections.map(({ target: section, options }) =>
+                  branch(section, () =>
+                    options.map((option) => (
+                      <li className="quick-tools-option" key={option.id}>
+                        <span>{option.label}</span>
+                        {pin(option)}
+                      </li>
+                    )),
+                  ),
+                ),
+              ),
+            )}
+          </ul>
         </section>
         <section
           className="quick-tools-order"
