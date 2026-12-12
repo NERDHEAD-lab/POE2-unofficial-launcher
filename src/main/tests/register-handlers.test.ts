@@ -79,6 +79,9 @@ const CORE_HANDLER_IDS = [
   "EventNotificationSettingsDeleteHandler",
   "EventNotificationUISyncHandler",
   "EventNotificationDismissHandler",
+  "TwitchRewardSettingsHandler",
+  "TwitchRewardSettingsDeleteHandler",
+  "TwitchRewardGameStartHandler",
 ] as const;
 
 describe("CORE_EVENT_HANDLERS", () => {

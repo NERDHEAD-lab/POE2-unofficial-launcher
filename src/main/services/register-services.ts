@@ -7,6 +7,7 @@ import { ProcessWatcher } from "./ProcessWatcher";
 import { ScheduledTasksService } from "./ScheduledTasksService";
 import { serviceManager } from "./ServiceManager";
 import { themeCacheManager } from "./ThemeCacheManager";
+import { TwitchRewardService } from "./TwitchRewardService";
 import { UpdateSchedulerService } from "./UpdateSchedulerService";
 
 import type { AppContext } from "../events/types";
@@ -21,6 +22,9 @@ export function registerCoreServices(appContext: AppContext) {
   const scheduledTasks = new ScheduledTasksService();
   serviceManager.register(scheduledTasks);
   serviceManager.register(new NewsScheduleService(appContext, scheduledTasks));
+  serviceManager.register(
+    new TwitchRewardService(appContext, scheduledTasks, isShutdownRequested),
+  );
 }
 
 export async function initializeCoreServices(appContext: AppContext) {

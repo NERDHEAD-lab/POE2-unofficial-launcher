@@ -786,7 +786,30 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
     label: "게임",
     icon: "sports_esports",
     sections: [
-      { id: "game_events", title: "게임 이벤트", items: [GAME_TOOLS.events] },
+      {
+        id: "game_events",
+        title: "게임 이벤트",
+        items: [
+          GAME_TOOLS.events,
+          {
+            id: "twitchRewardCheckEnabled",
+            type: "switch",
+            label: "트위치 드롭스 보상 자동 확인",
+            description:
+              "카카오게임즈에 로그인하면 트위치에서 받은 드롭스를 확인하고 새로 지급된 보상을 Windows 알림으로 알려줍니다.",
+          },
+          {
+            id: "twitchRewardCheckMode",
+            type: "radio",
+            label: "보상 확인 시점",
+            dependsOn: "twitchRewardCheckEnabled",
+            options: [
+              { label: "주기적으로 확인 (30분마다)", value: "periodic" },
+              { label: "게임 실행 시 확인", value: "game-start" },
+            ],
+          },
+        ],
+      },
       {
         id: "patch_management",
         title: "패치 관리",
