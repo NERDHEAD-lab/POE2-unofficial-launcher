@@ -98,17 +98,75 @@
   color: var(--theme-accent);
 }
 
+.news-keyword-pin,
 .news-keyword-preview,
 .news-keyword-os {
   margin: 12px 0 0;
   padding-top: 10px;
   border-top: 1px solid #444;
 }
+.news-keyword-pin .checkbox-wrapper {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: fit-content;
+}
+.news-keyword-pin .checkbox-input {
+  display: block;
+  position: absolute;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  cursor: pointer;
+}
+.news-keyword-pin .checkbox-visual {
+  box-sizing: border-box;
+}
+.news-keyword-pin .checkbox-wrapper:hover,
+.news-keyword-pin .checkbox-wrapper:hover .checkbox-visual {
+  border-color: var(--theme-accent);
+}
+.news-keyword-period {
+  margin: 9px 0 0 9px;
+  padding-left: 17px;
+  border-left: 2px solid #444;
+}
+.news-keyword-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--theme-text);
+  font-size: 14px;
+}
+.news-keyword-days label {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.news-keyword-days .setting-number {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  border-color: color-mix(in srgb, var(--theme-accent) 25%, #444);
+}
+.news-keyword-days .setting-number:is(:hover, :focus) {
+  border-color: var(--theme-accent);
+}
 .news-keyword-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
   margin-bottom: 6px;
   color: var(--theme-text);
   font-size: 12px;
   font-weight: 600;
+}
+.news-keyword-preview .setting-description {
+  margin: 0;
+  font-weight: 400;
 }
 .news-keyword-os-label {
   display: flex;
@@ -127,8 +185,14 @@
   margin: 0;
   opacity: 0;
 }
+.news-keyword-pin .checkbox-input:focus-visible + .checkbox-visual,
 .news-keyword-settings
-  :is(button, .setting-input, input[type="radio"]):focus-visible,
+  :is(
+    button,
+    .setting-input,
+    .setting-number,
+    input[type="radio"]
+  ):focus-visible,
 .news-keyword-os-label input:focus-visible + .toggle-switch-track {
   outline: 2px solid var(--theme-accent);
   outline-offset: 2px;

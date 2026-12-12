@@ -19,7 +19,7 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     name: "Favorite Board Keywords",
     category: "Display",
     description:
-      "게시글 제목에서 찾을 키워드와 강조 방식, Windows 알림을 설정합니다.",
+      "게시글 제목에서 찾을 키워드와 강조 방식, 상단 고정 여부와 기간, Windows 알림을 설정합니다.",
   },
   EVENT_NOTIFICATIONS: {
     key: "eventNotifications",

@@ -8,12 +8,16 @@ interface Props {
   onChange: (id: string, value: number) => void;
 }
 
+export function NumberInput(
+  input: React.InputHTMLAttributes<HTMLInputElement>,
+) {
+  return <input {...input} type="number" className="setting-number" />;
+}
+
 export const NumberItem: React.FC<Props> = ({ item, value, onChange }) => {
   return (
     <div className="setting-control">
-      <input
-        type="number"
-        className="setting-number"
+      <NumberInput
         min={item.min}
         max={item.max}
         step={item.step}

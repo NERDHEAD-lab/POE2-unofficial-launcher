@@ -227,11 +227,11 @@ describe("scheduled news and Windows keyword notifications", () => {
     await news.refreshDue();
     news.setActive(false);
     fetchBoard.mockClear();
-    settings.preferences = {
+    settings.preferences = normalizeNewsKeywordPreferences({
       keywords: [],
       highlightMode: "both",
       notify: true,
-    };
+    });
     scheduledNews.settingsChanged();
     await vi.advanceTimersByTimeAsync(100);
     expect(fetchBoard).not.toHaveBeenCalled();
