@@ -9,8 +9,8 @@ export function useNewsVisibility(
   enabled: boolean,
   view: NewsViewSnapshot | undefined,
   source: NewsSource | undefined,
-  visibleCount?: number,
-  pinnedOpen?: boolean,
+  visibleRows: readonly unknown[],
+  pinnedOpen: boolean,
 ) {
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -54,5 +54,5 @@ export function useNewsVisibility(
       cancelled = true;
       observer.disconnect();
     };
-  }, [listRef, enabled, view, source, visibleCount, pinnedOpen]);
+  }, [listRef, enabled, view, source, visibleRows, pinnedOpen]);
 }

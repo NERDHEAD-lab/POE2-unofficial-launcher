@@ -66,13 +66,13 @@ describe("board keyword settings", () => {
         }),
       );
     });
-  const change = (value: string) =>
+  const change = (value: string, field = input()) =>
     act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
-      )!.set!.call(input(), value);
-      input().dispatchEvent(new Event("input", { bubbles: true }));
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   const mode = (label: string) =>
     container.querySelector<HTMLInputElement>(
@@ -174,6 +174,98 @@ describe("board keyword settings", () => {
     await act(async () => button("Drop Rewards 삭제")!.click());
     expect(stored.keywords).toEqual([]);
     expect(notification().checked).toBe(true);
+  });
+
+  it("defaults legacy profiles to unchecked, previews the period and remembers zero across toggles and remounts", async () => {
+    vi.spyOn(window.electronAPI, "getConfig").mockResolvedValueOnce({
+      keywords: ["드롭스"],
+      highlightMode: "star",
+      notify: true,
+    });
+    await render();
+    const toggle = () =>
+      container.querySelector<HTMLInputElement>(".news-keyword-pin input")!;
+    const days = () =>
+      container.querySelector<HTMLInputElement>(".news-keyword-days input");
+    const preview = () =>
+      [
+        ...container.querySelectorAll(".news-keyword-preview .news-item-title"),
+      ].map((el) => el.textContent);
+    expect(DEFAULT_CONFIG.newsKeywordPreferences).toMatchObject({
+      pinEnabled: false,
+      pinDays: 7,
+    });
+    expect(toggle().checked).toBe(false);
+    expect(days()).toBeNull();
+    expect(preview()[0]).toBe("주말 서버 점검 안내");
+    await act(async () => toggle().click());
+    expect(days()?.value).toBe("7");
+    expect(preview().slice(0, 2)).toEqual([
+      "트위치 드롭스 이벤트 안내",
+      "주말 서버 점검 안내",
+    ]);
+    await change("-1", days()!);
+    await change("1.5", days()!);
+    expect(stored.pinDays).toBe(7);
+    await change("0", days()!);
+    expect(preview().slice(0, 2)).toEqual([
+      "트위치 드롭스 이벤트 안내",
+      "신규 리그 드롭스 보상 안내",
+    ]);
+    await act(async () => toggle().click());
+    expect(days()).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    await act(async () => toggle().click());
+    expect(days()?.value).toBe("0");
+    expect(stored).toMatchObject({
+      pinDays: 0,
+      pinEnabled: true,
+      keywords: ["드롭스"],
+      highlightMode: "star",
+      notify: true,
+    });
+  });
+
+  it("keeps the last typed day count when saving the first digit takes longer", async () => {
+    stored.pinEnabled = true;
+    await render();
+    const field = container.querySelector<HTMLInputElement>(
+      ".news-keyword-days input",
+    )!;
+    const pending = Promise.withResolvers<void>();
+    save.mockImplementationOnce(() => pending.promise);
+    await change("1", field);
+    await change("14", field);
+    await act(async () => pending.resolve());
+    expect(stored.pinDays).toBe(14);
+  });
+
+  it("keeps a successfully saved tag when only the queued period fails", async () => {
+    stored.pinEnabled = true;
+    await render();
+    const pending = Promise.withResolvers<void>();
+    save
+      .mockImplementationOnce(async (_key, value) => {
+        await pending.promise;
+        stored = value;
+      })
+      .mockRejectedValueOnce(new Error("period write failed"));
+    await change("드롭스");
+    await enter();
+    const days = container.querySelector<HTMLInputElement>(
+      ".news-keyword-days input",
+    )!;
+    await change("14", days);
+    await act(async () => pending.resolve());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledOnce();
+    expect(stored.keywords).toEqual(["드롭스"]);
+    expect(input().value).toBe("");
+    expect(days.value).toBe("7");
+    expect(button("드롭스 삭제")).toBeDefined();
+    expect(container.textContent).not.toContain("저장하지 못한 키워드");
   });
 
   it("disables conflicting changes while saving and lets a failed tag be retried without erasing a new draft", async () => {

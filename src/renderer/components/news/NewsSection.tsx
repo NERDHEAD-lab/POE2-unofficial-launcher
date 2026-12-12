@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 
+import { orderKeywordRows, useNewsDay } from "./news-keyword-order";
 import NewsItem from "./NewsItem";
 import { useNewsVisibility } from "./useNewsVisibility";
 import { matchNewsKeywords } from "../../../shared/news-keywords";
@@ -73,16 +74,35 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     () => items.filter(({ isSticky }) => !isSticky),
     [items],
   );
-  const shown = useMemo(
-    () => ordinary.slice(0, visibleCount),
-    [ordinary, visibleCount],
+  const pinByDate = !!(
+    keywordPreferences?.pinEnabled &&
+    keywordPreferences.pinDays &&
+    keywordPreferences.keywords.length
   );
+  const day = useNewsDay(pinByDate);
+  const shown = useMemo(() => {
+    // A cached board can already contain more than one page on re-entry.
+    const candidates = pinByDate ? ordinary : ordinary.slice(0, visibleCount);
+    return orderKeywordRows(
+      candidates,
+      keywordPreferences,
+      initialCount,
+      day,
+    ).slice(0, visibleCount);
+  }, [
+    ordinary,
+    visibleCount,
+    pinByDate,
+    keywordPreferences,
+    initialCount,
+    day,
+  ]);
   useNewsVisibility(
     listRef,
     visibilityEnabled,
     newsView,
     source,
-    visibleCount,
+    shown,
     pinnedOpen,
   );
 
@@ -153,10 +173,12 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     }
   };
 
-  const renderItem = (item: NewsItemType) => {
-    const matches = keywordPreferences
+  const renderItem = (
+    item: NewsItemType,
+    matches = keywordPreferences
       ? matchNewsKeywords(item.title, keywordPreferences.keywords)
-      : [];
+      : [],
+  ) => {
     return (
       <NewsItem
         key={item.id}
@@ -234,7 +256,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
       <div className="news-list" ref={listRef} onScroll={handleScroll}>
         {!!pinned.length && (
           <div id={pinnedId} hidden={!pinnedOpen}>
-            {pinnedOpen && pinned.map(renderItem)}
+            {pinnedOpen && pinned.map((item) => renderItem(item))}
           </div>
         )}
         {pinnedOpen && pinned.length > 0 && shown.length > 0 && (
@@ -246,7 +268,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
             일반 게시글
           </div>
         )}
-        {shown.map(renderItem)}
+        {shown.map(({ item, matches }) => renderItem(item, matches))}
         {!items.length && !board?.failed && (
           <div className="no-news">
             {board?.revision

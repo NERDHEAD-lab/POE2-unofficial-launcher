@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import NewsDashboard from "./NewsDashboard";
 import NewsSection from "./NewsSection";
+import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
 
 import type { NewsSource, NewsViewSnapshot } from "../../../shared/types";
 
@@ -249,6 +250,167 @@ describe("news title display reports", () => {
     expect(restored.getAttribute("aria-expanded")).toBe("false");
     await act(async () => restored.click());
     expect((await reopen(source)).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("observes a cached match outside the initial page only when promoted by date", async () => {
+    const items = view.notices.map((post) => ({
+      ...post,
+      publishedAt: Date.now(),
+    }));
+    const show = (pinDays: number) =>
+      act(async () =>
+        root.render(
+          <NewsSection
+            title="공지사항"
+            items={items}
+            forumUrl=""
+            openMode="modal"
+            onShowModal={vi.fn()}
+            wide={false}
+            initialCount={1}
+            loadMoreCount={1}
+            visibilityEnabled
+            newsView={view}
+            source={source}
+            keywordPreferences={normalizeNewsKeywordPreferences({
+              keywords: ["outside"],
+              pinEnabled: true,
+              pinDays,
+            })}
+          />,
+        ),
+      );
+    const observed = () =>
+      observers
+        .at(-1)
+        ?.targets.map((el) => el.getAttribute("data-news-title-id"));
+    await show(0);
+    expect(observed()).toEqual(["visible"]);
+    await show(7);
+    expect(observers[0].disconnected).toBe(true);
+    expect(observed()).toEqual(["outside"]);
+    await show(0);
+    expect(observed()).toEqual(["visible"]);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".news-more-button")!.click(),
+    );
+    expect(observed()).toEqual(["visible", "outside"]);
+  });
+
+  it("keeps official pins separate, expires matches at local midnight and limits zero days to the initial page", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 11, 12, 23, 59, 59));
+      const post = (id: string, day?: number) => ({
+        ...view.notices[0],
+        id,
+        title: id === "latest" ? "점검 안내" : "ＤＲＯＰＳ " + id,
+        publishedAt: day ? new Date(2026, 11, day).getTime() : undefined,
+      });
+      const items = [
+        { ...post("official", 1), isSticky: true },
+        post("latest", 12),
+        post("recent", 11),
+        post("boundary", 6),
+        post("expired", 5),
+        post("unknown"),
+        post("extra", 4),
+      ];
+      const show = (pinEnabled: boolean, pinDays: number) =>
+        act(async () =>
+          root.render(
+            <NewsSection
+              title="이벤트"
+              items={items}
+              forumUrl=""
+              openMode="modal"
+              onShowModal={vi.fn()}
+              wide
+              initialCount={5}
+              loadMoreCount={1}
+              visibilityEnabled
+              newsView={view}
+              source={source}
+              keywordPreferences={normalizeNewsKeywordPreferences({
+                keywords: ["drops"],
+                pinEnabled,
+                pinDays,
+              })}
+            />,
+          ),
+        );
+      const ids = () =>
+        [
+          ...container.querySelectorAll<HTMLElement>("[data-news-title-id]"),
+        ].map((el) => el.dataset.newsTitleId);
+      await show(false, 7);
+      expect(ids()).toEqual([
+        "official",
+        "latest",
+        "recent",
+        "boundary",
+        "expired",
+        "unknown",
+      ]);
+      await show(true, 7);
+      expect(ids()).toEqual([
+        "official",
+        "recent",
+        "boundary",
+        "latest",
+        "expired",
+        "unknown",
+      ]);
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(".news-pinned-toggle")!
+          .click(),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(ids()).toEqual([
+        "recent",
+        "latest",
+        "boundary",
+        "expired",
+        "unknown",
+      ]);
+      expect(container.querySelectorAll(".news-keyword-star")).toHaveLength(4);
+      await show(true, 0);
+      expect(ids()).toEqual([
+        "recent",
+        "boundary",
+        "expired",
+        "unknown",
+        "latest",
+      ]);
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(".news-more-button")!
+          .click(),
+      );
+      expect(ids()).toEqual([
+        "recent",
+        "boundary",
+        "expired",
+        "unknown",
+        "latest",
+        "extra",
+      ]);
+      expect(container.querySelectorAll(".news-keyword-star")).toHaveLength(5);
+      await show(true, 30);
+      expect(ids()).toEqual([
+        "recent",
+        "boundary",
+        "expired",
+        "extra",
+        "latest",
+        "unknown",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("requests exactly the configured number of additional items", async () => {

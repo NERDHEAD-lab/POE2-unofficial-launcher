@@ -5,6 +5,8 @@ export type NewsHighlightMode = "star" | "border" | "both";
 export interface NewsKeywordPreferences {
   keywords: string[];
   highlightMode: NewsHighlightMode;
+  pinEnabled: boolean;
+  pinDays: number;
   notify: boolean;
 }
 
@@ -37,6 +39,13 @@ export function normalizeNewsKeywordPreferences(
       input.highlightMode === "star" || input.highlightMode === "border"
         ? input.highlightMode
         : "both",
+    pinEnabled: input.pinEnabled === true,
+    pinDays:
+      typeof input.pinDays === "number" &&
+      Number.isSafeInteger(input.pinDays) &&
+      input.pinDays >= 0
+        ? input.pinDays
+        : 7,
     notify: input.notify === true,
   };
 }

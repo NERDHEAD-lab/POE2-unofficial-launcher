@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { CheckInput } from "./items/SettingCheck";
+import { NumberInput } from "./items/SettingNumber";
 import { RadioOption } from "./items/SettingRadio";
 import { SwitchInput } from "./items/SettingSwitch";
+import KeywordPreview from "./KeywordPreview";
 import { useScrollToSetting } from "./useScrollToSetting";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
@@ -9,7 +12,6 @@ import {
   newsKeywordKey,
   normalizeNewsKeywordPreferences,
 } from "../../../shared/news-keywords";
-import NewsItem from "../news/NewsItem";
 import "./NewsKeywordSettings.css";
 
 import type {
@@ -32,13 +34,6 @@ const modes: {
   },
 ];
 
-const previewTitle = "트위치 드롭스 이벤트 안내";
-const previewSource = {
-  game: "POE2",
-  service: "Kakao Games",
-  category: "events",
-} as const;
-
 export function NewsKeywordSettings({
   onShowToast,
   isHighlighted = false,
@@ -48,10 +43,12 @@ export function NewsKeywordSettings({
 }) {
   const inputId = useId();
   const modeId = useId();
+  const periodId = useId();
   const notificationsHelpId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const saving = useRef(false);
+  const queuedDays = useRef<number | undefined>(undefined);
   const draftRevision = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -59,6 +56,8 @@ export function NewsKeywordSettings({
     normalizeNewsKeywordPreferences(undefined),
   );
   const [draft, setDraft] = useState("");
+  const [daysDraft, setDaysDraft] = useState<string>();
+  const [invalidDays, setInvalidDays] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [retryKeyword, setRetryKeyword] = useState<string>();
 
@@ -111,19 +110,33 @@ export function NewsKeywordSettings({
     if (!loaded || saving.current) return false;
     saving.current = true;
     setIsSaving(true);
-    setPreferences(next);
-    void window.electronAPI
-      .setConfig(NEWS_KEYWORD_CONFIG_KEY, next)
-      .then(onSaved)
-      .catch(() => {
-        setPreferences((current) => (current === next ? preferences : current));
-        onFailed?.();
+    const persist = async () => {
+      let previous = preferences;
+      let current = next;
+      try {
+        // A second digit can arrive before the first write has completed.
+        while (true) {
+          setPreferences(current);
+          await window.electronAPI.setConfig(NEWS_KEYWORD_CONFIG_KEY, current);
+          if (current === next) onSaved?.();
+          const days = queuedDays.current;
+          queuedDays.current = undefined;
+          if (days === undefined || days === current.pinDays) break;
+          previous = current;
+          current = { ...current, pinDays: days };
+        }
+      } catch {
+        queuedDays.current = undefined;
+        setDaysDraft(undefined);
+        setPreferences((latest) => (latest === current ? previous : latest));
+        if (current === next) onFailed?.();
         onShowToast("키워드 설정을 저장하지 못했습니다.", "error");
-      })
-      .finally(() => {
+      } finally {
         saving.current = false;
         setIsSaving(false);
-      });
+      }
+    };
+    void persist();
     return true;
   }
 
@@ -276,32 +289,76 @@ export function NewsKeywordSettings({
           ))}
         </div>
       </fieldset>
-      <figure
-        className="news-keyword-preview"
-        aria-label={[
-          "미리보기",
-          previewTitle,
-          modes.find(({ value }) => value === preferences.highlightMode)?.label,
-        ].join(" · ")}
-      >
-        <figcaption>미리보기</figcaption>
-        <div inert>
-          <NewsItem
-            item={{
-              id: "keyword-preview",
-              title: previewTitle,
-              date: "12. 11.",
-              link: "",
-              type: "events",
-            }}
-            source={previewSource}
-            openMode="modal"
-            highlight={{ mode: preferences.highlightMode, matches: ["드롭스"] }}
-            onRead={() => {}}
-            onShowModal={() => {}}
+      <div className="news-keyword-pin">
+        <label className="checkbox-wrapper setting-label">
+          <CheckInput
+            checked={preferences.pinEnabled}
+            disabled={!loaded || isSaving}
+            aria-controls={preferences.pinEnabled ? periodId : undefined}
+            onChange={({ currentTarget }) =>
+              save({ ...preferences, pinEnabled: currentTarget.checked })
+            }
           />
-        </div>
-      </figure>
+          관심 키워드 글 상단 고정
+        </label>
+        {preferences.pinEnabled && (
+          <div className="news-keyword-period" id={periodId}>
+            <div className="news-keyword-days">
+              <label htmlFor={periodId + "-input"}>고정 기간</label>
+              <NumberInput
+                id={periodId + "-input"}
+                min={0}
+                step={1}
+                required
+                inputMode="numeric"
+                value={daysDraft ?? preferences.pinDays}
+                aria-describedby={periodId + "-help"}
+                aria-invalid={invalidDays}
+                onChange={({ currentTarget }) => {
+                  const days = currentTarget.valueAsNumber;
+                  const valid =
+                    currentTarget.validity.valid && Number.isSafeInteger(days);
+                  setDaysDraft(currentTarget.value);
+                  setInvalidDays(
+                    !valid &&
+                      (currentTarget.value !== "" ||
+                        currentTarget.validity.badInput),
+                  );
+                  if (!valid) return;
+                  if (saving.current) queuedDays.current = days;
+                  else if (days !== preferences.pinDays)
+                    save({ ...preferences, pinDays: days });
+                }}
+                onBlur={() => {
+                  setDaysDraft(undefined);
+                  setInvalidDays(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+              />
+              <span>일</span>
+            </div>
+            <p
+              id={periodId + "-help"}
+              className="setting-description news-keyword-help"
+            >
+              0일로 설정하면 처음 불러온 글에 한해 기간 제한 없이 고정합니다.
+            </p>
+            {invalidDays && (
+              <p role="alert" className="news-keyword-feedback">
+                0 이상의 정수를 입력해 주세요.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <KeywordPreview
+        preferences={preferences}
+        modeLabel={
+          modes.find(({ value }) => value === preferences.highlightMode)?.label
+        }
+      />
       <div className="news-keyword-os">
         <label className="news-keyword-os-label setting-label">
           Windows 알림 받기
