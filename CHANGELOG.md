@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.10.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.9.0...1.10.0) (2026-12-12)
+
+
+### Features
+
+* 메인 화면 게시판의 전반적인 개편 ([c5e953c](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c5e953ce4027bb36dafbc0088cd24189210fec84))
+* 메인 화면 게시판의 전반적인 개편 2 ([eb6175a](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/eb6175a77e59e7e970a55a0f39c97843d9aa7982))
+* 메인 화면에서 빠른 도구 목록을 편집하고 설정으로 이동하도록 개선 ([1f8cd7f](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/1f8cd7f4a71fa25dd5cea4ce41d8467ed61ac0f5))
+* 메인 화면에서 빠른 도구 목록을 편집하고 설정으로 이동하도록 개선 2 ([4e157ed](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/4e157edac50f3a92666c55974836b75da0519101))
+* 트위치 드롭스 보상 자동 수령 기능 추가 ([ccb4251](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ccb4251eef861d623fe63ce828842d77ab136bdd))
+
+
+### Bug Fixes
+
+* 게시판 새로고침 실패 시 오류 알림이 과도하게 표시되는 문제 개선 ([5fd6610](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/5fd6610749459d075c0803423d2abe206f0e97c9))
+* 게임이 설치되지 않아도 복구 메뉴에 서버 버전 표시 ([b4de31b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/b4de31b009fdacccce6da3813a6e26ead04ade85))
+* 설정 입력과 선택 표시를 런처 테마에 맞게 통일 ([ebff442](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ebff44271f9eaea1da1cdb6dbaa1a0cd73007487))
+
+
+### Performance Improvements
+
+* 런처 메인 화면 반응 속도 및 메모리 최적화 ([1b757a0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/1b757a0cf12b861bc391971cb73518071e4aca06))
+
 ## [1.9.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.8.0...1.9.0) (2026-12-01)
 
 
