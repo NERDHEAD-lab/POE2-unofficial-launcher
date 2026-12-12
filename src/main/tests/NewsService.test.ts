@@ -12,20 +12,40 @@ import type { CommunityReader } from "../services/news/community-reader";
 
 const store = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
+  articles: {} as Record<string, unknown>,
+  read: vi.fn(),
+  write: vi.fn(),
   failWrite: false,
+  failOpen: false,
 }));
 vi.mock("electron-store", () => ({
   default: class {
-    constructor({ defaults }: { defaults: Record<string, unknown> }) {
+    private readonly data: Record<string, unknown>;
+    constructor({
+      name,
+      defaults,
+    }: {
+      name: string;
+      defaults: Record<string, unknown>;
+    }) {
+      if (name === "news-contents" && store.failOpen)
+        throw new Error("test open failed");
+      this.data = name === "news-contents" ? store.articles : store.state;
       for (const [key, value] of Object.entries(defaults))
-        store.state[key] ??= structuredClone(value);
+        this.data[key] ??= structuredClone(value);
+    }
+    get store() {
+      store.read();
+      return structuredClone(this.data);
     }
     get(key: string) {
-      return structuredClone(store.state[key]);
+      store.read();
+      return structuredClone(this.data[key]);
     }
     set(key: string, value: unknown) {
       if (store.failWrite) throw new Error("test store unavailable");
-      store.state[key] = structuredClone(value);
+      store.write(key);
+      this.data[key] = structuredClone(value);
     }
   },
 }));
@@ -134,7 +154,11 @@ describe("NewsService", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-11T00:00:00Z"));
     store.state = {};
+    store.articles = {};
+    store.write.mockClear();
+    store.read.mockClear();
     store.failWrite = false;
+    store.failOpen = false;
     fetchBoard = vi.fn(async (url) => defaultResponse(String(url)));
     vi.stubGlobal("fetch", fetchBoard);
     list = vi.fn(async (url) => ({ rows: [], url, next: null }));
@@ -166,23 +190,28 @@ describe("NewsService", () => {
     };
   };
 
-  it("keeps seen and pinned titles NEW in the same activation and persists only the actually displayed title", () => {
+  it("keeps seen and pinned titles NEW in the same activation and persists only the actually displayed title", async () => {
     const source = { ...gggPoe2, category: "notice" } as const;
     seedFreshTimestamps();
     seedBoard(source, [{ id: 100, pinned: true }, { id: 101 }]);
+    service = new NewsService({ list, article });
     const hidden = service.getView(source.game, source.service);
     expect(
-      service.reportDisplayed({ ...source, ...hidden, ids: [gggForumId(100)] }),
+      await service.reportDisplayed({
+        ...source,
+        ...hidden,
+        ids: [gggForumId(100)],
+      }),
     ).toBe(false);
 
     const first = activate(source);
-    expect(
-      service.reportDisplayed({
-        ...source,
-        ...first,
-        ids: [gggForumId(100), gggForumId(999)],
-      }),
-    ).toBe(true);
+    const reported = service.reportDisplayed({
+      ...source,
+      ...first,
+      ids: [gggForumId(100), gggForumId(999)],
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await reported).toBe(true);
     expect(activate(source).generation).toBe(first.generation);
     expect(
       service
@@ -191,14 +220,22 @@ describe("NewsService", () => {
     ).toEqual([true, true]);
     service.setActive(false);
     expect(
-      service.reportDisplayed({ ...source, ...first, ids: [gggForumId(101)] }),
+      await service.reportDisplayed({
+        ...source,
+        ...first,
+        ids: [gggForumId(101)],
+      }),
     ).toBe(false);
     expect(activate(source).notices.map((item) => item.isNew)).toEqual([
       false,
       true,
     ]);
     expect(
-      service.reportDisplayed({ ...source, ...first, ids: [gggForumId(101)] }),
+      await service.reportDisplayed({
+        ...source,
+        ...first,
+        ids: [gggForumId(101)],
+      }),
     ).toBe(false);
 
     const restarted = new NewsService({ list, article });
@@ -209,17 +246,22 @@ describe("NewsService", () => {
     ).toEqual([false, true]);
   });
 
-  it("rejects stale selection reports and scopes explicit opens by board", () => {
+  it("rejects stale selection reports and scopes explicit opens by board", async () => {
     const source = { ...gggPoe2, category: "notice" } as const;
     seedFreshTimestamps();
     seedBoard(source, [{ id: 200 }]);
     seedBoard({ ...source, category: "patch-notes" }, [{ id: 200 }]);
     seedBoard({ ...source, ...gggPoe1 }, [{ id: 200 }]);
+    service = new NewsService({ list, article });
     const view = activate(source);
     service.setSelectedContext(gggPoe1);
     service.setSelectedContext(gggPoe2);
     expect(
-      service.reportDisplayed({ ...source, ...view, ids: [gggForumId(200)] }),
+      await service.reportDisplayed({
+        ...source,
+        ...view,
+        ids: [gggForumId(200)],
+      }),
     ).toBe(false);
     service.markAsRead(gggForumId(200), source);
     expect(service.getView("POE2", "GGG").notices[0].isNew).toBe(false);
@@ -227,17 +269,105 @@ describe("NewsService", () => {
     expect(service.getView("POE1", "GGG").notices[0].isNew).toBe(true);
   });
 
-  it("retains NEW across reactivation when saving a display report fails", () => {
+  it("retains NEW across reactivation when saving a display report fails", async () => {
     seedFreshTimestamps();
     seedBoard(gggPatch, [{ id: 300 }]);
+    service = new NewsService({ list, article });
     const view = activate(gggPatch);
     store.failWrite = true;
-    expect(
-      service.reportDisplayed({ ...gggPatch, ...view, ids: [gggForumId(300)] }),
-    ).toBe(false);
-    store.failWrite = false;
+    const report = service.reportDisplayed({
+      ...gggPatch,
+      ...view,
+      ids: [gggForumId(300)],
+    });
     service.setActive(false);
+    expect(await report).toBe(false);
+    store.failWrite = false;
     expect(activate(gggPatch).patchNotes[0].isNew).toBe(true);
+  });
+
+  it("batches visible titles across boards and does no cache I/O on warm focus and selection changes", async () => {
+    const notice = { ...gggPoe1, category: "notice" } as const;
+    seedFreshTimestamps();
+    seedBoard(notice, [{ id: 11 }]);
+    seedBoard(gggPatch, [{ id: 12 }]);
+    service = new NewsService({ list, article });
+    store.read.mockClear();
+    const checkedAt = Date.now();
+    const view = activate(notice);
+    const visible = (snapshot: typeof view) => [
+      service.reportDisplayed({
+        ...notice,
+        ...snapshot,
+        ids: [gggForumId(11)],
+      }),
+      service.reportDisplayed({
+        ...gggPatch,
+        ...snapshot,
+        ids: [gggForumId(12)],
+      }),
+    ];
+    const reports = visible(view);
+    service.setActive(false);
+    expect(await Promise.all(reports)).toEqual([true, true]);
+    expect(store.write.mock.calls).toEqual([["readKeys"]]);
+    store.write.mockClear();
+    service.setSelectedContext(gggPoe2);
+    service.setSelectedContext(gggPoe1);
+    const next = activate(notice);
+    expect(next.notices[0].isNew).toBe(false);
+    expect(next.patchNotes[0].isNew).toBe(false);
+    const repeat = visible(next);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await Promise.all(repeat)).toEqual([true, true]);
+    expect(service.getLatestUpdatedAt()).toBe(checkedAt);
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.write).not.toHaveBeenCalled();
+    expect(fetchBoard).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old body on a failed split and prefers the separate copy after an interrupted migration", () => {
+    seedBoard(gggPatch, [{ id: 42 }]);
+    const id = gggForumId(42);
+    const original = { [id]: { id, content: "old", lastUpdated: 1 } };
+    store.state.contents = original;
+    store.failWrite = true;
+    service = new NewsService({ list, article });
+    expect(service.getContentFromCache(gggPatch, id)).toBe("old");
+    expect(store.state.contents).toEqual(original);
+    store.failWrite = false;
+    store.articles.contents = { [id]: { id, content: "new", lastUpdated: 2 } };
+    service = new NewsService({ list, article });
+    expect(store.state.contents).toEqual({});
+    expect(service.getContentFromCache(gggPatch, id)).toBe("new");
+  });
+
+  it("can start with an unavailable article file and reconnects a legacy body after write recovery", async () => {
+    seedBoard(gggPatch, [{ id: 42 }]);
+    const boards = store.state.items as Record<string, { id: string }[]>;
+    boards[key(gggPatch)][0].id = "42";
+    store.state.contents = {
+      "42": { id: "42", content: "Saved body", lastUpdated: 1 },
+    };
+    store.failOpen = store.failWrite = true;
+    service = new NewsService({ list, article });
+    expect(service.getView("POE1", "GGG").patchNotes[0].id).toBe(
+      gggForumId(42),
+    );
+    store.failOpen = store.failWrite = false;
+    fetchBoard.mockImplementation(async () =>
+      forum([{ id: 42, title: "Updated title" }]),
+    );
+    await service.fetchNewsList("POE1", "GGG", "patch-notes");
+    expect(service.getView("POE1", "GGG").patchNotes[0].title).toBe(
+      "Updated title",
+    );
+    const restarted = new NewsService({ list, article });
+    expect(restarted.getContentFromCache(gggPatch, gggForumId(42))).toContain(
+      "Saved body",
+    );
+    expect(store.state.contents).toEqual({});
   });
 
   it("preserves an archived identity and body across upgrades without giving its history to the same community ID", async () => {
@@ -263,6 +393,7 @@ describe("NewsService", () => {
     store.state.lastReadIds = ["1442"];
     store.state.readKeys = [JSON.stringify([key(kakaoNotice), "1442"])];
     service = new NewsService({ list, article });
+    expect(store.state.contents).toEqual({});
     list.mockImplementation(async (url) => ({
       url,
       rows: url.includes("announcement")
@@ -323,6 +454,9 @@ describe("NewsService", () => {
       "Kakao Games",
     );
     const restarted = new NewsService({ list, article });
+    expect(
+      restarted.getContentFromCache(kakaoNotice, "forum:kakao:1442"),
+    ).toContain("Poll archive");
     expect(
       restarted
         .getView("POE2", "Kakao Games")
@@ -708,6 +842,7 @@ describe("NewsService", () => {
         },
       ],
     };
+    service = new NewsService({ list, article });
     fetchBoard.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
       if (path.endsWith("/notice"))
@@ -765,7 +900,7 @@ describe("NewsService", () => {
     expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(15);
   });
 
-  it("retries the current selection when an older request is cancelled after switching away and back", async () => {
+  it("reuses the outstanding board request when switching away and back", async () => {
     const delayed = Promise.withResolvers<Response>();
     let gggPatchRequests = 0;
     fetchBoard.mockImplementation(async (url) => {
@@ -785,12 +920,135 @@ describe("NewsService", () => {
     service.setSelectedContext(gggPoe1);
     delayed.resolve(forum([{ id: 9111 }]));
     await refresh;
-    await vi.waitFor(() =>
-      expect(
-        service.getView("POE1", "GGG").patchNotes.map(({ id }) => id),
-      ).toEqual([gggForumId(9222)]),
+    expect(
+      service.getView("POE1", "GGG").patchNotes.map(({ id }) => id),
+    ).toEqual([gggForumId(9111)]);
+    expect(gggPatchRequests).toBe(1);
+  });
+
+  it("publishes a ready board, completes a second selection independently and caches late results quietly", async () => {
+    const delayed = Promise.withResolvers<Response>();
+    const updated = vi.fn();
+    service.init(updated);
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url));
+      if (path.hostname === "www.pathofexile.com") {
+        if (path.pathname.endsWith("/patch-notes")) return delayed.promise;
+        if (path.pathname.endsWith("/view-forum/news"))
+          return forum([{ id: 9210 }]);
+      }
+      return defaultResponse(String(url));
+    });
+    activate(gggPoe1);
+    const first = service.refreshDue();
+    updated.mockClear();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updated).toHaveBeenCalled();
+    expect(service.getLastUpdatedAt(gggPatch)).toBeNull();
+    service.setSelectedContext(kakaoPoe1);
+    const completed = vi.fn();
+    const second = service.refreshDue().then(completed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(completed).toHaveBeenCalledOnce();
+    updated.mockClear();
+    delayed.resolve(forum([{ id: 9211 }]));
+    await Promise.all([first, second]);
+    expect(updated).not.toHaveBeenCalled();
+    expect(
+      service.getView("POE1", "GGG").patchNotes.map(({ id }) => id),
+    ).toEqual([gggForumId(9211)]);
+  });
+
+  it("can page an unchanged board using the last published revision before a slow sibling finishes", async () => {
+    const notice = { ...gggPoe1, category: "notice" } as const;
+    const delayed = Promise.withResolvers<Response>();
+    let slow = false;
+    let published = requestMore(notice, 4);
+    service.init(
+      () => {
+        published = requestMore(notice, 4);
+      },
+      () => 2,
     );
-    expect(gggPatchRequests).toBe(2);
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/view-forum/news"))
+        return forum(rows(700, 2), path + "/page/2");
+      if (path.endsWith("/news/page/2")) return forum(rows(702, 2));
+      if (slow && path.endsWith("/patch-notes")) return delayed.promise;
+      return defaultResponse(String(url));
+    });
+    activate(gggPoe1);
+    await service.refreshDue();
+    const first = published.boardRevision;
+    slow = true;
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    const next = service.refreshDue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(published.boardRevision).toBeGreaterThan(first);
+    expect(await service.loadMore(published)).toBe(true);
+    expect(service.getView("POE1", "GGG").notices).toHaveLength(4);
+    delayed.resolve(forum());
+    await next;
+  });
+
+  it("keeps a late automatic failure off the newly selected screen", async () => {
+    const delayed = Promise.withResolvers<Response>();
+    fetchBoard.mockImplementation(async (url) =>
+      String(url).endsWith("pathofexile.com/forum/view-forum/patch-notes")
+        ? delayed.promise
+        : defaultResponse(String(url)),
+    );
+    activate(gggPoe1);
+    const old = service.refreshDue();
+    service.setSelectedContext(kakaoPoe1);
+    await service.refreshDue();
+    vi.mocked(console.error).mockClear();
+    delayed.resolve(new Response(null, { status: 403 }));
+    await old;
+    expect(console.error).not.toHaveBeenCalled();
+    expect(service.getLastUpdatedAt(gggPatch)).toBeNull();
+  });
+
+  it("shares running Kakao event pages and bodies across games, and publishes the final manual timestamp", async () => {
+    const shared = Promise.withResolvers<Response>();
+    const body = Promise.withResolvers<Response>();
+    const last = Promise.withResolvers<Response>();
+    const updated = vi.fn();
+    service.init(updated);
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/view-forum/event")) return shared.promise;
+      if (path.endsWith("/4023119")) return body.promise;
+      if (path.endsWith("/view-forum/2212")) return last.promise;
+      return defaultResponse(String(url));
+    });
+    activate(kakaoPoe1);
+    const automatic = service.refreshDue();
+    const manual = service.refreshAllNews();
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = (end: string) =>
+      fetchBoard.mock.calls.filter(([url]) => String(url).endsWith(end));
+    expect(calls("/view-forum/event")).toHaveLength(1);
+    shared.resolve(
+      forum([{ id: 4023119, title: "득템 기운을 찾아라! 이벤트" }]),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls("/4023119")).toHaveLength(1);
+    body.resolve(
+      forumBody(
+        "<p>패스 오브 엑자일 2의 정식 출시를 앞두고 진행한 행사입니다.</p>",
+      ),
+    );
+    await automatic;
+    await vi.advanceTimersByTimeAsync(10);
+    updated.mockClear();
+    last.resolve(forum());
+    await manual;
+    expect(updated).toHaveBeenCalled();
+    expect(service.getLatestUpdatedAt()).toBe(Date.now());
+    expect(service.getView("POE1", "Kakao Games").events).toHaveLength(0);
+    expect(service.getView("POE2", "Kakao Games").events).toHaveLength(1);
   });
 
   it("keeps scanning the shared event board after an empty filtered page and ignores common eligibility footers", async () => {
@@ -970,6 +1228,7 @@ describe("NewsService", () => {
     const onUpdated = vi.fn();
     const notice = { ...gggPoe1, category: "notice" } as const;
     seedBoard(notice, [{ id: 900 }]);
+    service = new NewsService({ list, article });
     fetchBoard.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
       if (path.endsWith("/view-forum/news")) return denied;
@@ -983,7 +1242,9 @@ describe("NewsService", () => {
     const read = service.fetchNewsList("POE1", "GGG", "notice");
     await vi.advanceTimersByTimeAsync(0);
     expect(console.error).not.toHaveBeenCalled();
-    expect(onUpdated).not.toHaveBeenCalled();
+    expect(onUpdated).toHaveBeenCalled();
+    expect(service.getView("POE1", "GGG").boards.notice.failed).toBe(true);
+    onUpdated.mockClear();
     patch.resolve(forum([{ id: 911 }]));
     patchPending = false;
     expect(await refresh).toBe(true);

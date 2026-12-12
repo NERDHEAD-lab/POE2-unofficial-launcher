@@ -29,6 +29,7 @@ interface NewsSectionProps {
   initialCount: number;
   loadMoreCount: number;
   visibilityEnabled: boolean;
+  deferInitialLoad?: boolean;
   newsView?: NewsViewSnapshot;
   source: NewsSource;
   keywordPreferences?: NewsKeywordPreferences;
@@ -44,6 +45,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   initialCount,
   loadMoreCount,
   visibilityEnabled,
+  deferInitialLoad,
   newsView,
   source,
   keywordPreferences,
@@ -111,6 +113,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   useEffect(() => {
     if (
       initialRequest.current ||
+      deferInitialLoad ||
       !visibilityEnabled ||
       !newsView?.active ||
       !board?.hasMore ||
@@ -125,6 +128,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     });
   }, [
     board,
+    deferInitialLoad,
     initialCount,
     newsView,
     ordinary.length,

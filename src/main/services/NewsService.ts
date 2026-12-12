@@ -1,4 +1,3 @@
-import Store from "electron-store";
 import { parse } from "node-html-parser";
 
 import { NEWS_REFRESH_LOG_TYPE } from "../../shared/debug-log-policy";
@@ -7,12 +6,12 @@ import {
   getNewsFeeds,
   NEWS_BOARD_CATEGORIES,
   NEWS_BOARD_LABELS,
-  NEWS_CACHE_DEFAULTS,
-  NEWS_CACHE_STORE_NAME,
   NEWS_INITIAL_COUNT,
   NEWS_LOAD_MORE_COUNT,
   NEWS_REFRESH_INTERVAL,
   NEWS_REFRESH_SOURCES,
+  NEWS_SELECTIONS,
+  NEWS_SELECTION_DELAY_MS,
   normalizeNewsCount,
   type NewsFeed,
 } from "../../shared/news-config";
@@ -34,6 +33,7 @@ import {
   type NewsBoard,
   type NewsHeadBoundary,
 } from "./news/news-board";
+import { NewsCache } from "./news/news-cache";
 import {
   eventGames,
   forumArticleBody,
@@ -77,6 +77,8 @@ export interface NewsFeedHead {
 }
 export interface NewsScheduleHooks {
   backgroundAllowed: () => boolean;
+  needsBaseline: () => boolean;
+  finishBaseline: (token: number) => void;
   capture: (source: NewsSource) => number | undefined;
   observed: (token: number, heads: NewsFeedHead[]) => void;
   boundary: (
@@ -99,11 +101,12 @@ type PageRequests = {
 };
 type NewsRefreshBatch = {
   requests: Map<string, Promise<SourceRefreshResult>>;
+  pending: Set<string>;
   observers: Map<string, number | undefined>;
   completedHeads: Set<string>;
   pages: PageRequests;
   done: Promise<Set<string>>;
-  manual: boolean;
+  manualErrors?: string[];
   cancelled: Set<string>;
 };
 
@@ -117,8 +120,10 @@ const HTTP_HEADERS = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 };
 
-const boardKey = ({ game, service, category }: NewsSource) =>
-  [service, game, category].join("-");
+const selectionKey = ({ game, service }: NewsSelection) =>
+  [service, game].join("-");
+const boardKey = (source: NewsSource) =>
+  selectionKey(source) + "-" + source.category;
 const readKey = (key: string, id: string) => JSON.stringify([key, id]);
 const extensionKey = (request: NewsLoadMoreRequest) =>
   JSON.stringify([
@@ -156,10 +161,13 @@ function isBoardCategory(
 }
 
 export class NewsService {
-  private store = new Store<NewsServiceState>({
-    name: NEWS_CACHE_STORE_NAME,
-    defaults: NEWS_CACHE_DEFAULTS,
-  });
+  private readonly store = new NewsCache();
+  private retryLegacyContents = false;
+  private pendingDisplay?: {
+    keys: Set<string>;
+    result: PromiseWithResolvers<boolean>;
+    timer: ReturnType<typeof setTimeout>;
+  };
   private schedule?: NewsScheduleHooks;
   private onUpdated: (() => void) | null = null;
   private getInitialCount: () => number = () => NEWS_INITIAL_COUNT;
@@ -173,7 +181,10 @@ export class NewsService {
   private selectedContext: NewsSelection | null = null;
   private baselineRead = new Set<string>();
   private explicitReads = new Set<string>();
-  private refreshBatch: NewsRefreshBatch | null = null;
+  private readonly batches = new Map<string, NewsRefreshBatch>();
+  private readonly pendingPages = newPageRequests();
+  private manualRefresh?: Promise<boolean>;
+  private selectionTimer?: ReturnType<typeof setTimeout>;
   private lastFailedAt = new Map<string, number>();
   private boards = new Map<string, NewsBoard>();
   private boardRevisions = new Map<string, number>();
@@ -191,7 +202,14 @@ export class NewsService {
 
   constructor(private readonly community: CommunityReader = communityReader) {
     this.captureReadBaseline();
-    this.migrateLegacyContents();
+    try {
+      this.migrateLegacyContents();
+    } catch {
+      this.retryLegacyContents = true;
+      this.logger.warn(
+        "Failed to upgrade archived news bodies. Will retry before replacing the board.",
+      );
+    }
   }
 
   init(
@@ -211,6 +229,9 @@ export class NewsService {
   }
 
   stop() {
+    clearTimeout(this.selectionTimer);
+    this.selectionTimer = undefined;
+    this.flushDisplayed();
     this.lifecycleRevision++;
     this.isActive = false;
   }
@@ -240,15 +261,35 @@ export class NewsService {
 
   private updateSelectedContext(context: NewsSelection): boolean {
     if (this.sameSelection(context)) return false;
+    this.flushDisplayed();
+    clearTimeout(this.selectionTimer);
+    this.selectionTimer = undefined;
+    // Let a brief visit show the cache without creating a Chromium reader.
+    if (
+      this.selectedContext &&
+      this.schedule &&
+      context.game === "POE2" &&
+      !this.batches.has(selectionKey(context)) &&
+      (this.schedule.needsBaseline() ||
+        NEWS_BOARD_CATEGORIES.some((category) =>
+          this.isRefreshDue(boardKey({ ...context, category })),
+        ))
+    ) {
+      this.selectionTimer = setTimeout(() => {
+        this.selectionTimer = undefined;
+        if (this.isActive) void this.refreshSelection("selection", true);
+        this.schedule?.reschedule();
+      }, NEWS_SELECTION_DELAY_MS);
+    }
     this.selectedContext = { game: context.game, service: context.service };
     this.selectionRevision++;
     return true;
   }
 
-  setSelectedContext(context: NewsSelection, refresh = true) {
+  setSelectedContext(context: NewsSelection) {
     if (!this.updateSelectedContext(context)) return;
     this.emitUpdated();
-    if (refresh && this.canRefreshAutomatically())
+    if (this.canRefreshAutomatically())
       void this.refreshSelection("selection", this.isActive);
     this.schedule?.reschedule();
   }
@@ -256,6 +297,7 @@ export class NewsService {
   setActive(isActive: boolean, context?: NewsRefreshContext) {
     const selectionChanged = context && this.updateSelectedContext(context);
     const changed = this.isActive !== isActive;
+    if (!isActive) this.flushDisplayed();
     if (isActive && changed) {
       this.generation++;
       this.captureReadBaseline();
@@ -276,6 +318,7 @@ export class NewsService {
   }
 
   private async refreshSelection(reason: string, restore: boolean) {
+    if (this.selectionTimer || this.schedule?.needsBaseline()) return;
     const selection = this.selectedContext;
     const generation = this.generation;
     const selectionRevision = this.selectionRevision;
@@ -393,9 +436,28 @@ export class NewsService {
     );
   }
 
-  reportDisplayed(report: NewsDisplayReport): boolean {
+  async reportDisplayed(report: NewsDisplayReport): Promise<boolean> {
     if (!this.isCurrentView(report) || !Array.isArray(report.ids)) return false;
-    return this.persistReadKeys(this.validReadKeys(report, report.ids));
+    const keys = this.validReadKeys(report, report.ids);
+    const saved = this.store.get("readKeys");
+    if (keys.every((key) => saved.includes(key))) return true;
+
+    // One visibility callback per board may arrive in separate IPC turns.
+    const pending = (this.pendingDisplay ??= {
+      keys: new Set<string>(),
+      result: Promise.withResolvers<boolean>(),
+      timer: setTimeout(() => this.flushDisplayed(), 50),
+    });
+    for (const key of keys) pending.keys.add(key);
+    return pending.result.promise;
+  }
+
+  private flushDisplayed() {
+    const pending = this.pendingDisplay;
+    if (!pending) return;
+    this.pendingDisplay = undefined;
+    clearTimeout(pending.timer);
+    pending.result.resolve(this.persistReadKeys([...pending.keys]));
   }
 
   markAsRead(id: string, source?: NewsSource): void {
@@ -490,7 +552,7 @@ export class NewsService {
       const token = this.schedule?.capture(sample);
       if (token === undefined) return false;
       const selection = this.selectionRevision;
-      const pending = this.refreshBatch;
+      const pending = this.batches.get(selectionKey(sample));
       const obsolete =
         pending &&
         NEWS_BOARD_CATEGORIES.some((category) => {
@@ -518,7 +580,7 @@ export class NewsService {
       return (
         context?.force ||
         context?.prime ||
-        this.refreshBatch?.requests.has(key) ||
+        this.batches.get(selectionKey(source))?.requests.has(key) ||
         this.isRefreshDue(key)
       );
     });
@@ -526,20 +588,35 @@ export class NewsService {
     const changed = await this.queueRefresh(
       sources,
       context?.reason ?? "timer",
-      false,
+      undefined,
       !context?.force && this.sameSelection({ game, service }),
       !context?.force && (!this.isActive || context?.prime === true),
     );
     return sources.some((source) => changed.has(boardKey(source)));
   }
 
-  async refreshAllNews(): Promise<boolean> {
-    const changed = await this.queueRefresh(
-      NEWS_REFRESH_SOURCES,
-      "manual",
-      true,
-    );
-    return changed.size > 0;
+  refreshAllNews(): Promise<boolean> {
+    if (this.manualRefresh) return this.manualRefresh;
+    const errors: string[] = [];
+    const pages = newPageRequests();
+    this.manualRefresh = Promise.all(
+      NEWS_SELECTIONS.map((selection) =>
+        this.queueRefresh(
+          NEWS_BOARD_CATEGORIES.map((category) => ({ ...selection, category })),
+          "manual",
+          { errors, pages },
+        ),
+      ),
+    )
+      .then((results) => {
+        this.emitUpdated();
+        if (errors.length) this.refreshLogger.error(errors.join("\n"));
+        return results.some((changed) => changed.size > 0);
+      })
+      .finally(() => {
+        this.manualRefresh = undefined;
+      });
+    return this.manualRefresh;
   }
 
   private isRefreshDue(key: string): boolean {
@@ -557,6 +634,7 @@ export class NewsService {
   nextAutomaticRefreshAt(): number | null {
     if (
       this.isShuttingDown() ||
+      this.selectionTimer ||
       !this.selectedContext ||
       !this.canRefreshAutomatically()
     )
@@ -575,24 +653,29 @@ export class NewsService {
   private queueRefresh(
     sources: NewsSource[],
     reason: string,
-    manual = false,
+    manual?: { errors: string[]; pages: PageRequests },
     selectionOnly = false,
     headsOnly = false,
   ): Promise<Set<string>> {
-    if (!this.refreshBatch) {
-      const batch: NewsRefreshBatch = {
+    const selection = sources[0];
+    const scope = selectionKey(selection);
+    let batch = this.batches.get(scope);
+    if (!batch) {
+      const created: NewsRefreshBatch = {
         requests: new Map(),
+        pending: new Set(),
         observers: new Map(),
         completedHeads: new Set(),
-        pages: newPageRequests(),
-        done: Promise.resolve().then(() => this.finishRefresh(batch)),
-        manual: false,
+        pages: manual?.pages ?? newPageRequests(),
+        done: Promise.resolve().then(() =>
+          this.finishRefresh(selection, created),
+        ),
         cancelled: new Set(),
       };
-      this.refreshBatch = batch;
+      this.batches.set(scope, created);
+      batch = created;
     }
-    const batch = this.refreshBatch;
-    batch.manual ||= manual;
+    if (manual) batch.manualErrors = manual.errors;
     const added = sources.filter((source) => {
       const key = boardKey(source);
       return (
@@ -605,33 +688,49 @@ export class NewsService {
       this.logger.log(
         "News refresh (" + reason + "): " + added.map(boardKey).join(", "),
       );
-      const generation = this.generation;
-      const selection = this.selectionRevision;
       const lifetime = this.lifecycleRevision;
       const shouldContinue = () =>
         !this.isShuttingDown() &&
         this.lifecycleRevision === lifetime &&
-        (batch.manual ||
+        (batch.manualErrors !== undefined ||
           !selectionOnly ||
-          (selection === this.selectionRevision &&
-            (this.schedule?.backgroundAllowed() === true ||
-              (this.isActive && generation === this.generation))));
+          this.canRefreshAutomatically());
       for (const source of added) {
         const key = boardKey(source);
         const token = this.schedule?.capture(source);
         batch.cancelled.delete(key);
         batch.completedHeads.delete(key);
         batch.observers.set(key, token);
+        batch.pending.add(key);
         batch.requests.set(
           key,
-          this.refreshBoard(source, batch, shouldContinue, headsOnly, token),
+          this.refreshBoard(
+            source,
+            batch,
+            shouldContinue,
+            headsOnly,
+            token,
+          ).then((result) => {
+            batch.pending.delete(key);
+            // Even an unchanged list has a new paging revision and may have a new failure state.
+            if (
+              batch.pending.size &&
+              !batch.cancelled.has(key) &&
+              this.sameSelection(source)
+            )
+              this.emitUpdated();
+            return result;
+          }),
         );
       }
     }
     return batch.done;
   }
 
-  private async finishRefresh(batch: NewsRefreshBatch): Promise<Set<string>> {
+  private async finishRefresh(
+    selection: NewsSelection,
+    batch: NewsRefreshBatch,
+  ): Promise<Set<string>> {
     let entries: [string, Promise<SourceRefreshResult>][];
     let results: SourceRefreshResult[];
     do {
@@ -641,12 +740,17 @@ export class NewsService {
       entries.length !== batch.requests.size ||
       entries.some(([key, request]) => batch.requests.get(key) !== request)
     );
-    this.refreshBatch = null;
-    if (batch.manual || results.length) this.emitUpdated();
+    this.batches.delete(selectionKey(selection));
+    const current = this.sameSelection(selection) || !this.selectedContext;
+    if (current && (this.selectedContext || !batch.manualErrors))
+      this.emitUpdated();
     const failures = results.flatMap(({ failure }) =>
       failure ? [failure.message] : [],
     );
-    if (failures.length) this.refreshLogger.error(failures.join("\n"));
+    if (batch.manualErrors) batch.manualErrors.push(...failures);
+    else if (failures.length && current)
+      this.refreshLogger.error(failures.join("\n"));
+    else if (failures.length) this.logger.warn(failures.join("\n"));
     const observations = new Map<number, NewsFeedHead[]>();
     for (const { observation } of results) {
       if (!observation) continue;
@@ -656,6 +760,16 @@ export class NewsService {
     }
     for (const [token, heads] of observations)
       this.schedule?.observed(token, heads);
+    // A complete manual poll can also establish the initial keyword baseline.
+    const tokens = [...batch.observers.values()];
+    const token = tokens[0];
+    if (
+      token !== undefined &&
+      tokens.length === NEWS_BOARD_CATEGORIES.length &&
+      !batch.cancelled.size &&
+      tokens.every((value) => value === token)
+    )
+      this.schedule?.finishBaseline(token);
     const selected = this.selectedContext;
     if (
       this.canRefreshAutomatically() &&
@@ -703,7 +817,7 @@ export class NewsService {
       legacyForumId(source),
     );
     try {
-      const bounded = headsOnly && !batch.manual;
+      const bounded = headsOnly && !batch.manualErrors;
       if (
         !(await this.fillBoard(
           source,
@@ -718,7 +832,7 @@ export class NewsService {
         batch.cancelled.add(key);
         return { changed: false };
       }
-      if (bounded && batch.manual) {
+      if (bounded && batch.manualErrors) {
         if (
           !(await this.fillBoard(
             source,
@@ -756,7 +870,7 @@ export class NewsService {
       const failures = board.feeds.flatMap(({ failure }) =>
         failure ? [this.errorMessage(failure)] : [],
       );
-      if (bounded && !batch.manual) {
+      if (bounded && !batch.manualErrors) {
         retainNewsBoardPages(board, previous);
         if (
           boardHasMore(board) &&
@@ -815,7 +929,10 @@ export class NewsService {
     if (!isBoardCategory(category)) return [];
     const source = { game, service, category };
     const key = boardKey(source);
-    if (this.refreshBatch?.requests.has(key) || this.isRefreshDue(key))
+    if (
+      this.batches.get(selectionKey(source))?.requests.has(key) ||
+      this.isRefreshDue(key)
+    )
       await this.queueRefresh([source], "read");
     return this.getCacheItems(source);
   }
@@ -833,7 +950,7 @@ export class NewsService {
     const board = this.boards.get(key);
     if (
       (board?.revision ?? 0) !== request.boardRevision ||
-      this.refreshBatch?.requests.has(key)
+      this.batches.get(selectionKey(request))?.pending.has(key)
     )
       return false;
     if (!Number.isSafeInteger(request.target) || request.target < 1)
@@ -961,6 +1078,11 @@ export class NewsService {
     const changed =
       JSON.stringify(previous[key] ?? []) !== JSON.stringify(items);
     if (changed) {
+      // Numeric legacy body keys require the original board to identify their provider.
+      if (this.retryLegacyContents) {
+        this.migrateLegacyContents();
+        this.retryLegacyContents = false;
+      }
       this.persistReadKeys(
         this.legacyReadKeys(
           source,
@@ -977,6 +1099,20 @@ export class NewsService {
     return changed;
   }
 
+  private requestPage<T>(
+    batch: Map<string, Promise<T>>,
+    pending: Map<string, Promise<T>>,
+    url: string,
+    load: () => Promise<T>,
+  ) {
+    // Cache responses within a batch, but only share live transfers across batches.
+    return shareRequest(batch, url, () =>
+      shareRequest(pending, url, () =>
+        load().finally(() => pending.delete(url)),
+      ),
+    );
+  }
+
   private async readPage(
     source: NewsSource,
     feed: NewsFeed,
@@ -986,8 +1122,9 @@ export class NewsService {
   ): Promise<NewsPage> {
     let page: NewsPage | null;
     if (feed.kind === "community") {
-      const result = await shareRequest(
+      const result = await this.requestPage(
         requests.community,
+        this.pendingPages.community,
         feed.url + ":" + cursor,
         () => this.community.list(feed.url, Number(cursor)),
       ).catch(() => {
@@ -1006,15 +1143,19 @@ export class NewsService {
         );
     } else {
       const url = String(cursor);
-      const result = await shareRequest(requests.http, url, () =>
-        this.fetchWithRetry(
-          url,
-          (target) =>
-            new URL(target).origin === new URL(url).origin ||
-            (source.service === "Kakao Games" &&
-              isKakaoInspectionUrlString(target)),
-          boardKey(source),
-        ),
+      const result = await this.requestPage(
+        requests.http,
+        this.pendingPages.http,
+        url,
+        () =>
+          this.fetchWithRetry(
+            url,
+            (target) =>
+              new URL(target).origin === new URL(url).origin ||
+              (source.service === "Kakao Games" &&
+                isKakaoInspectionUrlString(target)),
+            boardKey(source),
+          ),
       );
       const maintenance =
         source.service === "Kakao Games"
@@ -1090,12 +1231,16 @@ export class NewsService {
         items.slice(start, start + 4).map(async (item) => {
           const declared = eventGames(item.title);
           if (declared.size) return declared;
-          const { body } = await shareRequest(requests.http, item.link, () =>
-            this.fetchWithRetry(
-              item.link,
-              (target) =>
-                parseArticleLink(target, source.service)?.id === item.id,
-            ),
+          const { body } = await this.requestPage(
+            requests.http,
+            this.pendingPages.http,
+            item.link,
+            () =>
+              this.fetchWithRetry(
+                item.link,
+                (target) =>
+                  parseArticleLink(target, source.service)?.id === item.id,
+              ),
           );
           const article = forumArticleBody(body)[0];
           if (!article)
@@ -1309,7 +1454,7 @@ export class NewsService {
       delete updated[legacyId];
       changed = true;
     }
-    if (changed) this.store.set("contents", updated);
+    if (changed) this.store.saveContents(updated);
   }
 
   private updateContent(id: string, content: string) {
@@ -1338,7 +1483,7 @@ export class NewsService {
     if (!contents && !expired.length) return;
     const kept = { ...all };
     for (const [id] of expired) delete kept[id];
-    this.store.set("contents", kept);
+    this.store.saveContents(kept);
   }
 
   getContentFromCache(source: NewsSource, id: string): string | null {

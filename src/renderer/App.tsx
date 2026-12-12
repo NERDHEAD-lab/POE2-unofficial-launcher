@@ -7,7 +7,7 @@ import React, {
   useCallback,
 } from "react";
 
-import { CONFIG_KEYS, DEFAULT_CONFIG } from "../shared/config";
+import { CONFIG_KEYS } from "../shared/config";
 import { NEWS_KEYWORD_CONFIG_KEY } from "../shared/news-keywords";
 import {
   assessGameVersion,
@@ -26,7 +26,6 @@ import {
   ChangelogItem,
   UpdateStatus,
   PatchProgress,
-  ThemeDefinition,
   KakaoMaintenanceInfo,
   KakaoGameStarterMigrationRequest,
   GameInstallPathConflictTarget,
@@ -47,6 +46,7 @@ import iconGithub from "./assets/icon-github.svg";
 import bannerBottom from "./assets/layout/banner-bottom.png";
 import bgPoe from "./assets/poe1/bg-keepers.png";
 import bgPoe2 from "./assets/poe2/bg-forest.webp";
+import GameBackground from "./components/GameBackground";
 import GameSelector from "./components/GameSelector";
 import GameStartButton from "./components/GameStartButton";
 import ChangelogModal from "./components/modals/ChangelogModal";
@@ -81,7 +81,6 @@ import {
 } from "./settings/game-tools";
 import { useRepairTool } from "./settings/useRepairTool";
 import SupportLinks from "./components/SupportLinks";
-import ThemeRevalidator from "./components/ThemeRevalidator";
 import TitleBar from "./components/TitleBar";
 import UpdateModal from "./components/UpdateModal";
 import { useGameState } from "./contexts/GameStateContext";
@@ -102,6 +101,8 @@ import {
   updateGamePathModalForContext,
 } from "./utils/game-path-modal-state";
 import { createGamePathRegistryWarning } from "./utils/game-path-registry-warning";
+import { useGameThemes } from "./hooks/useGameThemes";
+import { useLauncherConfig } from "./hooks/useLauncherConfig";
 import { logger } from "./utils/logger";
 import { applyThemeColors, DEFAULT_THEME_COLORS } from "./utils/theme";
 
@@ -297,25 +298,16 @@ function App() {
   }
 
   // Configuration State (Unified)
-  const [config, setConfigState] = useState<AppConfig>(DEFAULT_CONFIG);
-  const [isConfigLoaded, setIsConfigLoaded] = useState(false);
+  const { config, setConfigState, isConfigLoaded, handleGameChange } =
+    useLauncherConfig();
   const currentNewsOpenMode: NewsOpenMode =
     config.newsOpenMode === "modal" ? "modal" : "inline";
 
-  const [poe1Theme, setPoe1Theme] = useState<
-    | (ThemeDefinition & { assets: Record<string, string>; isRemote: boolean })
-    | null
-  >(null);
-  const [poe2Theme, setPoe2Theme] = useState<
-    | (ThemeDefinition & { assets: Record<string, string>; isRemote: boolean })
-    | null
-  >(null);
-
-  const [isThemesSynced, setIsThemesSynced] = useState(false);
-
-  const activeTheme = useMemo(() => {
-    return (config?.activeGame === "POE1" ? poe1Theme : poe2Theme) || null;
-  }, [config?.activeGame, poe1Theme, poe2Theme]);
+  const { poe1Theme, poe2Theme, isThemesSynced } = useGameThemes(
+    isConfigLoaded,
+    config.remoteThemeSettings,
+    config.activeGame,
+  );
 
   // Patch Reservation State
   const [isPatchReservationOpen, setIsPatchReservationOpen] = useState(false);
@@ -341,12 +333,6 @@ function App() {
     createGamePathModalOperationTracker(),
   );
   const shownGamePathConflictKeysRef = useRef<Set<string>>(new Set());
-
-  const [bgImage, setBgImage] = useState(bgPoe);
-  const [bgOpacity, setBgOpacity] = useState(1);
-
-  // [New] Theme Settings Version to trigger Effects
-  const [themeVersion, setThemeVersion] = useState(0);
 
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false); // [UAC Migration]
@@ -453,8 +439,6 @@ function App() {
 
   // Active Status Message State
   const [activeMessage, setActiveMessage] = useState<string>("");
-
-  const isFirstMount = useRef(true);
 
   // Changelog State
   const [changelogs, setChangelogs] = useState<ChangelogItem[]>([]);
@@ -822,19 +806,6 @@ function App() {
     setPatchModalState((prev) => ({ ...prev, isOpen: false }));
   }, []);
 
-  const refreshTheme = useCallback(async () => {
-    if (!window.electronAPI) return;
-
-    // Fetch both themes once to avoid redundant IPC calls
-    const [t1, t2] = await Promise.all([
-      window.electronAPI.getActiveTheme("POE1"),
-      window.electronAPI.getActiveTheme("POE2"),
-    ]);
-
-    setPoe1Theme(t1);
-    setPoe2Theme(t2);
-  }, []);
-
   // Update Check Effect
   useEffect(() => {
     if (window.electronAPI) {
@@ -855,37 +826,9 @@ function App() {
 
       // Trigger check
       window.electronAPI.checkForUpdates();
-
-      // [New] Listen for theme settings changes to refresh
-      const unsubConfig = window.electronAPI.onConfigChange((key) => {
-        if (
-          key === CONFIG_KEYS.REMOTE_THEME_SETTINGS ||
-          key === CONFIG_KEYS.ACTIVE_GAME
-        ) {
-          refreshTheme();
-        }
-      });
-
-      // Listen for initial theme cache sync
-      const unsubThemeSync = window.electronAPI.onThemeSynced(() => {
-        logger.log("[App] Theme cache synced. Refreshing UI.");
-        refreshTheme();
-      });
-
-      return () => {
-        unsubscribe();
-        unsubConfig();
-        unsubThemeSync();
-      };
+      return unsubscribe;
     }
-  }, [refreshTheme]);
-
-  useEffect(() => {
-    const initTheme = async () => {
-      await refreshTheme();
-    };
-    initTheme();
-  }, [refreshTheme]);
+  }, []);
 
   const handleUpdateClick = () => {
     beginUpdateDownloadRequest(
@@ -1095,36 +1038,6 @@ function App() {
     [activeGameStatus.status, isUpdateNeeded],
   );
 
-  useEffect(() => {
-    if (window.electronAPI) {
-      // 1. Initial Load
-      // 1. Initial Load
-      window.electronAPI.getConfig().then((rawConfig: unknown) => {
-        const loadedConfig = rawConfig as AppConfig;
-        setConfigState(loadedConfig);
-        setIsConfigLoaded(true);
-
-        // [Flicker Fix] Use cached background path immediately if available to avoid default assets flicker.
-        const cachedPath =
-          loadedConfig.themeCache?.[loadedConfig.activeGame]?.assetPath;
-        const initialBg =
-          cachedPath || (loadedConfig.activeGame === "POE2" ? bgPoe2 : bgPoe);
-        setBgImage(initialBg);
-      });
-
-      // 2. Listen for Changes (Reactive Observer)
-      window.electronAPI.onConfigChange((key, value) => {
-        setConfigState((prev) => ({
-          ...prev,
-          [key]: value,
-        }));
-        if (key === CONFIG_KEYS.REMOTE_THEME_SETTINGS) {
-          setThemeVersion((prev) => prev + 1);
-        }
-      });
-    }
-  }, []);
-
   // Effect 1: Theme Application (Single Source of Truth)
   // Re-applies CSS variables whenever the cache for the active game changes.
   useEffect(() => {
@@ -1136,27 +1049,7 @@ function App() {
     } else {
       applyThemeColors(DEFAULT_THEME_COLORS);
     }
-  }, [activeTheme, isConfigLoaded, config.activeGame, config.themeCache]);
-
-  // Effect 2a: Sync Theme Data from Main (Only on app start or settings change)
-  useEffect(() => {
-    const syncThemes = async () => {
-      if (!window.electronAPI || !isConfigLoaded) return;
-      try {
-        const [p1Theme, p2Theme] = await Promise.all([
-          window.electronAPI.getActiveTheme("POE1"),
-          window.electronAPI.getActiveTheme("POE2"),
-        ]);
-        setPoe1Theme(p1Theme);
-        setPoe2Theme(p2Theme);
-        setIsThemesSynced(true);
-        logger.log("[Theme] Theme definitions synced from main process.");
-      } catch (err) {
-        logger.error("[Theme] Failed to sync themes:", err);
-      }
-    };
-    syncThemes();
-  }, [isConfigLoaded, themeVersion]);
+  }, [isConfigLoaded, config.activeGame, config.themeCache]);
 
   // [Splash] Remove launcher splash screen ONLY after initial theme sync is complete
   useEffect(() => {
@@ -1192,88 +1085,9 @@ function App() {
       );
     };
 
-    // Initial load: revalidate both to ensure cache is fresh
-    if (isFirstMount.current) {
-      dispatchRevalidate("POE1", poe1Bg);
-      dispatchRevalidate("POE2", poe2Bg);
-    }
-
-    // Background change detection:
-    // This effect runs whenever poe1Theme or poe2Theme changes (e.g. from Remote or Settings).
-    if (config.activeGame === "POE1") {
-      dispatchRevalidate("POE1", poe1Bg);
-    } else {
-      dispatchRevalidate("POE2", poe2Bg);
-    }
-  }, [isConfigLoaded, isThemesSynced, poe1Theme, poe2Theme, config.activeGame]);
-
-  // [New] Refs to manage background transitions without double-flicker
-  const pendingTargetRef = useRef<string | null>(null);
-  const fadeTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Effect 3: Background Transition Visuals (Flicker-Free & Guaranteed Fade)
-  useEffect(() => {
-    // [Flicker Fix] If themes aren't synced yet, prefer the cached path to avoid resetting to default background.
-    // This aligns targetBg with the actual colors stored in themeCache (Single Source of Truth).
-    const cachedPath = config.themeCache?.[config.activeGame]?.assetPath;
-    const targetBg = isThemesSynced
-      ? (activeTheme && activeTheme.assets?.background) ||
-        (config.activeGame === "POE1" ? bgPoe : bgPoe2)
-      : cachedPath || (config.activeGame === "POE1" ? bgPoe : bgPoe2);
-
-    // Initial mount: set immediately without animation (Deferred to avoid sync setState)
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      const timer = setTimeout(() => {
-        setBgImage(targetBg);
-        setBgOpacity(1);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-
-    // Update the intended final target
-    pendingTargetRef.current = targetBg;
-
-    // If a transition is ALREADY in progress, just stop here.
-    // The current timer will pick up the latest target from pendingTargetRef when it fires.
-    if (fadeTimerRef.current) return;
-
-    // --- Start a new transition sequence ---
-    // Use setTimeout to avoid synchronous setState inside effect
-    const startTimer = setTimeout(() => {
-      setBgOpacity(0);
-    }, 0);
-
-    fadeTimerRef.current = setTimeout(() => {
-      // 1. Swap the image while it's dark (opacity 0)
-      const finalTarget = pendingTargetRef.current || targetBg;
-      setBgImage(finalTarget);
-
-      // 2. [Reliability Fix] Small delay to ensure browser processed the image swap before fading in
-      // This avoids the image appearing to 'snap' or skip the fade animation in some cases.
-      setTimeout(() => {
-        setBgOpacity(1);
-        fadeTimerRef.current = null;
-      }, 50);
-    }, 400);
-
-    return () => {
-      clearTimeout(startTimer);
-      // Note: We don't clear the main fadeTimerRef here (unless we want to restart on every update).
-      // If we don't clear, we get a single smooth dark period even with rapid updates.
-    };
-  }, [
-    isConfigLoaded,
-    isThemesSynced,
-    activeTheme,
-    config.activeGame,
-    config.themeCache,
-  ]);
-
-  const handleGameChange = (game: AppConfig["activeGame"]) => {
-    // 1. User triggered change moves the "Source of Truth"
-    window.electronAPI?.setConfig(CONFIG_KEYS.ACTIVE_GAME, game);
-  };
+    dispatchRevalidate("POE1", poe1Bg);
+    dispatchRevalidate("POE2", poe2Bg);
+  }, [isConfigLoaded, isThemesSynced, poe1Theme, poe2Theme]);
 
   const handleChannelChange = (channel: AppConfig["serviceChannel"]) => {
     // 2. User triggered change moves the "Source of Truth"
@@ -2218,13 +2032,16 @@ function App() {
     [],
   );
 
-  const handleNewsOpenModeChange = useCallback((mode: NewsOpenMode) => {
-    setConfigState((prev) => ({
-      ...prev,
-      newsOpenMode: mode,
-    }));
-    void window.electronAPI?.setConfig(CONFIG_KEYS.NEWS_OPEN_MODE, mode);
-  }, []);
+  const handleNewsOpenModeChange = useCallback(
+    (mode: NewsOpenMode) => {
+      setConfigState((prev) => ({
+        ...prev,
+        newsOpenMode: mode,
+      }));
+      void window.electronAPI?.setConfig(CONFIG_KEYS.NEWS_OPEN_MODE, mode);
+    },
+    [setConfigState],
+  );
 
   useEffect(() => {
     if (!window.electronAPI) return;
@@ -2588,23 +2405,11 @@ function App() {
           backgroundColor: "#000",
         }}
       >
-        {/* Background Layer (Now inside Scaler to create Letterbox effect) */}
-
-        <div
-          id="app-background"
-          style={{
-            backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url('${bgImage}')`,
-            opacity: bgOpacity,
-            transition: "opacity 0.4s ease-in-out",
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            backgroundSize: "cover",
-            backgroundPosition: "center top",
-            zIndex: 0,
-          }}
+        <GameBackground
+          game={config.activeGame}
+          cache={config.themeCache}
+          ready={isConfigLoaded}
+          frameHeight={BASE_HEIGHT * scale}
         />
         {/* 1. Top Title Bar (Outside Frame, High Z-Index) */}
         <TitleBar
@@ -2937,7 +2742,6 @@ function App() {
           </div>
         </div>
       </div>
-      <ThemeRevalidator />
     </>
   );
 }

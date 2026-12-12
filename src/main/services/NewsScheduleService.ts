@@ -10,7 +10,7 @@ import { NEWS_BOARD_LABELS } from "../../shared/news-config";
 import { normalizeNewsKeywordPreferences } from "../../shared/news-keywords";
 import { logger } from "../utils/logger";
 
-import type { NewsService } from "./NewsService";
+import type { NewsSelection, NewsService } from "./NewsService";
 import type { ScheduledTasksService } from "./ScheduledTasksService";
 import type { AppConfig } from "../../shared/types";
 import type { AppContext, IService } from "../events/types";
@@ -25,7 +25,9 @@ export class NewsScheduleService implements IService {
   readonly id = "NewsScheduleService";
   private readonly monitor: NewsKeywordMonitor;
   private unregister?: () => void;
-  private baselinePending = false;
+  private selection?: NewsSelection;
+  private releasePoll?: () => void;
+
   private running = false;
   private readonly notifications = new Set<Notification>();
   private readonly retryAlerts = new Map<KeywordNewsAlert, number>();
@@ -52,6 +54,8 @@ export class NewsScheduleService implements IService {
     this.running = true;
     this.news.setSchedule({
       backgroundAllowed: () => this.monitor.enabled,
+      needsBaseline: () => this.monitor.pendingBaseline !== undefined,
+      finishBaseline: (token) => this.monitor.finishBaseline(token),
       capture: (source) => {
         this.syncSettings();
         return this.monitor.capture(source);
@@ -98,12 +102,25 @@ export class NewsScheduleService implements IService {
       eligible: () =>
         this.running && this.news.nextAutomaticRefreshAt() !== null,
       dueAt: () =>
-        this.baselinePending ? Date.now() : this.news.nextAutomaticRefreshAt(),
+        this.monitor.pendingBaseline !== undefined
+          ? Date.now()
+          : this.news.nextAutomaticRefreshAt(),
       wakeOnResume: true,
       run: async (reason) => {
-        const prime = this.baselinePending;
-        this.baselinePending = false;
-        return this.news.refreshDue({ reason, prime });
+        // A different selection may start now. The old poll still owns its cache.
+        const released = Promise.withResolvers<void>();
+        this.releasePoll = released.resolve;
+        try {
+          await Promise.race([
+            this.news.refreshDue({
+              reason,
+              prime: this.monitor.pendingBaseline !== undefined,
+            }),
+            released.promise,
+          ]);
+        } finally {
+          this.releasePoll = undefined;
+        }
       },
       cancel: () => this.news.stop(),
     });
@@ -112,10 +129,11 @@ export class NewsScheduleService implements IService {
 
   stop(): void {
     this.running = false;
+    this.releasePoll?.();
     this.unregister?.();
     this.unregister = undefined;
     this.news.setSchedule(undefined);
-    this.baselinePending = false;
+
     this.retryAlerts.clear();
     this.sending.clear();
     for (const notification of this.notifications) notification.close();
@@ -125,7 +143,14 @@ export class NewsScheduleService implements IService {
   settingsChanged(): void {
     if (!this.running) return;
     const selection = this.syncSettings();
-    this.news.setSelectedContext(selection, !this.baselinePending);
+    if (
+      selection.game !== this.selection?.game ||
+      selection.service !== this.selection.service
+    ) {
+      this.releasePoll?.();
+      this.selection = selection;
+    }
+    this.news.setSelectedContext(selection);
     this.tasks.reschedule(TASK_ID, "settings");
   }
 
@@ -135,13 +160,12 @@ export class NewsScheduleService implements IService {
       game: config.activeGame,
       service: config.serviceChannel,
     };
-    const needsBaseline = this.monitor.update(
+    this.monitor.update(
       selection,
       normalizeNewsKeywordPreferences(config.newsKeywordPreferences),
       Date.now(),
     );
-    if (needsBaseline) this.baselinePending = true;
-    if (!this.monitor.enabled) this.baselinePending = false;
+
     return selection;
   }
 
