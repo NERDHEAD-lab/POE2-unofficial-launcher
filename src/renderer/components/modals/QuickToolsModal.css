@@ -24,30 +24,14 @@
   margin: 0 0 12px;
   font-size: 14px;
 }
-.quick-tools-page,
 .quick-tools-tree-row,
-.quick-tools-tree li,
+.quick-tools-option,
 .quick-tools-order-header,
 .quick-tools-footer,
 .quick-tools-order-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.quick-tools-page select {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  color: var(--theme-text, #eee);
-  color-scheme: dark;
-  background-color: #292929;
-  padding: 6px 10px;
-  border: 1px solid #494949;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.quick-tools-page {
-  margin-bottom: 8px;
 }
 .quick-tools-tree,
 .quick-tools-list {
@@ -56,10 +40,29 @@
   overscroll-behavior: contain;
 }
 .quick-tools-tree {
-  max-height: 315px;
+  height: 348px;
+  scrollbar-gutter: stable;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-wrap: anywhere;
 }
-.quick-tools-group {
-  border-bottom: 1px solid #303030;
+.quick-tools-tree > li + li {
+  border-top: 1px solid #303030;
+}
+.quick-tools-tree > li > .quick-tools-tree-row {
+  font-size: 14px;
+  font-weight: 700;
+}
+.quick-tools-tree > li > .quick-tools-tree-row .quick-tools-branch {
+  min-height: 42px;
+}
+.quick-tools-tree ul {
+  list-style: none;
+  margin: 0 0 5px 9px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid #444;
+  font-size: 13px;
 }
 .quick-tools-modal
   :is(.quick-tools-pin, .quick-tools-branch, .quick-tools-list button) {
@@ -71,7 +74,7 @@
   cursor: pointer;
 }
 .quick-tools-tree-row,
-.quick-tools-tree li {
+.quick-tools-option {
   justify-content: space-between;
 }
 .quick-tools-branch {
@@ -79,9 +82,16 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   min-height: 37px;
   padding: 3px 0;
   text-align: left;
+}
+.quick-tools-branch > .material-symbols-outlined {
+  color: #aaa;
+}
+.quick-tools-branch[aria-expanded="true"] > .material-symbols-outlined {
+  color: var(--theme-accent, #dfcf99);
 }
 .quick-tools-pin {
   flex: 0 0 30px;
@@ -104,16 +114,9 @@
 .quick-tools-list .material-symbols-outlined {
   color: var(--theme-accent, #dfcf99);
 }
-.quick-tools-tree ul {
-  list-style: none;
-  margin: 0 0 6px 9px;
-  padding: 0 0 0 12px;
-  border-left: 1px solid #444;
-}
-.quick-tools-tree li {
-  font-size: 13px;
+.quick-tools-option {
   min-height: 35px;
-  overflow-wrap: anywhere;
+  padding-left: 22px;
 }
 .quick-tools-order-header {
   justify-content: space-between;
