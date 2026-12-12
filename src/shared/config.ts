@@ -148,6 +148,19 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     description:
       "게시판 목록 끝에서 한 번에 추가로 표시할 일반 게시글 수입니다.",
   },
+  TWITCH_REWARD_CHECK_ENABLED: {
+    key: "twitchRewardCheckEnabled",
+    name: "Twitch Reward Check",
+    category: "Game",
+    description:
+      "카카오게임즈 계정의 트위치 드롭스 보상을 자동으로 확인합니다.",
+  },
+  TWITCH_REWARD_CHECK_MODE: {
+    key: "twitchRewardCheckMode",
+    name: "Twitch Reward Check Mode",
+    category: "Game",
+    description: "트위치 드롭스 보상을 확인할 시점입니다.",
+  },
   PROCESS_WATCH_MODE: {
     key: "processWatchMode",
     name: "Game Process Watch Mode",
@@ -342,6 +355,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
   quickToolIds: [...DEFAULT_QUICK_TOOLS],
   eventNotifications: normalizeEventPreferences(undefined),
+  twitchRewardCheckEnabled: false,
+  twitchRewardCheckMode: "periodic",
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,
   skipDaumGameStarterUac: false,

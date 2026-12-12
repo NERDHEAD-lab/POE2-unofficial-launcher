@@ -59,6 +59,12 @@ vi.mock("../services/NewsScheduleService", () => ({
   },
 }));
 
+vi.mock("../services/TwitchRewardService", () => ({
+  TwitchRewardService: class {
+    readonly id = "TwitchRewardService";
+  },
+}));
+
 describe("initializeCoreServices", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -84,6 +90,7 @@ describe("initializeCoreServices", () => {
       "EventNotificationService",
       "ScheduledTasksService",
       "NewsScheduleService",
+      "TwitchRewardService",
     ]);
     expect(serviceManager.initAll).toHaveBeenCalledOnce();
     expect(result.processWatcher).toBe(processWatcher);

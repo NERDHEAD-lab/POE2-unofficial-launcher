@@ -45,6 +45,11 @@ import { StartPoe1KakaoHandler } from "./handlers/StartPoe1KakaoHandler";
 import { StartPoe2KakaoHandler } from "./handlers/StartPoe2KakaoHandler";
 import { StartPoeGggHandler } from "./handlers/StartPoeGggHandler";
 import { SystemWakeUpHandler } from "./handlers/SystemWakeUpHandler";
+import {
+  TwitchRewardGameStartHandler,
+  TwitchRewardSettingsDeleteHandler,
+  TwitchRewardSettingsHandler,
+} from "./handlers/TwitchRewardHandler";
 import { UacHandler } from "./handlers/UacHandler";
 import {
   UpdateCheckHandler,
@@ -93,6 +98,9 @@ export const CORE_EVENT_HANDLERS = [
   EventNotificationSettingsDeleteHandler,
   EventNotificationUISyncHandler,
   EventNotificationDismissHandler,
+  TwitchRewardSettingsHandler,
+  TwitchRewardSettingsDeleteHandler,
+  TwitchRewardGameStartHandler,
 ] as const;
 
 export function registerCoreEventHandlers() {

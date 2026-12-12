@@ -180,6 +180,7 @@ import {
   enforceConstraints,
 } from "./utils/window-resolution";
 
+import type { TwitchRewardService } from "./services/TwitchRewardService";
 import type {
   NewsDisplayReport,
   NewsLoadMoreRequest,
@@ -1530,6 +1531,9 @@ ipcMain.on("admin:relaunch", () => relaunchAsAdmin());
 
 ipcMain.handle("session:logout", async () => {
   try {
+    serviceManager
+      .get<TwitchRewardService>("TwitchRewardService")
+      ?.loginRequired();
     // 1. Reset Context
     gameSessionTracker.clear();
     pendingLoginUrls.delete("Kakao Games"); // Clear pending redirects for this service
@@ -1942,6 +1946,9 @@ ipcMain.on(
     if (!acceptsKakaoPage(event, documentId, "kakao:login-required", data?.url))
       return;
     logger.log("[Account] Login required for Kakao.");
+    serviceManager
+      .get<TwitchRewardService>("TwitchRewardService")
+      ?.loginRequired();
 
     // If URL is provided during validation failure, 'keep' it for later
     if (data?.url) {

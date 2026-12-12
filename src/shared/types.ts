@@ -79,6 +79,8 @@ export interface AppConfig {
   newsKeywordPreferences: NewsKeywordPreferences;
   quickToolIds: string[];
   eventNotifications: EventNotificationPreferences;
+  twitchRewardCheckEnabled: boolean;
+  twitchRewardCheckMode: "periodic" | "game-start";
   /**
    * - "resource-saving": Optimization Mode (Background Scan OFF)
    * - "always-on": High Performance Mode (Background Scan ON)
