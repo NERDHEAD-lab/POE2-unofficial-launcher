@@ -50,6 +50,9 @@ vi.mock("electron-store", () => ({
       if (!fixture.disk.has(options.name))
         fixture.disk.set(options.name, structuredClone(options.defaults));
     }
+    get store() {
+      return structuredClone(fixture.disk.get(this.options.name));
+    }
     get(key: string) {
       return structuredClone(fixture.disk.get(this.options.name)?.[key]);
     }
@@ -250,6 +253,180 @@ describe("scheduled news and Windows keyword notifications", () => {
         body: expect.stringContaining("after enabling"),
       }),
     );
+  });
+
+  it("keeps each selection's original due time and keyword baseline on warm round trips", async () => {
+    headlines = [thread(101, "Twitch Drops already seen")];
+    await start();
+    const swap = async (next: typeof globalPoe1 | typeof koreanPoe1) => {
+      Object.assign(settings, next);
+      scheduledNews.settingsChanged();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await vi.advanceTimersByTimeAsync(5000);
+    await swap(koreanPoe1);
+    fetchBoard.mockClear();
+    headlines.unshift(thread(102, "Twitch Drops since last check"));
+    await swap(globalPoe1);
+    await swap(koreanPoe1);
+    await swap(globalPoe1);
+    await vi.advanceTimersByTimeAsync(NEWS_REFRESH_INTERVAL - 5001);
+    expect(fetchBoard).not.toHaveBeenCalled();
+    expect(fixture.show).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fixture.show).toHaveBeenCalledOnce();
+    expect(fixture.show.mock.calls[0][0].body).toContain("since last check");
+    await tick();
+    expect(fixture.show).toHaveBeenCalledOnce();
+  });
+
+  it("reuses the game's baseline when a temporary keyword is removed while away", async () => {
+    const list = vi.fn<CommunityReader["list"]>(async (url) => ({
+      url,
+      rows: [],
+      next: null,
+    }));
+    news = new NewsService({ list, article: vi.fn() });
+    resetSchedule();
+    await start();
+    settings.game = "POE2";
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(201);
+    expect(list).toHaveBeenCalled();
+    settings.preferences.keywords.push("temporary");
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    settings.preferences.keywords.pop();
+    scheduledNews.settingsChanged();
+    list.mockClear();
+    fetchBoard.mockClear();
+    settings.game = "POE1";
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchBoard).not.toHaveBeenCalled();
+    settings.game = "POE2";
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("skips a brief POE2 visit, shares its running poll on return and lets a new service prime immediately", async () => {
+    const delayed = Promise.withResolvers<void>();
+    const list = vi.fn<CommunityReader["list"]>(async (url) => {
+      await delayed.promise;
+      return { url, rows: [], next: null };
+    });
+    news = new NewsService({ list, article: vi.fn() });
+    resetSchedule();
+    await start();
+    news.setActive(true, globalPoe1);
+    const select = (
+      game: "POE1" | "POE2",
+      service: "GGG" | "Kakao Games" = "GGG",
+    ) => {
+      Object.assign(settings, { game, service });
+      scheduledNews.settingsChanged();
+    };
+    select("POE2");
+    await vi.advanceTimersByTimeAsync(199);
+    select("POE1");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(list).not.toHaveBeenCalled();
+    select("POE2");
+    await vi.advanceTimersByTimeAsync(201);
+    expect(list).toHaveBeenCalledTimes(2);
+    fetchBoard.mockClear();
+    select("POE1", "Kakao Games");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchBoard).toHaveBeenCalled();
+    select("POE2");
+    await vi.advanceTimersByTimeAsync(210);
+    delayed.resolve();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fixture.show).not.toHaveBeenCalled();
+  });
+
+  it("starts manual refresh during the grace period and uses it as the first silent poll", async () => {
+    const list = vi.fn<CommunityReader["list"]>(async (url) => ({
+      url,
+      rows: [],
+      next: null,
+    }));
+    news = new NewsService({ list, article: vi.fn() });
+    resetSchedule();
+    await start();
+    settings.game = "POE2";
+    scheduledNews.settingsChanged();
+    const manual = news.refreshAllNews();
+    expect(list).toHaveBeenCalled();
+    await manual;
+    list.mockClear();
+    await vi.advanceTimersByTimeAsync(210);
+    expect(list).not.toHaveBeenCalled();
+    expect(fixture.show).not.toHaveBeenCalled();
+  });
+
+  it("accepts an immediate page request on a warm POE2 visit with only the disk cache", async () => {
+    const list = vi.fn<CommunityReader["list"]>(async (url) => ({
+      url,
+      rows: [],
+      next: null,
+    }));
+    settings.preferences.notify = false;
+    const saved = fixture.disk.get("news-cache")!;
+    saved.items = {
+      "GGG-POE2-patch-notes": [
+        {
+          id: "forum:ggg:9222",
+          title: "old",
+          link: "https://www.pathofexile.com/forum/view-thread/9222",
+          date: "today",
+          type: "patch-notes",
+        },
+      ],
+    };
+    saved.lastUpdatedAt = Object.fromEntries(
+      ["notice", "patch-notes", "events"].map((board) => [
+        "GGG-POE2-" + board,
+        Date.now(),
+      ]),
+    );
+    news = new NewsService({ list, article: vi.fn() });
+    resetSchedule();
+    await start();
+    news.setActive(true, globalPoe1);
+    await news.refreshDue();
+    settings.game = "POE2";
+    scheduledNews.settingsChanged();
+    const view = selection();
+    expect(
+      await news.loadMore({
+        ...patch,
+        game: "POE2",
+        generation: view.generation,
+        selectionRevision: view.selectionRevision,
+        boardRevision: view.boards["patch-notes"].revision,
+        target: 15,
+      }),
+    ).toBe(true);
+    expect(list).toHaveBeenCalledOnce();
+  });
+
+  it("does not carry a cancelled first poll onto a warm selection", async () => {
+    await start();
+    fetchBoard.mockClear();
+    Object.assign(settings, koreanPoe1);
+    scheduledNews.settingsChanged();
+    Object.assign(settings, globalPoe1);
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchBoard).not.toHaveBeenCalled();
+    Object.assign(settings, koreanPoe1);
+    scheduledNews.settingsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchBoard).toHaveBeenCalled();
+    expect(fixture.show).not.toHaveBeenCalled();
   });
 
   it("alerts once for a new official identity shared by two boards and retries an explicit Windows failure", async () => {

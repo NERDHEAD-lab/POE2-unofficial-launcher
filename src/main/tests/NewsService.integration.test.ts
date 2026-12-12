@@ -8,7 +8,10 @@ vi.mock("electron-store", () => {
     default: class {
       data: Record<string, unknown> = {};
       constructor(options: { defaults?: Record<string, unknown> }) {
-        this.data = options.defaults || {};
+        this.data = structuredClone(options.defaults || {});
+      }
+      get store() {
+        return structuredClone(this.data);
       }
       get(key: string) {
         return this.data[key];

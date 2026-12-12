@@ -6,6 +6,7 @@ import {
   NEWS_BOARD_LABELS,
   NEWS_INITIAL_COUNT,
   NEWS_LOAD_MORE_COUNT,
+  NEWS_SELECTION_DELAY_MS,
   getNewsBoardUrl,
   normalizeNewsCount,
 } from "../../../shared/news-config";
@@ -39,7 +40,10 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
   onItemClick,
   visibilityBlocked,
 }) => {
-  const [snapshot, setSnapshot] = useState<NewsViewSnapshot>();
+  const scope = activeGame + "-" + serviceChannel;
+  const [snapshots, setSnapshots] = useState<Record<string, NewsViewSnapshot>>(
+    {},
+  );
   const keywords = useMemo(
     () => normalizeNewsKeywordPreferences(keywordPreferences),
     [keywordPreferences],
@@ -65,6 +69,18 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
       }) satisfies Record<NewsSource["category"], NewsSource>,
     [activeGame, serviceChannel],
   );
+  const [loadedSources, setLoadedSources] = useState<typeof sources>();
+  const [settledSources, setSettledSources] = useState(sources);
+  const deferFill = activeGame === "POE2" && settledSources !== sources;
+
+  useEffect(() => {
+    if (!deferFill || loadedSources !== sources) return;
+    const timer = setTimeout(
+      () => setSettledSources(sources),
+      NEWS_SELECTION_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [deferFill, loadedSources, sources]);
 
   useEffect(() => {
     let disposed = false;
@@ -82,9 +98,12 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
           view.game === activeGame &&
           view.service === serviceChannel
         ) {
-          setSnapshot((previous) =>
-            previous && previous.revision > view.revision ? previous : view,
-          );
+          setLoadedSources(sources);
+          setSnapshots((previous) => {
+            const cached = previous[scope];
+            if (cached && cached.revision > view.revision) return previous;
+            return { ...previous, [scope]: view };
+          });
         }
       } catch {
         // Keep the last known snapshot during an IPC interruption.
@@ -96,12 +115,11 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
       disposed = true;
       unsubscribe();
     };
-  }, [activeGame, serviceChannel]);
+  }, [activeGame, serviceChannel, scope, sources]);
 
-  const view =
-    snapshot?.game === activeGame && snapshot.service === serviceChannel
-      ? snapshot
-      : undefined;
+  const view = snapshots[scope];
+  // Cached titles may be shown right away. Reads and paging need a fresh activation.
+  const current = loadedSources === sources ? view : undefined;
   const firstCount = normalizeNewsCount(initialCount, NEWS_INITIAL_COUNT);
   const nextCount = normalizeNewsCount(loadMoreCount, NEWS_LOAD_MORE_COUNT);
   const renderSection = (
@@ -121,8 +139,9 @@ const NewsDashboard: React.FC<NewsDashboardProps> = ({
         initialCount={firstCount}
         loadMoreCount={nextCount}
         keywordPreferences={keywords}
-        visibilityEnabled={!!view && !visibilityBlocked}
-        newsView={view}
+        visibilityEnabled={!!current && !visibilityBlocked}
+        deferInitialLoad={deferFill}
+        newsView={current}
         source={source}
       />
     );

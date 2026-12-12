@@ -6,6 +6,7 @@ export const NEWS_INITIAL_COUNT = 15;
 export const NEWS_LOAD_MORE_COUNT = 5;
 export const NEWS_MAX_BATCH_COUNT = 100;
 export const NEWS_REFRESH_INTERVAL = 1000 * 60 * 30;
+export const NEWS_SELECTION_DELAY_MS = 200;
 
 export function normalizeNewsCount(value: unknown, fallback: number): number {
   return typeof value === "number" &&

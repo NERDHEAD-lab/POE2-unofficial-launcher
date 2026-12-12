@@ -40,15 +40,25 @@ const selectionKey = ({ game, service }: NewsSelection) =>
 const articleKey = (item: NewsItem) =>
   FORWARDED_FORUM_POSTS[item.id] ?? item.id;
 
+class SelectionBaseline {
+  primed = new Set<string>();
+  readonly feeds = new Map<string, FeedBaseline>();
+  landing?: { checkedAt: number; keywords: Set<string> };
+  readonly pendingLanding = new Map<string, LandingPublicationLookup>();
+
+  constructor(
+    readonly startedAt: number,
+    public token: number,
+  ) {}
+}
+
 export class NewsKeywordMonitor {
   private selection = "";
   private active = false;
-  private startedAt = 0;
   private keywords = new Map<string, string>();
   private revision = 0;
-  private feeds = new Map<string, FeedBaseline>();
-  private landing?: { checkedAt: number; keywords: Set<string> };
-  private pendingLanding = new Map<string, LandingPublicationLookup>();
+  private readonly baselines = new Map<string, SelectionBaseline>();
+  private current = new SelectionBaseline(0, 0);
 
   constructor(
     private readonly readSeen: (scope: string) => string[],
@@ -65,44 +75,51 @@ export class NewsKeywordMonitor {
     const nextKeywords = new Map(
       preferences.keywords.map((word) => [newsKeywordKey(word), word]),
     );
-    const termsChanged =
-      nextKeywords.size !== this.keywords.size ||
-      [...nextKeywords.keys()].some((key) => !this.keywords.has(key));
-    const needsBaseline =
-      active &&
-      (nextSelection !== this.selection ||
-        !this.active ||
-        [...nextKeywords.keys()].some((key) => !this.keywords.has(key)));
-    if (nextSelection !== this.selection || active !== this.active) {
-      this.feeds.clear();
-      this.landing = undefined;
-      this.pendingLanding.clear();
-      this.startedAt = now;
-      this.revision++;
-    } else if (termsChanged) {
-      this.revision++;
-      // Only newly registered terms need another silent observation.
-      for (const baseline of this.feeds.values()) {
-        baseline.keywords = new Set(
-          [...baseline.keywords].filter((key) => nextKeywords.has(key)),
-        );
+    const added = [...nextKeywords.keys()].some(
+      (key) => !this.keywords.has(key),
+    );
+    const termsChanged = added || nextKeywords.size !== this.keywords.size;
+    if (!active) {
+      this.baselines.clear();
+    } else {
+      if (termsChanged) {
+        // A removed term must not inherit an old boundary when added again.
+        for (const state of this.baselines.values()) {
+          state.token = ++this.revision;
+          for (const key of state.primed)
+            if (!nextKeywords.has(key)) state.primed.delete(key);
+          for (const baseline of [...state.feeds.values(), state.landing]) {
+            if (!baseline) continue;
+            for (const key of baseline.keywords)
+              if (!nextKeywords.has(key)) baseline.keywords.delete(key);
+          }
+          for (const [id, lookup] of state.pendingLanding) {
+            lookup.matches = lookup.matches.filter((label) =>
+              nextKeywords.has(newsKeywordKey(label)),
+            );
+            if (!lookup.matches.length) state.pendingLanding.delete(id);
+          }
+        }
       }
-      if (this.landing) {
-        this.landing.keywords = new Set(
-          [...this.landing.keywords].filter((key) => nextKeywords.has(key)),
-        );
-      }
-      for (const [id, lookup] of this.pendingLanding) {
-        lookup.matches = lookup.matches.filter((label) =>
-          nextKeywords.has(newsKeywordKey(label)),
-        );
-        if (!lookup.matches.length) this.pendingLanding.delete(id);
-      }
+      this.current =
+        this.baselines.get(nextSelection) ??
+        new SelectionBaseline(now, ++this.revision);
+      this.baselines.set(nextSelection, this.current);
     }
     this.selection = nextSelection;
     this.active = active;
     this.keywords = nextKeywords;
-    return needsBaseline;
+  }
+
+  get pendingBaseline(): number | undefined {
+    return this.active && this.current.primed.size !== this.keywords.size
+      ? this.current.token
+      : undefined;
+  }
+
+  finishBaseline(token: number) {
+    if (this.accepts(token))
+      this.current.primed = new Set(this.keywords.keys());
   }
 
   get enabled(): boolean {
@@ -111,18 +128,18 @@ export class NewsKeywordMonitor {
 
   capture(source: NewsSource): number | undefined {
     return this.active && selectionKey(source) === this.selection
-      ? this.revision
+      ? this.current.token
       : undefined;
   }
 
   accepts(token: number): boolean {
-    return this.active && token === this.revision;
+    return this.active && token === this.current.token;
   }
 
   boundary(token: number, source: NewsSource, feedId: string) {
     if (!this.accepts(token) || selectionKey(source) !== this.selection)
       return undefined;
-    return this.feeds.get(JSON.stringify([source.category, feedId]));
+    return this.current.feeds.get(JSON.stringify([source.category, feedId]));
   }
 
   observe(token: number, heads: NewsFeedHead[]): NewsObservation {
@@ -141,13 +158,13 @@ export class NewsKeywordMonitor {
         continue;
       }
       const key = JSON.stringify([source.category, feedId]);
-      const baseline = this.feeds.get(key);
+      const baseline = this.current.feeds.get(key);
       const watched = baseline
         ? [...this.keywords].flatMap(([term, label]) =>
             baseline.keywords.has(term) ? [label] : [],
           )
         : [];
-      let latest = baseline?.newest ?? this.startedAt;
+      let latest = baseline?.newest ?? this.current.startedAt;
       for (const item of items) {
         const date = item.publishedAt;
         if (!/^(?:forum|community):/.test(item.id)) continue;
@@ -170,7 +187,7 @@ export class NewsKeywordMonitor {
       const identities = new Set(
         items.filter(({ isSticky }) => !isSticky).map(articleKey),
       );
-      this.feeds.set(key, {
+      this.current.feeds.set(key, {
         newest: latest,
         keywords: new Set(this.keywords.keys()),
         identities,
@@ -178,25 +195,28 @@ export class NewsKeywordMonitor {
     }
     const lookups: LandingPublicationLookup[] = [];
     for (const { source, items, checkedAt } of landingHeads) {
-      const previous = this.landing;
+      const previous = this.current.landing;
       const watched = [...this.keywords].flatMap(([term, label]) =>
         previous?.keywords.has(term) ? [label] : [],
       );
-      this.landing = {
-        checkedAt: Math.max(checkedAt, previous?.checkedAt ?? this.startedAt),
+      this.current.landing = {
+        checkedAt: Math.max(
+          checkedAt,
+          previous?.checkedAt ?? this.current.startedAt,
+        ),
         keywords: new Set(this.keywords.keys()),
       };
       const current = new Set(items.map(articleKey));
-      for (const id of this.pendingLanding.keys()) {
-        if (!current.has(id)) this.pendingLanding.delete(id);
+      for (const id of this.current.pendingLanding.keys()) {
+        if (!current.has(id)) this.current.pendingLanding.delete(id);
       }
       for (const item of items) {
         const id = articleKey(item);
         if (previouslySeen.has(id)) {
-          this.pendingLanding.delete(id);
+          this.current.pendingLanding.delete(id);
           continue;
         }
-        const pending = this.pendingLanding.get(id);
+        const pending = this.current.pendingLanding.get(id);
         const matches =
           pending?.matches ?? matchNewsKeywords(item.title, watched);
         if (!previous || !matches.length) {
@@ -204,14 +224,15 @@ export class NewsKeywordMonitor {
           continue;
         }
         const notBefore =
-          pending?.notBefore ?? Math.max(previous.checkedAt, this.startedAt);
+          pending?.notBefore ??
+          Math.max(previous.checkedAt, this.current.startedAt);
         const original = official.get(id);
         if (original?.publishedAt !== undefined) {
-          this.pendingLanding.delete(id);
+          this.current.pendingLanding.delete(id);
           if (original.publishedAt >= notBefore && !alerts.has(id))
             alerts.set(id, { item: original, source, matches });
         } else if (!pending) {
-          this.pendingLanding.set(id, {
+          this.current.pendingLanding.set(id, {
             source,
             item,
             matches,
@@ -225,15 +246,16 @@ export class NewsKeywordMonitor {
     if (landingHeads.length) {
       const available =
         MAX_LANDING_LOOKUPS_PER_POLL -
-        [...this.pendingLanding.values()].filter(({ inFlight }) => inFlight)
-          .length;
-      for (const [id, pending] of [...this.pendingLanding]) {
+        [...this.current.pendingLanding.values()].filter(
+          ({ inFlight }) => inFlight,
+        ).length;
+      for (const [id, pending] of [...this.current.pendingLanding]) {
         if (pending.inFlight || lookups.length >= available) continue;
         pending.inFlight = true;
         lookups.push(pending);
         // Rotate failures behind the remaining candidates for the next poll.
-        this.pendingLanding.delete(id);
-        this.pendingLanding.set(id, pending);
+        this.current.pendingLanding.delete(id);
+        this.current.pendingLanding.set(id, pending);
       }
     }
     return { alerts: [...alerts.values()], lookups };
@@ -248,14 +270,14 @@ export class NewsKeywordMonitor {
     const id = articleKey(lookup.item);
     if (
       !this.accepts(token) ||
-      this.pendingLanding.get(id) !== lookup ||
+      this.current.pendingLanding.get(id) !== lookup ||
       publishedAt === undefined ||
       !Number.isFinite(publishedAt)
     )
       return undefined;
     const previouslySeen = new Set(this.readSeen(this.selection));
     if (!previouslySeen.has(id)) this.saveSeen(previouslySeen, new Set([id]));
-    this.pendingLanding.delete(id);
+    this.current.pendingLanding.delete(id);
     if (previouslySeen.has(id)) return undefined;
     if (publishedAt < lookup.notBefore) return undefined;
     return {

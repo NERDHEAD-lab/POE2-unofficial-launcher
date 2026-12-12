@@ -287,6 +287,104 @@ describe("news title display reports", () => {
     );
   });
 
+  it("shows cached titles on return without reusing the previous paging or read activation", async () => {
+    const pending = Promise.withResolvers<NewsViewSnapshot>();
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...view,
+        boards: { ...view.boards, notice: { ...finished, hasMore: true } },
+      })
+      .mockResolvedValueOnce({ ...view, game: "POE1", notices: [] })
+      .mockReturnValueOnce(pending.promise);
+    window.electronAPI = {
+      reportNewsDisplayed: report,
+      getNewsView: load,
+      loadMoreNews: vi.fn().mockResolvedValue(true),
+      onNewsUpdated: () => () => {},
+    } as unknown as typeof window.electronAPI;
+    const show = (game: "POE1" | "POE2") =>
+      act(async () =>
+        root.render(
+          <NewsDashboard
+            activeGame={game}
+            serviceChannel="GGG"
+            openMode="modal"
+            onItemClick={vi.fn()}
+            initialCount={15}
+            loadMoreCount={5}
+            visibilityBlocked={false}
+          />,
+        ),
+      );
+    await show("POE2");
+    await show("POE1");
+    expect(container.textContent).not.toContain("visible");
+    vi.mocked(window.electronAPI.loadMoreNews).mockClear();
+    const count = observers.length;
+    await show("POE2");
+    expect(container.textContent).toContain("visible");
+    expect(window.electronAPI.loadMoreNews).not.toHaveBeenCalled();
+    expect(observers).toHaveLength(count);
+    await act(async () =>
+      pending.resolve({ ...view, revision: view.revision + 1, notices: [] }),
+    );
+    expect(container.textContent).not.toContain("visible");
+  });
+
+  it("only fills a sparse cached POE2 board after the user stays on that selection", async () => {
+    vi.useFakeTimers();
+    try {
+      const more = vi.fn().mockResolvedValue(true);
+      window.electronAPI = {
+        reportNewsDisplayed: report,
+        loadMoreNews: more,
+        onNewsUpdated: () => () => {},
+        getNewsView: async (game: string) => ({
+          ...view,
+          game,
+          notices: game === "POE2" ? view.notices.slice(0, 1) : [],
+          boards: {
+            ...view.boards,
+            notice: { revision: 0, hasMore: true, failed: false },
+          },
+        }),
+      } as unknown as typeof window.electronAPI;
+      const show = (game: "POE1" | "POE2") =>
+        act(async () =>
+          root.render(
+            <NewsDashboard
+              activeGame={game}
+              serviceChannel="GGG"
+              openMode="modal"
+              onItemClick={vi.fn()}
+              initialCount={15}
+              loadMoreCount={5}
+              visibilityBlocked={false}
+            />,
+          ),
+        );
+      await show("POE1");
+      await show("POE2");
+      expect(container.textContent).toContain("visible");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(199);
+      });
+      await show("POE1");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(more).not.toHaveBeenCalled();
+      await show("POE2");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(more).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the newest Main snapshot when cache requests return in reverse order", async () => {
     const pending: Array<(value: NewsViewSnapshot) => void> = [];
     let updated = () => {};

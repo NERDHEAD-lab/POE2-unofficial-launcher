@@ -20,11 +20,7 @@ interface GameSelectorProps {
 }
 
 type InteractionState =
-  | "IDLE"
-  | "DRAGGING"
-  | "THROWING"
-  | "SNAPPING"
-  | "ANIMATING";
+  "IDLE" | "DRAGGING" | "THROWING" | "SNAPPING" | "ANIMATING";
 
 // --- Helper: State Logger ---
 const logStateChange = (oldState: string, newState: string) => {
@@ -276,13 +272,14 @@ const GameSelector: React.FC<GameSelectorProps> = ({
         newPhase += 1;
       }
 
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         setIsAnimating(true);
         setRenderPhase(getCyclicPhase(newPhase));
         phaseRef.current = newPhase;
         velocityRef.current = 0;
         changeState("ANIMATING");
       });
+      return () => cancelAnimationFrame(frame);
     }
   }, [activeGame]);
 
