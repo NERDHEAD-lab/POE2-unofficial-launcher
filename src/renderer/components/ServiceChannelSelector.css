@@ -158,16 +158,11 @@ img.channel-logo[alt="Grinding Gear Games"] {
   overflow: hidden;
 }
 
-.game-folder-button {
-  color: var(--theme-accent, #dfcf99);
-}
-
 .game-folder-button .material-symbols-outlined {
   font-size: 20px;
 }
 
 .game-folder-button:disabled {
-  color: #888;
   opacity: 0.55;
   pointer-events: none;
 }
