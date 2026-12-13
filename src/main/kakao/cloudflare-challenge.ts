@@ -48,6 +48,11 @@ export class KakaoChallengeGate {
   ) {}
 
   setTrigger(id: number, trigger: string | null, parentId?: number) {
+    if (parentId !== undefined && this.retired.has(parentId)) {
+      // A popup may finish opening after its parent task has already failed.
+      this.retired.add(id);
+      return;
+    }
     if (!trigger || !TRIGGERS.has(trigger)) {
       this.remove(id);
       return;
@@ -88,8 +93,69 @@ export class KakaoChallengeGate {
     state.request = undefined;
   }
 
+  ownsDocument(id: number, documentId: number) {
+    return (
+      !this.retired.has(id) &&
+      this.windows.get(id)?.committed.documentId === documentId
+    );
+  }
+
+  launchGame(id: number) {
+    if (this.retired.has(id)) return null;
+    switch (this.windows.get(id)?.trigger) {
+      case "GAME_START_POE1":
+        return "POE1";
+      case "GAME_START_POE2":
+        return "POE2";
+      default:
+        return null;
+    }
+  }
+
+  finishDocument(id: number, documentId: number) {
+    const state = this.windows.get(id);
+    if (!state || state.committed.documentId !== documentId) return;
+    // A late request failure must not restore a completed authentication page.
+    state.committed.documentId = null;
+    state.documentId = null;
+  }
+
+  isRetired(id: number) {
+    return this.retired.has(id);
+  }
+
+  /** Caller has verified that the same security-center frame survived an external launch. */
+  restoreUnsentNavigation(id: number, documentId: number) {
+    const state = this.windows.get(id);
+    if (
+      !state ||
+      state.request ||
+      state.documentId !== null ||
+      state.committed.documentId !== documentId ||
+      this.retired.has(id) ||
+      this.taskBlocked(id)
+    )
+      return false;
+    state.documentId = documentId;
+    return true;
+  }
+
+  retireTask(id: number) {
+    // Keep membership until the next binding so reused roots retire their old popups.
+    for (const member of this.taskMembers(id)) {
+      const state = this.windows.get(member)!;
+      this.retired.add(member);
+      state.request = undefined;
+      this.cancelReveal(state);
+    }
+  }
+
   requestStarted(details: Request) {
-    if (details.resourceType !== "mainFrame") return;
+    if (
+      details.resourceType !== "mainFrame" ||
+      this.retired.has(details.webContentsId ?? -1)
+    )
+      return;
     const state = this.windows.get(details.webContentsId ?? -1);
     if (!state) return;
     state.request = { id: details.id };

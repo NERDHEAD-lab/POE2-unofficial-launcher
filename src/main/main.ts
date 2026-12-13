@@ -96,6 +96,7 @@ import {
   KakaoChallengeGate,
 } from "./kakao/cloudflare-challenge";
 import { isExpectedNavigationAbort } from "./kakao/navigation-error";
+import { SecurityCenterWait } from "./kakao/security-center-wait";
 import {
   createKakaoPageFilter,
   initKakaoSession,
@@ -128,6 +129,10 @@ import {
 } from "./services/register-services";
 import { serviceManager } from "./services/ServiceManager";
 import { themeCacheManager } from "./services/ThemeCacheManager";
+import {
+  getGameStatus,
+  isAutomationWindowDependentStatus,
+} from "./state/GameStatusStore";
 import { getConfig, setupStoreObservers, default as store } from "./store";
 import {
   ACTIVE_GAMES,
@@ -327,6 +332,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     );
   },
   (ids) => {
+    securityWait.resume(ids);
     if (
       suspendedValidationOwner !== null &&
       ids.includes(suspendedValidationOwner) &&
@@ -359,6 +365,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     const successor =
       successorContents && BrowserWindow.fromWebContents(successorContents);
     for (const id of ids) {
+      securityWait.clear(id);
       const wc = webContents.fromId(id);
       const win = wc && BrowserWindow.fromWebContents(wc);
       if (win && !win.isDestroyed()) {
@@ -448,11 +455,53 @@ const acceptsKakaoPage = createKakaoPageFilter(
   logKakaoDiagnostic,
 );
 
+const securityWait = new SecurityCenterWait(kakaoChallengeGate, {
+  active: (gameId) =>
+    !isShutdownRequested() &&
+    !isQuitting &&
+    isAutomationWindowDependentStatus(
+      getGameStatus(gameId, "Kakao Games").status,
+    ),
+  show: (id) => {
+    const wc = webContents.fromId(id);
+    const win = wc && !wc.isDestroyed() && BrowserWindow.fromWebContents(wc);
+    return !!win && !win.isDestroyed() && showAutomationPrompt(win);
+  },
+  report: (gameId, result) => {
+    const failed = result === "failed";
+    if (failed) {
+      logger.error(
+        "[KakaoStartFailure] 카카오게임즈 인증을 완료하지 못했습니다. 다시 시도해 주세요. 문제가 지속되면 공식 홈페이지에서 게임을 실행해 주세요.",
+      );
+    }
+    // Release the button immediately. The existing status handler archives diagnostics.
+    void eventBus.emit<GameStatusChangeEvent>(
+      EventType.GAME_STATUS_CHANGE,
+      appContext,
+      {
+        gameId,
+        serviceId: "Kakao Games",
+        ...(failed
+          ? { status: "error", errorCode: "KAKAO_AUTH_WINDOW_FAILED" }
+          : result === "cancelled"
+            ? { status: "idle" }
+            : {
+                status: "authenticating",
+                authWindowVisible: result === "visible",
+              }),
+      },
+    );
+  },
+});
+
 // [New] Safety Cleanup for Automation Tracking
 app.on("web-contents-created", (_, wc) => {
   wc.on("did-start-navigation", (_event, url, isInPlace, isMainFrame) => {
     const previousDocumentId = kakaoChallengeGate.pageState(wc.id).documentId;
-    if (isMainFrame && !isInPlace) kakaoChallengeGate.beginNavigation(wc.id);
+    if (isMainFrame && !isInPlace) {
+      securityWait.navigating(wc.id, url);
+      kakaoChallengeGate.beginNavigation(wc.id);
+    }
     if (wc.session === session.fromPartition(KAKAO_PARTITION))
       logKakaoDiagnostic(wc.id, "navigation.start", {
         url,
@@ -463,6 +512,14 @@ app.on("web-contents-created", (_, wc) => {
   });
   wc.on("did-navigate", (_event, url) => {
     kakaoChallengeGate.commit(wc.id, url);
+    if (
+      wc.session === session.fromPartition(KAKAO_PARTITION) &&
+      securityWait.commit(wc)
+    ) {
+      // Start at commit even if the renderer never gets to DOMContentLoaded.
+      clearAutomationTimeout();
+      lastActiveAutomationWebContentsId = wc.id;
+    }
     if (wc.session === session.fromPartition(KAKAO_PARTITION))
       logKakaoDiagnostic(wc.id, "navigation.commit", { url });
   });
@@ -493,6 +550,7 @@ app.on("web-contents-created", (_, wc) => {
       logKakaoDiagnostic(wc.id, "navigation.in-page", { url, isMainFrame });
   });
   wc.on("did-stop-loading", () => {
+    securityWait.stopped(wc);
     if (wc.session === session.fromPartition(KAKAO_PARTITION))
       logKakaoDiagnostic(wc.id, "navigation.stopped", { url: wc.getURL() });
   });
@@ -634,8 +692,8 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
     return;
   }
 
-  automationTimeout = setTimeout(async () => {
-    if (isQuitting) return;
+  const timer = setTimeout(async () => {
+    if (isQuitting || timer !== automationTimeout) return;
     if (
       lastActiveAutomationWebContentsId !== null &&
       kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
@@ -684,7 +742,12 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       // [v22] Adjust size with 0.1s delay
       targetWindow.show();
       await resizeToFitContent(targetWindow);
-      if (targetWindow.isDestroyed() || isQuitting) return;
+      if (
+        targetWindow.isDestroyed() ||
+        isQuitting ||
+        timer !== automationTimeout
+      )
+        return;
       targetWindow.center();
       targetWindow.focus();
       targetWindow.moveTop();
@@ -694,7 +757,12 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
         mainWindow,
         debugWindow,
       });
-      if (targetWindow.isDestroyed() || isQuitting) return;
+      if (
+        targetWindow.isDestroyed() ||
+        isQuitting ||
+        timer !== automationTimeout
+      )
+        return;
       // Use native dialog to avoid blocking the renderer thread (v9)
       try {
         const displayUrl = currentUrl.includes("?")
@@ -716,6 +784,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       }
     }
   }, ms);
+  automationTimeout = timer;
 }
 
 const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
@@ -730,6 +799,7 @@ registerGameStatusIpc({
   getAppContext: () => appContext,
   getActiveSessionContext: () => gameSessionTracker.getActiveSessionContext(),
   getWindowContext: (webContentsId) => windowContextMap.get(webContentsId),
+  getKakaoLaunchGame: (id) => kakaoChallengeGate.launchGame(id),
   acceptsPage: (event, documentId) =>
     acceptsKakaoPage(event, documentId, "game-status-update"),
 });
@@ -1707,6 +1777,9 @@ function setNavigationTrigger(
   trigger: string | null | undefined,
   parentId?: number,
 ) {
+  if (trigger && parentId === undefined)
+    securityWait.replacing(webContentsId, trigger);
+  else securityWait.clear(webContentsId);
   if (!trigger) logKakaoDiagnostic(webContentsId, "task.removed");
   if (trigger && parentId === undefined) {
     const wc = webContents.fromId(webContentsId);
@@ -1982,7 +2055,8 @@ ipcMain.on(
   (event, timeoutMs: number, documentId?: number | null) => {
     if (!acceptsKakaoPage(event, documentId, "automation:update-timeout"))
       return;
-    lastActiveAutomationWebContentsId = event.sender.id; // Correctly track the caller
+    if (securityWait.managesTimeout(event.sender.id)) return;
+    lastActiveAutomationWebContentsId = event.sender.id;
     startAutomationTimeout(timeoutMs);
     logger.log(
       `[Automation] Timer updated: ${timeoutMs}ms (Caller: ${event.sender.id})`,
@@ -2018,7 +2092,12 @@ const createHandleWindowOpen =
     isKakao = parentPartition === KAKAO_PARTITION,
   ) =>
   (details: Electron.HandlerDetails) => {
-    if (isKakao && isShutdownRequested()) return { action: "deny" as const };
+    if (
+      isKakao &&
+      (isShutdownRequested() ||
+        kakaoChallengeGate.isRetired(parentWebContentsId))
+    )
+      return { action: "deny" as const };
     logger.log(
       `[Main] Window Open Request: ${details.url} (ParentWC: ${parentWebContentsId}, Partition: ${parentPartition || "default"})`,
     );
@@ -2083,6 +2162,45 @@ function hideAutomationWindow(window: BrowserWindow, reason: string) {
   }
 }
 
+function showAutomationPrompt(window: BrowserWindow): boolean {
+  const id = window.webContents.id;
+  const triggerContext = getNavigationTrigger(id);
+  if (triggerContext === "ACCOUNT_VALIDATION" || isQuitting) return false;
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) window.show();
+  if (window.isDestroyed() || !window.isVisible()) return false;
+  forcedVisibleWindows.add(window.id);
+  logKakaoDiagnostic(id, "visibility.applied", {
+    requestedVisible: true,
+    forcedVisible: true,
+  });
+  const doc = kakaoChallengeGate.pageState(id).documentId;
+  void resizeToFitContent(window)
+    .then(async () => {
+      if (
+        window.isDestroyed() ||
+        isQuitting ||
+        !window.isVisible() ||
+        !forcedVisibleWindows.has(window.id) ||
+        !kakaoChallengeGate.accepts(id, doc)
+      )
+        return;
+      window.center();
+      window.focus();
+      window.moveTop();
+      await dumpAutomationPage(window, {
+        reason: "window-visibility-request",
+        triggerContext: triggerContext ?? undefined,
+        mainWindow,
+        debugWindow,
+      });
+    })
+    .catch((error) =>
+      logger.warn("[Automation] Prompt adjustment failed", error),
+    );
+  return true;
+}
+
 // [IPC] Dynamic Visibility Request from Preload
 ipcMain.on(
   "window-visibility-request",
@@ -2092,8 +2210,12 @@ ipcMain.on(
       receivedDocumentId: documentId ?? null,
       requestedVisible: isVisible,
     });
-    if (!acceptsKakaoPage(event, documentId, "window-visibility-request"))
+    if (!acceptsKakaoPage(event, documentId, "window-visibility-request")) {
+      if (event.senderFrame === event.sender.mainFrame)
+        securityWait.defer(event.sender.id, documentId, isVisible);
       return;
+    }
+    if (isVisible && securityWait.reveal(event.sender.id)) return;
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || window.isDestroyed()) return;
 
@@ -2114,31 +2236,9 @@ ipcMain.on(
         return;
       }
 
-      if (!forcedVisibleWindows.has(window.id)) {
-        forcedVisibleWindows.add(window.id);
-        logger.log(`[Main] Window ${window.id} requested FORCED VISIBILITY.`);
-      }
-
-      if (!window.isVisible()) {
-        window.show();
-      }
-      logKakaoDiagnostic(event.sender.id, "visibility.applied", {
-        requestedVisible: true,
-        forcedVisible: forcedVisibleWindows.has(window.id),
-      });
-      // [v22] Adjust size with 0.1s delay
-      await resizeToFitContent(window);
-      if (window.isDestroyed() || isQuitting) return;
-      window.center();
-      window.focus();
-      window.moveTop();
-      await dumpAutomationPage(window, {
-        reason: "window-visibility-request",
-        triggerContext: triggerContext ?? undefined,
-        mainWindow,
-        debugWindow,
-      });
+      showAutomationPrompt(window);
     } else {
+      securityWait.hidden(event.sender.id);
       if (forcedVisibleWindows.has(window.id)) {
         forcedVisibleWindows.delete(window.id);
         logger.log(`[Main] Window ${window.id} released FORCED VISIBILITY.`);
@@ -3544,6 +3644,7 @@ app.on("browser-window-created", (_, window) => {
     );
     window.webContents.on("will-redirect", preventNavigationDuringShutdown);
     const diagnosticId = window.webContents.id;
+    window.on("hide", () => securityWait.hidden(diagnosticId));
     const diagnosticWindowId = window.id;
     window.on("show", () =>
       logKakaoDiagnostic(diagnosticId, "visibility.observed", {
@@ -3736,6 +3837,12 @@ eventBus.register({
   targetEvent: EventType.GAME_STATUS_CHANGE,
   handle: async (event: GameStatusChangeEvent) => {
     gameSessionTracker.handleStatusChange(event.payload);
+    if (
+      event.payload.serviceId === "Kakao Games" &&
+      !isAutomationWindowDependentStatus(event.payload.status)
+    ) {
+      securityWait.finish(event.payload.gameId);
+    }
     await handleAutomationDumpGameStatus(event.payload);
   },
 });
@@ -3784,6 +3891,7 @@ eventBus.register({
 registerShutdownHandlers(
   (quitting) => {
     isQuitting = quitting;
+    if (quitting) securityWait.clear();
   },
   installDownloadedForRelaunch,
   (saveTrigger, saveResult) =>

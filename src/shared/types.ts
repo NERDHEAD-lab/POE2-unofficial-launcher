@@ -558,6 +558,7 @@ export interface GameStatusState {
   gameId: AppConfig["activeGame"];
   serviceId: AppConfig["serviceChannel"];
   status: RunStatus;
+  authWindowVisible?: boolean;
   errorCode?: string;
   timestamp?: number;
   installPathHealth?: GameInstallPathHealth;

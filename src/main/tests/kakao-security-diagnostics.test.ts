@@ -12,10 +12,10 @@ vi.mock("../utils/preload-logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-async function loadSecurity() {
+async function loadSecurity(blocked = false) {
   vi.mocked(ipcRenderer.invoke).mockImplementation(async (channel) =>
     channel === "kakao:get-page-state"
-      ? { blocked: false, documentId: 7 }
+      ? { blocked, documentId: blocked ? null : 7 }
       : "GAME_START_POE2",
   );
   let ready: (() => Promise<void>) | undefined;
@@ -25,6 +25,13 @@ async function loadSecurity() {
   await import("../kakao/preload");
   await ready?.();
   await vi.advanceTimersByTimeAsync(0);
+  return async () => {
+    blocked = false;
+    vi.mocked(ipcRenderer.on).mock.calls.find(
+      ([channel]) => channel === "kakao:page-resumed",
+    )?.[1]({} as Electron.IpcRendererEvent);
+    await vi.advanceTimersByTimeAsync(0);
+  };
 }
 function records() {
   return vi.mocked(logger.log).mock.calls.flatMap(([content]) => {
@@ -41,6 +48,7 @@ describe("Security Center diagnostics preserve automation", () => {
     document.body.innerHTML = "<p>SECRET unknown page</p>";
   });
   afterEach(async () => {
+    window.history.replaceState({}, "", "/auth");
     await vi.advanceTimersByTimeAsync(11000);
     vi.clearAllTimers();
     vi.restoreAllMocks();
@@ -59,7 +67,7 @@ describe("Security Center diagnostics preserve automation", () => {
     );
     expect(ipcRenderer.send).toHaveBeenCalledWith(
       "automation:update-timeout",
-      -1,
+      30000,
       7,
     );
     await vi.advanceTimersByTimeAsync(7999);
@@ -87,6 +95,39 @@ describe("Security Center diagnostics preserve automation", () => {
     );
     expect(JSON.stringify(records())).not.toContain("SECRET");
   });
+  it("does not impose the hidden authentication deadline on a Starter installation", async () => {
+    window.history.replaceState({}, "", "/popup/install_kakaogamesstarter");
+    await loadSecurity();
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "automation:update-timeout",
+      -1,
+      7,
+    );
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "window-visibility-request",
+      true,
+      7,
+    );
+  });
+  it("starts a deferred prompt immediately on recovery without dispatching twice", async () => {
+    document.body.innerHTML = '<input class="device-name__input" />';
+    const resume = await loadSecurity(true);
+    expect(ipcRenderer.send).not.toHaveBeenCalledWith(
+      "window-visibility-request",
+      true,
+      7,
+    );
+    await resume();
+    await resume();
+    expect(
+      vi
+        .mocked(ipcRenderer.send)
+        .mock.calls.filter(
+          ([channel, visible]) =>
+            channel === "window-visibility-request" && visible,
+        ),
+    ).toEqual([["window-visibility-request", true, 7]]);
+  });
   it("records PC info and user-required state changes with bounded repeated mutation logs", async () => {
     document.body.innerHTML = '<a ganame="PC정보수집안내_확인_버튼">확인</a>';
     await loadSecurity();
@@ -101,6 +142,11 @@ describe("Security Center diagnostics preserve automation", () => {
     document.body.innerHTML =
       '<input class="device-name__input" value="SECRET" />';
     await vi.advanceTimersByTimeAsync(0);
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "window-visibility-request",
+      true,
+      7,
+    );
     expect(records()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
