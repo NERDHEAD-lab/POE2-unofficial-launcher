@@ -1214,6 +1214,178 @@ describe("NewsService", () => {
     });
   });
 
+  it("shares one retry sequence for a recovering community page and never alerts on intermediate errors", async () => {
+    list
+      .mockRejectedValueOnce(
+        Object.assign(new Error("private-url"), {
+          code: "ERR_CONNECTION_RESET",
+        }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error("private-url"), { name: "TimeoutError" }),
+      );
+    const notice = service.fetchNewsList("POE2", "GGG", "notice");
+    await vi.advanceTimersByTimeAsync(999);
+    const events = service.fetchNewsList("POE2", "GGG", "events");
+    expect(list).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(list).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all([notice, events]);
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(service.getLastUpdatedAt({ ...gggPoe2, category: "notice" })).toBe(
+      Date.now(),
+    );
+    expect(service.getLastUpdatedAt({ ...gggPoe2, category: "events" })).toBe(
+      Date.now(),
+    );
+    expect(console.error).not.toHaveBeenCalled();
+    const log = getLogHistory()
+      .slice(-12)
+      .map(({ content }) => content)
+      .join("\n");
+    expect(log).toContain("ERR_CONNECTION_RESET");
+    expect(log).not.toContain("private-url");
+  });
+
+  it("aligns staggered automatic deadlines without polling early, then reports one final failure and keeps the cache", async () => {
+    const events = { ...kakaoPoe2, category: "events" } as const;
+    const patch = { ...kakaoPoe2, category: "patch-notes" } as const;
+    const now = Date.now();
+    store.state.lastUpdatedAt = {
+      [key(kakaoNotice)]: now - NEWS_REFRESH_INTERVAL,
+      [key(events)]: now - NEWS_REFRESH_INTERVAL + 12_000,
+      [key(patch)]: now - NEWS_REFRESH_INTERVAL + 61_000,
+    };
+    store.state.items = {
+      [key(kakaoNotice)]: [
+        {
+          id: "community:kakao:911",
+          feedId: "community:announcement",
+          title: "Cached notice",
+          link: "https://poe2.kakaogames.com/community/post/911",
+          type: "notice",
+          date: "2026-12-10",
+        },
+      ],
+    };
+    service = new NewsService({ list, article });
+    list.mockRejectedValue(
+      Object.assign(new Error("private-url"), { name: "TimeoutError" }),
+    );
+    activate(kakaoPoe2);
+    expect(service.nextAutomaticRefreshAt()).toBe(now + 12_000);
+    await vi.advanceTimersByTimeAsync(11_999);
+    await service.refreshDue();
+    expect(list).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const refresh = service.refreshDue();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(console.error).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await refresh;
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(console.error).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE2 카카오게임즈 공지사항: 요청 시간이 초과되었습니다.\nPOE2 카카오게임즈 이벤트: 요청 시간이 초과되었습니다.",
+    );
+    expect(
+      service.getView("POE2", "Kakao Games").notices.map((item) => item.id),
+    ).toContain("community:kakao:911");
+    expect(service.getLastUpdatedAt(kakaoNotice)).toBe(
+      now - NEWS_REFRESH_INTERVAL,
+    );
+    expect(service.nextAutomaticRefreshAt()).toBe(now + 61_000);
+    await service.refreshDue();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it("pauses automatic retries when hidden, but keeps a shared transfer needed by another board", async () => {
+    let events = 0;
+    fetchBoard.mockImplementation(async (url) => {
+      if (String(url).endsWith("/event") && ++events === 1)
+        return new Response(null, { status: 503 });
+      return defaultResponse(String(url));
+    });
+    list.mockRejectedValue(
+      Object.assign(new Error("offline"), {
+        code: "ERR_INTERNET_DISCONNECTED",
+      }),
+    );
+    activate(kakaoPoe2);
+    const automatic = service.refreshDue();
+    await vi.advanceTimersByTimeAsync(100);
+    const other = service.fetchNewsList("POE1", "Kakao Games", "events");
+    expect(events).toBe(1);
+    service.setActive(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    await Promise.all([automatic, other]);
+    expect(events).toBe(2);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(service.getLastUpdatedAt(kakaoNotice)).toBeNull();
+    expect(
+      service.getLastUpdatedAt({ ...kakaoPoe1, category: "events" }),
+    ).not.toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("reopens a cancelled shared page when focus returns before another board finishes", async () => {
+    const patch = Promise.withResolvers<Response>();
+    fetchBoard.mockImplementation(async (url) =>
+      String(url).endsWith("/patch-notes2")
+        ? patch.promise
+        : defaultResponse(String(url)),
+    );
+    let announcements = 0;
+    list.mockImplementation(async (url) => {
+      if (url.includes("/announcement/") && ++announcements === 1)
+        throw Object.assign(new Error("lost"), {
+          code: "ERR_CONNECTION_RESET",
+        });
+      return { rows: [], url, next: null };
+    });
+    activate(kakaoPoe2);
+    const pending = service.refreshDue();
+    await vi.advanceTimersByTimeAsync(100);
+    service.setActive(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(announcements).toBe(1);
+    activate(kakaoPoe2);
+    await vi.advanceTimersByTimeAsync(0);
+    patch.resolve(forum());
+    await pending;
+    expect(announcements).toBe(2);
+    expect(service.getLastUpdatedAt(kakaoNotice)).not.toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each(["automatic", "manual"])(
+    "drops completed errors and pending retries on stop during a %s refresh",
+    async (mode) => {
+      list.mockImplementation(async (url) => {
+        if (url.includes("patch-notes") && url.includes("kakaogames.com"))
+          throw Object.assign(new Error("offline"), {
+            code: "ERR_INTERNET_DISCONNECTED",
+          });
+        throw new Error("private-url");
+      });
+      if (mode === "automatic") activate(kakaoPoe2);
+      const pending =
+        mode === "manual" ? service.refreshAllNews() : service.refreshDue();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(service.getView("POE2", "Kakao Games").boards.notice.failed).toBe(
+        true,
+      );
+      const attempts = list.mock.calls.length;
+      service.stop();
+      await vi.advanceTimersByTimeAsync(3000);
+      await pending;
+      expect(list).toHaveBeenCalledTimes(attempts);
+      expect(console.error).not.toHaveBeenCalled();
+    },
+  );
+
   it("reports one grouped sanitized failure after slower successes and throttles automatic retries", async () => {
     const patch = Promise.withResolvers<Response>();
     let patchPending = true;

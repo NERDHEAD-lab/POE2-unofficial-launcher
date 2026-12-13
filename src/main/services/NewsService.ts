@@ -35,6 +35,11 @@ import {
 } from "./news/news-board";
 import { NewsCache } from "./news/news-cache";
 import {
+  NewsFetchError,
+  newsHttpError,
+  newsRequestError,
+} from "./news/news-request";
+import {
   eventGames,
   forumArticleBody,
   forumArticlePublication,
@@ -94,10 +99,17 @@ type SourceRefreshResult = {
   observation?: { token: number; heads: NewsFeedHead[] };
 };
 type HttpPage = { body: string; url: string };
-type HttpFailure = Pick<Response, "status" | "body" | "url" | "redirected">;
+type PageTransfer<T> = {
+  result: Promise<T>;
+  consumers: Set<() => boolean>;
+  abandoned?: boolean;
+};
 type PageRequests = {
-  http: Map<string, Promise<HttpPage>>;
-  community: Map<string, ReturnType<CommunityReader["list"]>>;
+  http: Map<string, PageTransfer<HttpPage>>;
+  community: Map<
+    string,
+    PageTransfer<Awaited<ReturnType<CommunityReader["list"]>>>
+  >;
 };
 type NewsRefreshBatch = {
   requests: Map<string, Promise<SourceRefreshResult>>;
@@ -110,9 +122,7 @@ type NewsRefreshBatch = {
   cancelled: Set<string>;
 };
 
-class NewsFetchError extends Error {}
-
-const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const REFRESH_GROUP_WINDOW_MS = 60_000;
 const CONTENT_FAILURE = "오프라인 상태이거나 내용을 불러오는 데 실패했습니다.";
 const RECENT_ARTICLE_COUNT = 40;
 const HTTP_HEADERS = {
@@ -571,6 +581,14 @@ export class NewsService {
           return false;
       }
     }
+    // Focus and timer refreshes must agree on the same deadline.
+    if (
+      !context?.force &&
+      !context?.prime &&
+      !this.batches.has(selectionKey({ game, service })) &&
+      this.nextRefreshAt({ game, service }) > Date.now()
+    )
+      return false;
     const sources = NEWS_BOARD_CATEGORIES.map((category) => ({
       game,
       service,
@@ -597,6 +615,7 @@ export class NewsService {
 
   refreshAllNews(): Promise<boolean> {
     if (this.manualRefresh) return this.manualRefresh;
+    const lifetime = this.lifecycleRevision;
     const errors: string[] = [];
     const pages = newPageRequests();
     this.manualRefresh = Promise.all(
@@ -609,6 +628,8 @@ export class NewsService {
       ),
     )
       .then((results) => {
+        if (this.isShuttingDown() || lifetime !== this.lifecycleRevision)
+          return false;
         this.emitUpdated();
         if (errors.length) this.refreshLogger.error(errors.join("\n"));
         return results.some((changed) => changed.size > 0);
@@ -639,15 +660,22 @@ export class NewsService {
       !this.canRefreshAutomatically()
     )
       return null;
-    const selection = this.selectedContext;
+    return this.nextRefreshAt(this.selectedContext);
+  }
+
+  private nextRefreshAt(selection: NewsSelection): number {
     const lastUpdatedAt = this.store.get("lastUpdatedAt") || {};
     const times = NEWS_BOARD_CATEGORIES.map((category) => {
       const key = boardKey({ ...selection, category });
       return Math.max(lastUpdatedAt[key] ?? 0, this.lastFailedAt.get(key) ?? 0);
     });
-    return times.some((time) => !time)
-      ? Date.now()
-      : Math.min(...times) + NEWS_REFRESH_INTERVAL;
+    if (times.some((time) => !time)) return Date.now();
+    // Align nearby boards without polling any of them before its cooldown ends.
+    const cutoff = Math.min(...times) + REFRESH_GROUP_WINDOW_MS;
+    return (
+      Math.max(...times.filter((time) => time <= cutoff)) +
+      NEWS_REFRESH_INTERVAL
+    );
   }
 
   private queueRefresh(
@@ -661,6 +689,7 @@ export class NewsService {
     const scope = selectionKey(selection);
     let batch = this.batches.get(scope);
     if (!batch) {
+      const lifetime = this.lifecycleRevision;
       const created: NewsRefreshBatch = {
         requests: new Map(),
         pending: new Set(),
@@ -668,7 +697,7 @@ export class NewsService {
         completedHeads: new Set(),
         pages: manual?.pages ?? newPageRequests(),
         done: Promise.resolve().then(() =>
-          this.finishRefresh(selection, created),
+          this.finishRefresh(selection, created, lifetime),
         ),
         cancelled: new Set(),
       };
@@ -730,6 +759,7 @@ export class NewsService {
   private async finishRefresh(
     selection: NewsSelection,
     batch: NewsRefreshBatch,
+    lifetime: number,
   ): Promise<Set<string>> {
     let entries: [string, Promise<SourceRefreshResult>][];
     let results: SourceRefreshResult[];
@@ -741,6 +771,8 @@ export class NewsService {
       entries.some(([key, request]) => batch.requests.get(key) !== request)
     );
     this.batches.delete(selectionKey(selection));
+    if (this.isShuttingDown() || lifetime !== this.lifecycleRevision)
+      return new Set();
     const current = this.sameSelection(selection) || !this.selectedContext;
     if (current && (this.selectedContext || !batch.manualErrors))
       this.emitUpdated();
@@ -1100,17 +1132,38 @@ export class NewsService {
   }
 
   private requestPage<T>(
-    batch: Map<string, Promise<T>>,
-    pending: Map<string, Promise<T>>,
+    batch: Map<string, PageTransfer<T>>,
+    pending: Map<string, PageTransfer<T>>,
     url: string,
+    shouldContinue: () => boolean,
     load: () => Promise<T>,
+    kind: "community" | "http",
+    source: NewsSource,
   ) {
-    // Cache responses within a batch, but only share live transfers across batches.
-    return shareRequest(batch, url, () =>
-      shareRequest(pending, url, () =>
-        load().finally(() => pending.delete(url)),
-      ),
-    );
+    // A hidden view can stop needing a page while another board still needs it.
+    let transfer = batch.get(url);
+    if (!transfer || transfer.abandoned) transfer = pending.get(url);
+    if (!transfer) {
+      const consumers = new Set([shouldContinue]);
+      const needed = () => [...consumers].some((active) => active());
+      const result = this.requestWithRetry(
+        load,
+        kind,
+        boardKey(source),
+        needed,
+      ).finally(() => {
+        // Other boards can keep the batch open across a pause and resume.
+        if (transfer && !needed()) transfer.abandoned = true;
+        consumers.clear();
+        pending.delete(url);
+      });
+      transfer = { result, consumers };
+      pending.set(url, transfer);
+    } else if (transfer.consumers.size) {
+      transfer.consumers.add(shouldContinue);
+    }
+    batch.set(url, transfer);
+    return transfer.result;
   }
 
   private async readPage(
@@ -1126,10 +1179,11 @@ export class NewsService {
         requests.community,
         this.pendingPages.community,
         feed.url + ":" + cursor,
+        shouldContinue,
         () => this.community.list(feed.url, Number(cursor)),
-      ).catch(() => {
-        throw new NewsFetchError("공식 커뮤니티 게시판을 불러오지 못했습니다.");
-      });
+        "community",
+        source,
+      );
       page = parseCommunityPage(
         result.rows,
         result.url,
@@ -1147,15 +1201,17 @@ export class NewsService {
         requests.http,
         this.pendingPages.http,
         url,
+        shouldContinue,
         () =>
-          this.fetchWithRetry(
+          this.fetchHttpPage(
             url,
             (target) =>
               new URL(target).origin === new URL(url).origin ||
               (source.service === "Kakao Games" &&
                 isKakaoInspectionUrlString(target)),
-            boardKey(source),
           ),
+        "http",
+        source,
       );
       const maintenance =
         source.service === "Kakao Games"
@@ -1235,12 +1291,15 @@ export class NewsService {
             requests.http,
             this.pendingPages.http,
             item.link,
+            shouldContinue,
             () =>
-              this.fetchWithRetry(
+              this.fetchHttpPage(
                 item.link,
                 (target) =>
                   parseArticleLink(target, source.service)?.id === item.id,
               ),
+            "http",
+            source,
           );
           const article = forumArticleBody(body)[0];
           if (!article)
@@ -1291,61 +1350,56 @@ export class NewsService {
     this.onUpdated?.();
   }
 
-  private async fetchWithRetry(
+  private async requestWithRetry<T>(
+    load: () => Promise<T>,
+    kind: "community" | "http",
+    sourceKey?: string,
+    needed?: () => boolean,
+  ): Promise<T> {
+    const lifetime = this.lifecycleRevision;
+    const stopped = () =>
+      this.isShuttingDown() ||
+      lifetime !== this.lifecycleRevision ||
+      (needed && !needed());
+    const delays = [1000, 2000];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await load();
+      } catch (error) {
+        const failure = newsRequestError(error, kind === "community");
+        const retry =
+          failure.retryable && attempt < delays.length && !stopped();
+        if (sourceKey || retry) {
+          this.logger.warn(
+            `News ${kind} request (${sourceKey ?? "article"}, attempt ${attempt + 1}, ${failure.diagnostic}): ${retry ? "retrying" : "failed"}.`,
+          );
+        }
+        if (!retry) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+        if (stopped()) throw failure;
+      }
+    }
+  }
+
+  private fetchWithRetry(
     url: string,
     allowRedirect: (url: string) => boolean,
-    sourceKey?: string,
   ): Promise<HttpPage> {
-    const maxAttempts = 3;
-    for (let attempt = 1; ; attempt++) {
-      const signal = AbortSignal.timeout(15_000);
-      const result = await this.fetchPublicPage(
-        url,
-        allowRedirect,
-        signal,
-      ).catch((error: unknown) => {
-        if (error instanceof NewsFetchError) return error;
-        const timedOut =
-          signal.aborted ||
-          (error instanceof Error && error.name === "TimeoutError");
-        return new NewsFetchError(
-          timedOut
-            ? "요청 시간이 초과되었습니다."
-            : "네트워크 연결에 실패했습니다.",
-        );
-      });
-      if (result instanceof NewsFetchError) {
-        if (attempt === maxAttempts) throw result;
-      } else if ("status" in result) {
-        const { status } = result;
-        await result.body?.cancel().catch(() => undefined);
-        if (!RETRYABLE_HTTP_STATUSES.has(status) || attempt === maxAttempts) {
-          if (sourceKey && URL.canParse(result.url)) {
-            const host = new URL(result.url).hostname;
-            this.logger.warn(
-              "News board HTTP failure (" +
-                sourceKey +
-                ", HTTP " +
-                status +
-                ", host=" +
-                host +
-                ", redirected=" +
-                result.redirected +
-                ").",
-            );
-          }
-          const reason =
-            status === 403 ? "접근이 거부되었습니다" : "요청이 실패했습니다";
-          throw new NewsFetchError(reason + " (HTTP " + status + ")");
-        }
-      } else {
-        return result;
-      }
+    return this.requestWithRetry(
+      () => this.fetchHttpPage(url, allowRedirect),
+      "http",
+    );
+  }
 
-      this.logger.warn(
-        "Retrying news request (" + attempt + "/" + (maxAttempts - 1) + ").",
-      );
-      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+  private async fetchHttpPage(
+    url: string,
+    allowRedirect: (url: string) => boolean,
+  ): Promise<HttpPage> {
+    const signal = AbortSignal.timeout(15_000);
+    try {
+      return await this.fetchPublicPage(url, allowRedirect, signal);
+    } catch (error) {
+      throw signal.aborted ? signal.reason : error;
     }
   }
 
@@ -1353,7 +1407,7 @@ export class NewsService {
     url: string,
     allowRedirect: (url: string) => boolean,
     signal: AbortSignal,
-  ): Promise<HttpPage | HttpFailure> {
+  ): Promise<HttpPage> {
     let current = url;
     for (let hop = 0; hop <= 3; hop++) {
       const response = await fetch(current, {
@@ -1368,12 +1422,12 @@ export class NewsService {
         return { body: await response.text(), url: final };
       }
       if (![301, 302, 303, 307, 308].includes(response.status)) {
-        return {
-          status: response.status,
-          body: response.body,
-          url: response.url || current,
-          redirected: response.redirected || current !== url,
-        };
+        await response.body?.cancel().catch(() => undefined);
+        const host = URL.parse(response.url || current)?.hostname ?? "unknown";
+        throw newsHttpError(
+          response.status,
+          `, host=${host}, redirected=${response.redirected || current !== url}`,
+        );
       }
       const location = response.headers.get("location");
       const next = location && publicHttpsLink(location, current);
