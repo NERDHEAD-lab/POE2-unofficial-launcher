@@ -941,7 +941,7 @@ export interface ElectronAPI {
   deleteConfig: (key: string) => Promise<void>;
   onScalingModeChange?: (callback: (enabled: boolean) => void) => () => void;
   getPath: (name: string) => Promise<string>;
-  openPath: (path: string) => Promise<void>;
+  openPath: (path: string) => Promise<string>;
   setWindowTitle: (title: string) => void;
   onTitleUpdated: (callback: (title: string) => void) => () => void;
   onTopCenterTitlebarHover: (
