@@ -13,6 +13,7 @@ interface BoardTooltipProps {
   trigger: (descriptionId: string) => ReactNode;
   children: ReactNode;
   className?: string;
+  placement?: "top" | "bottom";
   overflowRef?: RefObject<HTMLElement | null>;
 }
 
@@ -29,6 +30,7 @@ export function BoardTooltip({
   trigger,
   children,
   className = "",
+  placement = "bottom",
   overflowRef,
   ...attributes
 }: BoardTooltipProps) {
@@ -57,15 +59,13 @@ export function BoardTooltip({
       const gap = 10 * scale;
       const left = rect.left + (rect.width - box.width) / 2;
       const below = rect.bottom + gap;
+      const above = rect.top - box.height - gap;
+      const useAbove =
+        (placement === "top" && above >= 8) ||
+        below + box.height > window.innerHeight - 8;
       tip.style.left =
         Math.max(8, Math.min(left, window.innerWidth - box.width - 8)) + "px";
-      tip.style.top =
-        Math.max(
-          8,
-          below + box.height <= window.innerHeight - 8
-            ? below
-            : rect.top - box.height - gap,
-        ) + "px";
+      tip.style.top = Math.max(8, useAbove ? above : below) + "px";
     };
 
     // The top layer escapes the dashboard's clipped scrolling lists.
@@ -85,7 +85,7 @@ export function BoardTooltip({
       window.removeEventListener("blur", dismiss);
       tip.hidePopover();
     };
-  }, [open, overflowRef]);
+  }, [open, overflowRef, placement]);
 
   return (
     <span

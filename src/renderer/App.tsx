@@ -2497,7 +2497,7 @@ function App() {
               <div className="bottom-controls">
                 <div style={{ width: "340px", marginBottom: "4px" }}>
                   <ServiceChannelSelector
-                    channel={config.serviceChannel}
+                    gameStatus={activeGameStatus}
                     onChannelChange={handleChannelChange}
                     onSettingsClick={() => setIsSettingsOpen(true)}
                   />

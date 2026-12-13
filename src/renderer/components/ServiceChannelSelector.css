@@ -26,6 +26,7 @@
 /* Wrapper to isolate Dropdown logic from Settings Button */
 .dropdown-wrapper {
   flex: 1; /* Fills remaining width */
+  min-width: 0;
   position: relative;
   height: 100%;
 }
@@ -139,7 +140,8 @@ img.channel-logo[alt="Grinding Gear Games"] {
   filter: brightness(1.1);
 }
 
-/* Settings Button */
+/* Service channel actions */
+.game-folder-button,
 .settings-button {
   width: 40px; /* Square match for 40px height */
   height: 100%;
@@ -156,10 +158,25 @@ img.channel-logo[alt="Grinding Gear Games"] {
   overflow: hidden;
 }
 
+.game-folder-button {
+  color: var(--theme-accent, #dfcf99);
+}
+
+.game-folder-button .material-symbols-outlined {
+  font-size: 20px;
+}
+
+.game-folder-button:disabled {
+  color: #888;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 .settings-button .material-symbols-outlined {
   transition: transform 0.8s cubic-bezier(0.45, 0, 0.55, 1);
 }
 
+.game-folder-button:enabled:hover,
 .settings-button:hover {
   background-color: rgba(50, 50, 50, 0.9);
   color: var(--theme-accent, #dfcf99);
