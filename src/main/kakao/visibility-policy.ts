@@ -7,12 +7,11 @@ export const USER_REQUIRED_PAGE_REVEAL_DELAY_MS = 1200;
 export const UNHANDLED_PAGE_REVEAL_DELAY_MS = 1200;
 export const DAUM_GAME_LOGIN_REDIRECT_GRACE_MS = 8000;
 export const SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS = 8000;
+export const SECURITY_CENTER_HIDDEN_TIMEOUT_MS = 30000;
 
 export type PageVisibilityMode = "hidden" | "user-required";
 export type SecurityCenterVisibilityState =
-  | "auto-progress"
-  | "user-required"
-  | "unresolved";
+  "auto-progress" | "user-required" | "unresolved";
 
 const KAKAO_LOGIN_ID_INPUT_SELECTORS = [
   'input[name="loginId"]',

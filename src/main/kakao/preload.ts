@@ -12,6 +12,7 @@ import {
   isDaumGameLoginRedirect,
   type PageVisibilityMode,
   DAUM_GAME_LOGIN_REDIRECT_GRACE_MS,
+  SECURITY_CENTER_HIDDEN_TIMEOUT_MS,
   SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS,
   shouldRequestVisibilityOnHandlerMatch,
   shouldRevealUnhandledAutomatedPage,
@@ -993,13 +994,13 @@ const KakaoAuthHandler: PageHandler = {
   },
 };
 
-// 해당 페이지는 동일한 URL에서 다른 페이지를 표시 하는 경우가 있음 (문자 인증, MOTP 등)
-// 따라서 timeoutMs를 -1로 설정하고 observeAndInteract에서 일정 시간이 지나면 오류 없이 화면을 보여주도록 한다.
+// Main owns the hidden deadline and suspends it only after confirming visibility.
 const SecurityCenterHandler: PageHandler = {
   name: "SecurityCenterHandler",
   description: "Security Center / Designated PC",
-  match: (url) => isKakaoSecurityCenterUrl(url),
-  timeoutMs: -1,
+  match: (url) =>
+    isKakaoSecurityCenterUrl(url) && !isKakaoStarterInstallPopupUrl(url),
+  timeoutMs: SECURITY_CENTER_HIDDEN_TIMEOUT_MS,
   triggeredBy: ["GAME_START_POE1", "GAME_START_POE2"],
   execute: (context) => {
     logger.log(`[Handler] Executing ${SecurityCenterHandler.name}`);

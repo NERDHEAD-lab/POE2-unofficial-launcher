@@ -18,6 +18,29 @@ const createContext = (
   }) as unknown as AppContext;
 
 describe("GameSessionTracker", () => {
+  it("unlocks the new game if its window closes after the old authentication is cancelled", () => {
+    const tracker = new GameSessionTracker();
+    const serviceId = "Kakao Games";
+    tracker.handleStatusChange({
+      gameId: "POE2",
+      serviceId,
+      status: "authenticating",
+    });
+    tracker.handleStatusChange({
+      gameId: "POE1",
+      serviceId,
+      status: "preparing",
+    });
+    tracker.handleStatusChange({ gameId: "POE2", serviceId, status: "idle" });
+
+    expect(
+      tracker.getInterruptedResetStatus(createContext(() => false)),
+    ).toMatchObject({
+      interruptedStatus: "preparing",
+      payload: { gameId: "POE1", serviceId, status: "idle" },
+    });
+  });
+
   it("tracks and clears the active automation context", () => {
     const tracker = new GameSessionTracker();
 

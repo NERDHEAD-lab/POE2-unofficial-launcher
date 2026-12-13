@@ -164,7 +164,7 @@ const STATUS_MESSAGES: Record<RunStatus, StatusMessageConfig> = {
   },
   preparing: { message: "실행 절차 준비 중...", timeout: 3000 },
   processing: { message: "실행 절차 진행 중...", timeout: 3000 },
-  authenticating: { message: "지정 PC 확인 중...", timeout: 3000 },
+  authenticating: { message: "지정 PC 확인 중...", timeout: -1 },
   ready: { message: "게임 실행 준비 완료! 잠시 후 실행됩니다.", timeout: 3000 },
   running: { message: "게임 실행 중", timeout: -1 }, // Sticky
   stopping: { message: "게임이 종료되었습니다.", timeout: 0 }, // Shown during transition
@@ -925,7 +925,14 @@ function App() {
     let messageText = config.message;
 
     // Special Case: Error Code Overrides
-    if (status === "error" && activeGameStatus.errorCode) {
+    if (status === "authenticating" && activeGameStatus.authWindowVisible) {
+      messageText = "카카오게임즈 인증을 완료해 주세요.";
+    } else if (
+      status === "error" &&
+      activeGameStatus.errorCode === "KAKAO_AUTH_WINDOW_FAILED"
+    ) {
+      messageText = "인증 창을 열 수 없습니다. 다시 시도해 주세요.";
+    } else if (status === "error" && activeGameStatus.errorCode) {
       messageText = `오류: ${activeGameStatus.errorCode}`;
     }
 
@@ -935,13 +942,20 @@ function App() {
     // clear previous timers handled by useEffect cleanup
 
     // If timeout is defined and positive, set auto-clear
-    if (config.timeout > 0) {
+    if (
+      config.timeout > 0 &&
+      activeGameStatus.errorCode !== "KAKAO_AUTH_WINDOW_FAILED"
+    ) {
       const timer = setTimeout(() => {
         setActiveMessage("");
       }, config.timeout);
       return () => clearTimeout(timer);
     }
-  }, [activeGameStatus.status, activeGameStatus.errorCode]);
+  }, [
+    activeGameStatus.status,
+    activeGameStatus.errorCode,
+    activeGameStatus.authWindowVisible,
+  ]);
 
   // Compute Active Status Message (Context Aware)
   const activeStatusMessage = useMemo(() => {
