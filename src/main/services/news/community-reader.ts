@@ -1,6 +1,11 @@
 import { WebContentsView, session } from "electron";
 
 import {
+  NewsFetchError,
+  NewsNotFoundError,
+  newsHttpError,
+} from "./news-request";
+import {
   parseArticleLink,
   parseNewsDate,
   publicHttpsLink,
@@ -66,7 +71,17 @@ function scrollListDom() {
 
 function readArticleDom() {
   const post = document.querySelector("main .post");
+  // The community shell loads with HTTP 200 even when the post itself is missing.
+  const error = !post
+    ? document
+        .querySelector(".poe2-community .error-section__content")
+        ?.textContent?.trim()
+    : undefined;
   return {
+    missing:
+      error === "찾고 있는 리소스가 존재하지 않거나 제거되었습니다." ||
+      error ===
+        "The resource you are looking for does not exist or has been removed.",
     html: post?.querySelector(".user-content")?.innerHTML ?? "",
     date:
       post
@@ -80,7 +95,13 @@ async function readInCommunityWindow<T>(
   validUrl: (value: string) => boolean,
   read: (contents: Electron.WebContents) => Promise<T>,
 ): Promise<T> {
-  if (!validUrl(url)) throw new Error("Invalid community URL");
+  const invalidUrl = () =>
+    new NewsFetchError(
+      "공식 게시판 주소를 확인할 수 없습니다.",
+      false,
+      "invalid community URL",
+    );
+  if (!validUrl(url)) throw invalidUrl();
   const view = new WebContentsView({
     webPreferences: {
       session: isolatedNewsSession(),
@@ -98,15 +119,30 @@ async function readInCommunityWindow<T>(
     if (!details.isMainFrame || !validUrl(details.url))
       details.preventDefault();
   });
-  contents.on("will-redirect", (details) => {
-    if (!details.isMainFrame || !validUrl(details.url))
-      details.preventDefault();
-  });
-
+  let loaded = false;
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
+    contents.on("will-redirect", (details) => {
+      if (!details.isMainFrame || !validUrl(details.url)) {
+        details.preventDefault();
+        if (details.isMainFrame) reject(invalidUrl());
+      }
+    });
+    // A 403 or 503 can load as an ordinary document with no feed.
+    contents.on("did-navigate", (_event, _url, status) => {
+      if (status >= 400) reject(newsHttpError(status));
+    });
     timer = setTimeout(
-      () => reject(new Error("Community request timed out")),
+      () =>
+        reject(
+          new NewsFetchError(
+            "요청 시간이 초과되었습니다.",
+            true,
+            loaded
+              ? "community content timeout"
+              : "community navigation timeout",
+          ),
+        ),
       TIMEOUT,
     );
   });
@@ -121,8 +157,8 @@ async function readInCommunityWindow<T>(
           "/en" + target.pathname.replace(/^\/(en|kr)(?=\/)/, "");
       }
       await contents.loadURL(target.href);
-      if (!validUrl(contents.getURL()))
-        throw new Error("Invalid community redirect");
+      loaded = true;
+      if (!validUrl(contents.getURL())) throw invalidUrl();
       return read(contents);
     };
     return await Promise.race([deadline, operation()]);
@@ -190,7 +226,11 @@ export const communityReader: CommunityReader = {
     };
     return readInCommunityWindow(url, validUrl, async (contents) => {
       while (!contents.isDestroyed()) {
-        const { html, date } = await evaluate(contents, readArticleDom);
+        const { html, date, missing } = await evaluate(
+          contents,
+          readArticleDom,
+        );
+        if (missing) throw new NewsNotFoundError("게시글을 찾을 수 없습니다.");
         if (html.trim())
           return {
             html,

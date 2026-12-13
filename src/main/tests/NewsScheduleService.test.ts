@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NEWS_REFRESH_INTERVAL } from "../../shared/news-config";
 import { normalizeNewsKeywordPreferences } from "../../shared/news-keywords";
+import { newsHttpError } from "../services/news/news-request";
 import { NewsScheduleService } from "../services/NewsScheduleService";
 import { NewsService } from "../services/NewsService";
 import { ScheduledTasksService } from "../services/ScheduledTasksService";
@@ -450,6 +451,46 @@ describe("scheduled news and Windows keyword notifications", () => {
     expect(fixture.show).toHaveBeenCalledTimes(2);
     await tick();
     expect(fixture.show).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops polling a missing original but checks a new post with the same title", async () => {
+    settings.game = "POE2";
+    settings.service = "Kakao Games";
+    const cards: { category: string; title: string; link: string }[] = [];
+    const card = (id: number) => ({
+      category: "event",
+      title: "Twitch Drops",
+      link: `https://poe2.kakaogames.com/community/post/${id}`,
+    });
+    const article = vi.fn<CommunityReader["article"]>(async (url) => {
+      if (url.endsWith("/4511")) throw newsHttpError(404);
+      return { url, html: "<p>Reposted</p>", publishedAt: Date.now() };
+    });
+    news = new NewsService({
+      list: async (url) => ({ url, rows: [], next: null }),
+      article,
+    });
+    news.init(vi.fn());
+    resetSchedule();
+    fetchBoard.mockImplementation(async (url) =>
+      String(url).endsWith("poe2EaLandingPage")
+        ? Response.json({ news: cards })
+        : forum(),
+    );
+    await start();
+    cards.push(card(4511));
+    await tick();
+    await tick();
+    expect(article).toHaveBeenCalledOnce();
+    expect(fixture.show).not.toHaveBeenCalled();
+
+    cards.push(card(4693));
+    await tick();
+    expect(article.mock.calls.map(([url]) => url)).toEqual([
+      card(4511).link,
+      card(4693).link,
+    ]);
+    expect(fixture.show).toHaveBeenCalledOnce();
   });
 
   it("checks only new matching home cards against the official original and retries missing publication metadata", async () => {
