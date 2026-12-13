@@ -572,6 +572,7 @@ export interface GameInstallPathRegistryAdvisory {
 export interface GameInstallPathHealth {
   installationStatus: GameInstallationStatus;
   checkedAt: number;
+  verifiedPath?: string;
   registryAdvisory?: GameInstallPathRegistryAdvisory;
 }
 

@@ -1171,6 +1171,7 @@ HKEY_CURRENT_USER\\Software\\DaumGames\\POE2
       ).resolves.toEqual({
         installationStatus: "installed",
         checkedAt: 1234,
+        verifiedPath: configPath,
         registryAdvisory: { state: registryState },
       });
     },
@@ -1201,6 +1202,7 @@ HKEY_CURRENT_USER\\Software\\DaumGames\\POE2
       ).resolves.toEqual({
         installationStatus: "installed",
         checkedAt: 5678,
+        verifiedPath: configPath,
       });
     },
   );
@@ -1220,6 +1222,7 @@ HKEY_CURRENT_USER\\Software\\DaumGames\\POE2
     ).resolves.toEqual({
       installationStatus: "installed",
       checkedAt: 9012,
+      verifiedPath: configPath,
     });
     expect(mocks.powershellExecute).not.toHaveBeenCalled();
   });
@@ -1252,6 +1255,30 @@ HKEY_CURRENT_USER\\Software\\DaumGames\\POE2
       });
     },
   );
+
+  it("returns the verified registry folder when a saved path is stale", async () => {
+    const stalePath = String.raw`C:\Old\Path of Exile 2`;
+    const registryPath = String.raw`D:\Games\Path of Exile 2`;
+    mocks.contextProviderGet.mockReturnValue(
+      createContext({
+        "Kakao Games": { POE1: "", POE2: stalePath },
+        GGG: { POE1: "", POE2: "" },
+      }),
+    );
+    mocks.powershellExecute.mockResolvedValue(registryRead(registryPath));
+    mocks.stat.mockImplementation(async (filePath: string) => {
+      if (filePath.startsWith(registryPath)) return { isFile: () => true };
+      throw Object.assign(new Error("missing"), { code: "ENOENT" });
+    });
+
+    await expect(
+      getGameInstallPathHealth("Kakao Games", "POE2", 1234),
+    ).resolves.toEqual({
+      installationStatus: "installed",
+      checkedAt: 1234,
+      verifiedPath: registryPath,
+    });
+  });
 
   it("selects the primary Kakaogames candidate when both candidates are valid", async () => {
     const primaryPath = String.raw`C:\Games\Path of Exile 2`;
