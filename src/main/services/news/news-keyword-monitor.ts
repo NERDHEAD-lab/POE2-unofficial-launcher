@@ -26,6 +26,7 @@ export interface LandingPublicationLookup {
   matches: string[];
   notBefore: number;
   inFlight: boolean;
+  missing?: boolean;
 }
 
 interface NewsObservation {
@@ -250,7 +251,8 @@ export class NewsKeywordMonitor {
           ({ inFlight }) => inFlight,
         ).length;
       for (const [id, pending] of [...this.current.pendingLanding]) {
-        if (pending.inFlight || lookups.length >= available) continue;
+        if (pending.inFlight || pending.missing || lookups.length >= available)
+          continue;
         pending.inFlight = true;
         lookups.push(pending);
         // Rotate failures behind the remaining candidates for the next poll.
@@ -264,16 +266,18 @@ export class NewsKeywordMonitor {
   finishLandingLookup(
     token: number,
     lookup: LandingPublicationLookup,
-    publishedAt: number | undefined,
+    publishedAt: number | "missing" | undefined,
   ): KeywordNewsAlert | undefined {
     lookup.inFlight = false;
     const id = articleKey(lookup.item);
-    if (
-      !this.accepts(token) ||
-      this.current.pendingLanding.get(id) !== lookup ||
-      publishedAt === undefined ||
-      !Number.isFinite(publishedAt)
-    )
+    if (!this.accepts(token) || this.current.pendingLanding.get(id) !== lookup)
+      return undefined;
+    if (publishedAt === "missing") {
+      // Ignore this card only while it remains on the home page.
+      lookup.missing = true;
+      return undefined;
+    }
+    if (publishedAt === undefined || !Number.isFinite(publishedAt))
       return undefined;
     const previouslySeen = new Set(this.readSeen(this.selection));
     if (!previouslySeen.has(id)) this.saveSeen(previouslySeen, new Set([id]));

@@ -4,6 +4,7 @@ import {
   NEWS_REFRESH_INTERVAL,
   NEWS_REFRESH_SOURCES,
 } from "../../shared/news-config";
+import { newsHttpError } from "../services/news/news-request";
 import { NewsService } from "../services/NewsService";
 import { getLogHistory } from "../utils/logger";
 
@@ -464,6 +465,33 @@ describe("NewsService", () => {
     ).toBe(false);
   });
 
+  it("shows a missing post immediately without replacing cached content or blocking a later read", async () => {
+    const id = "community:kakao:4511";
+    store.state.items = {
+      [key(kakaoNotice)]: [
+        {
+          id,
+          title: "1.0.0 핫픽스 7",
+          date: "2026년 12월 13일 오후 12:20:27",
+          link: "https://poe2.kakaogames.com/community/post/4511",
+        },
+      ],
+    };
+    service = new NewsService({ list, article });
+    article.mockRejectedValueOnce(newsHttpError(404));
+    await expect(service.fetchNewsContent(kakaoNotice, id)).resolves.toBe(
+      "게시글을 찾을 수 없습니다.",
+    );
+    expect(service.getContentFromCache(kakaoNotice, id)).toBeNull();
+    const restored = await service.fetchNewsContent(kakaoNotice, id);
+    expect(restored).toContain("Community body");
+    article.mockRejectedValueOnce(newsHttpError(410));
+    await expect(service.fetchNewsContent(kakaoNotice, id)).resolves.toBe(
+      restored,
+    );
+    expect(service.getContentFromCache(kakaoNotice, id)).toBe(restored);
+  });
+
   it("keeps a confirmed cross-site forwarding thread only while its new target is absent", async () => {
     fetchBoard.mockImplementation(async () =>
       forum([{ id: 4023062 }, { id: 4023063 }]),
@@ -589,6 +617,20 @@ describe("NewsService", () => {
     expect(service.getContentFromCache(kakaoNotice, item.id)).toContain(
       "서비스 전환",
     );
+  });
+
+  it("does not classify a missing maintenance page as a missing article", async () => {
+    seedBoard(kakaoNotice, [{ id: 333 }]);
+    service = new NewsService({ list, article });
+    fetchBoard
+      .mockResolvedValueOnce(
+        Response.redirect("https://pathofexile.kakaogames.com/inspection"),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      service.fetchNewsContent(kakaoNotice, kakaoForumId(333)),
+    ).resolves.toContain("불러오는 데 실패했습니다");
+    expect(fetchBoard).toHaveBeenCalledTimes(2);
   });
 
   it("replaces provisional pins when the first shared event page succeeds on retry", async () => {

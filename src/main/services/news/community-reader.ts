@@ -1,6 +1,10 @@
 import { WebContentsView, session } from "electron";
 
-import { NewsFetchError, newsHttpError } from "./news-request";
+import {
+  NewsFetchError,
+  NewsNotFoundError,
+  newsHttpError,
+} from "./news-request";
 import {
   parseArticleLink,
   parseNewsDate,
@@ -67,7 +71,17 @@ function scrollListDom() {
 
 function readArticleDom() {
   const post = document.querySelector("main .post");
+  // The community shell loads with HTTP 200 even when the post itself is missing.
+  const error = !post
+    ? document
+        .querySelector(".poe2-community .error-section__content")
+        ?.textContent?.trim()
+    : undefined;
   return {
+    missing:
+      error === "찾고 있는 리소스가 존재하지 않거나 제거되었습니다." ||
+      error ===
+        "The resource you are looking for does not exist or has been removed.",
     html: post?.querySelector(".user-content")?.innerHTML ?? "",
     date:
       post
@@ -212,7 +226,11 @@ export const communityReader: CommunityReader = {
     };
     return readInCommunityWindow(url, validUrl, async (contents) => {
       while (!contents.isDestroyed()) {
-        const { html, date } = await evaluate(contents, readArticleDom);
+        const { html, date, missing } = await evaluate(
+          contents,
+          readArticleDom,
+        );
+        if (missing) throw new NewsNotFoundError("게시글을 찾을 수 없습니다.");
         if (html.trim())
           return {
             html,

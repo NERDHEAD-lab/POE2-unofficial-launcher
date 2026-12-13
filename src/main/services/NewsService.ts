@@ -36,6 +36,7 @@ import {
 import { NewsCache } from "./news/news-cache";
 import {
   NewsFetchError,
+  NewsNotFoundError,
   newsHttpError,
   newsRequestError,
 } from "./news/news-request";
@@ -1427,6 +1428,9 @@ export class NewsService {
         throw newsHttpError(
           response.status,
           `, host=${host}, redirected=${response.redirected || current !== url}`,
+          isKakaoInspectionUrlString(response.url || current)
+            ? "maintenance"
+            : "resource",
         );
       }
       const location = response.headers.get("location");
@@ -1567,7 +1571,7 @@ export class NewsService {
   async readArticlePublication(
     source: NewsSource,
     item: NewsItem,
-  ): Promise<number | undefined> {
+  ): Promise<number | "missing" | undefined> {
     const article = parseArticleLink(item.link, source.service);
     if (!article || article.id !== item.id) return undefined;
     try {
@@ -1585,8 +1589,8 @@ export class NewsService {
         (target) => parseArticleLink(target, source.service)?.id === article.id,
       );
       return forumArticlePublication(body);
-    } catch {
-      return undefined;
+    } catch (error) {
+      return error instanceof NewsNotFoundError ? "missing" : undefined;
     }
   }
 
@@ -1626,7 +1630,9 @@ export class NewsService {
         if (!content.trim()) return cached ?? CONTENT_FAILURE;
         this.updateContent(id, content);
         return content;
-      } catch {
+      } catch (error) {
+        if (error instanceof NewsNotFoundError)
+          return cached ?? "게시글을 찾을 수 없습니다.";
         return cached ?? CONTENT_FAILURE;
       }
     }).finally(() => this.details.delete(id));

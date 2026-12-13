@@ -26,10 +26,20 @@ export class NewsFetchError extends Error {
   }
 }
 
-export function newsHttpError(status: number, detail = "") {
+export class NewsNotFoundError extends NewsFetchError {}
+
+export function newsHttpError(
+  status: number,
+  detail = "",
+  target: "resource" | "maintenance" = "resource",
+) {
   const reason =
     status === 403 ? "접근이 거부되었습니다" : "요청이 실패했습니다";
-  return new NewsFetchError(
+  const Failure =
+    target === "resource" && (status === 404 || status === 410)
+      ? NewsNotFoundError
+      : NewsFetchError;
+  return new Failure(
     reason + " (HTTP " + status + ")",
     RETRYABLE_HTTP.has(status),
     "HTTP " + status + detail,
