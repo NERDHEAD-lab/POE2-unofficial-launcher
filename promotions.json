@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12T09:39:38.242Z",
+  "generatedAt": "2026-12-13T04:31:57.053Z",
   "events": [],
   "stashSales": {
     "version": 1,
@@ -9,7 +9,7 @@
         "service": "ggg",
         "game": "poe1",
         "sourceUrl": "https://www.pathofexile.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-12T09:39:33.928Z",
+        "checkedAt": "2026-12-13T04:31:53.141Z",
         "status": "period-unavailable",
         "confirmedPeriod": null
       },
@@ -17,12 +17,12 @@
         "service": "ggg",
         "game": "poe2",
         "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-12T09:39:34.637Z",
+        "checkedAt": "2026-12-13T04:31:53.887Z",
         "status": "ok",
         "confirmedPeriod": {
           "startsAt": "2026-12-11T00:00:01.000Z",
           "endsAt": "2026-12-15T00:00:00.000Z",
-          "observedAt": "2026-12-12T09:39:34.637Z",
+          "observedAt": "2026-12-13T04:31:53.887Z",
           "productIds": [
             "AbyssTab",
             "BreachTab",
@@ -54,7 +54,7 @@
         "service": "kakao",
         "game": "poe1",
         "sourceUrl": "https://poe.kakaogames.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-12T09:39:36.374Z",
+        "checkedAt": "2026-12-13T04:31:55.183Z",
         "status": "period-unavailable",
         "confirmedPeriod": null
       },
@@ -62,12 +62,12 @@
         "service": "kakao",
         "game": "poe2",
         "sourceUrl": "https://poe2.kakaogames.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-12T09:39:38.241Z",
+        "checkedAt": "2026-12-13T04:31:57.052Z",
         "status": "ok",
         "confirmedPeriod": {
           "startsAt": "2026-12-11T00:00:01.000Z",
           "endsAt": "2026-12-15T00:00:00.000Z",
-          "observedAt": "2026-12-12T09:39:38.241Z",
+          "observedAt": "2026-12-13T04:31:57.052Z",
           "productIds": [
             "AbyssTab",
             "BreachTab",
