@@ -2662,8 +2662,14 @@ export const getGameInstallPathHealth = async (
     diagnostics.push(`config=${configuredPath.state}`);
   }
 
-  if (configuredVerification === "valid" && serviceId === "GGG") {
-    return { installationStatus: "installed", checkedAt };
+  const verifiedConfigPath =
+    configuredVerification === "valid" ? configuredPath.path : null;
+  if (verifiedConfigPath && serviceId === "GGG") {
+    return {
+      installationStatus: "installed",
+      checkedAt,
+      verifiedPath: verifiedConfigPath,
+    };
   }
 
   const registryInspection = await inspectRegistryInstallPaths(
@@ -2671,10 +2677,11 @@ export const getGameInstallPathHealth = async (
     gameId,
   );
 
-  if (configuredVerification === "valid") {
+  if (verifiedConfigPath) {
     return {
       installationStatus: "installed",
       checkedAt,
+      verifiedPath: verifiedConfigPath,
       ...(registryInspection.aggregateState === "valid"
         ? {}
         : {
@@ -2694,7 +2701,11 @@ export const getGameInstallPathHealth = async (
       );
     }
 
-    return { installationStatus: "installed", checkedAt };
+    return {
+      installationStatus: "installed",
+      checkedAt,
+      verifiedPath: registryInspection.activeCandidate.path,
+    };
   }
 
   for (const candidate of registryInspection.candidates) {
