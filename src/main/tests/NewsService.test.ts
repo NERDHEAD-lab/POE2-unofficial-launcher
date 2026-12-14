@@ -835,6 +835,47 @@ describe("NewsService", () => {
     expect(service.getView("POE1", "GGG").patchNotes).toHaveLength(23);
   });
 
+  it("retries an unreadable page but stops at Kakao's explicit empty forum even with a next link", async () => {
+    const source = { ...kakaoPoe1, category: "events" } as const;
+    const path = "/forum/view-forum/event";
+    const next = path + "/page/7";
+    let empty = false;
+    fetchBoard.mockImplementation(async (url) => {
+      const current = new URL(String(url)).pathname;
+      if (current === path)
+        return forum(
+          rows(1, 15).map((row) => ({ ...row, title: "PoE 1 행사 " + row.id })),
+          next,
+        );
+      if (current === next)
+        return new Response(
+          empty
+            ? '<div class="layoutBoxContent"><h3 class="strip-heading centered">게시글 없음</h3></div>' +
+                '<div class="pagination"><a href="/forum/view-forum/event/page/8">다음</a></div>'
+            : '<div class="layoutBoxContent">게시글 없음</div>',
+        );
+      return defaultResponse(String(url));
+    });
+    activate(source);
+    await service.refreshDue();
+    const view = () => service.getView(source.game, source.service);
+    const original = view().events;
+    expect(original).toHaveLength(15);
+    await service.loadMore(requestMore(source, 20));
+    expect(view().boards.events).toMatchObject({ failed: true, hasMore: true });
+    empty = true;
+    fetchBoard.mockClear();
+    await service.loadMore(requestMore(source, 20));
+    expect(view().events).toEqual(original);
+    expect(view().boards.events).toMatchObject({
+      failed: false,
+      hasMore: false,
+    });
+    expect(
+      fetchBoard.mock.calls.map(([url]) => new URL(String(url)).pathname),
+    ).toEqual([next]);
+  });
+
   it("retains previously published pages after a partial refresh and retries the failing page", async () => {
     const firstPage = "/forum/view-forum/patch-notes";
     let fail = false;
@@ -1141,6 +1182,34 @@ describe("NewsService", () => {
       kakaoForumId(4016240),
       kakaoForumId(2687383),
     ]);
+  });
+
+  it("attributes only undetermined legacy Kakao events to POE1, respecting explicit games and missing dates", async () => {
+    fetchBoard.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/event"))
+        return forum([
+          { id: 1, date: "2024. 11. 22.", title: "출시 행사" },
+          { id: 2, date: "2024. 11. 12.", title: "팀 파이트 당첨자 안내" },
+          { id: 3, date: "2023. 8. 17.", title: "엑자일콘" },
+          { id: 4, date: "미상", title: "행사 안내" },
+        ]);
+      if (path.endsWith("/3"))
+        return new Response(
+          '<div class="lbox-container">' +
+            "행사 소개 ".repeat(300) +
+            '</div><div class="lbox-container">패스 오브 엑자일 2 시연</div>',
+        );
+      if (path.includes("view-thread"))
+        return forumBody("이벤트 안내 유의사항 패스 오브 엑자일 2 이벤트 규약");
+      return defaultResponse(String(url));
+    });
+    const ids = async (game: "POE1" | "POE2") =>
+      (await service.fetchNewsList(game, "Kakao Games", "events")).map(
+        (post) => post.id,
+      );
+    expect(await ids("POE1")).toEqual([kakaoForumId(2)]);
+    expect(await ids("POE2")).toEqual([kakaoForumId(3)]);
   });
 
   it("uses the official original date for a Kakao home card also found in the event forum", async () => {

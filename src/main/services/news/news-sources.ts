@@ -129,7 +129,16 @@ export function parseForumPage(
   const table =
     page.getElementById("view_forum_table") ??
     page.querySelector(".forumTable");
-  if (!table) return null;
+  if (!table) {
+    // Kakao's pager can still link to more pages after the last topic.
+    const empty = page.querySelector(
+      ".layoutBoxContent h3.strip-heading.centered",
+    );
+    return source.service === "Kakao Games" &&
+      empty?.text.trim() === "게시글 없음"
+      ? { items: [], next: null }
+      : null;
+  }
   const items: NewsItem[] = [];
   let hasTitleRows = false;
   for (const row of table.querySelectorAll("tr")) {
@@ -299,6 +308,27 @@ export function isEventTopic(title: string): boolean {
   const maintenance =
     /(?:\b(?:scheduled maintenance|server maintenance|patch notes)\b|점검|패치\s*노트)/i;
   return topic.test(title) && !maintenance.test(title);
+}
+
+// Kakao's shared event board starts its POE2 launch events on this date
+// (forum thread 3587585). Use this fallback only after checking the body.
+const KAKAO_POE2_EVENTS_START = Date.parse("2024-11-22T00:00:00+09:00");
+
+export function sharedEventGames(article: HTMLElement[], publishedAt?: number) {
+  const legacy =
+    publishedAt !== undefined && publishedAt < KAKAO_POE2_EVENTS_START;
+  const text = legacy
+    ? article.map((block) => block.text).join("\n")
+    : article[0].text;
+  const introduction = text
+    .split(
+      /(?:유의사항|개인정보 처리방침|본\s*이벤트는[^.]*이벤트\s*규약)/,
+      1,
+    )[0]
+    .trim();
+  const games = eventGames(legacy ? introduction : introduction.slice(0, 1500));
+  if (legacy && !games.size && introduction) games.add("POE1");
+  return games;
 }
 
 export function eventGames(text: string): Set<Game> {

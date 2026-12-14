@@ -2,15 +2,16 @@ import React, {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
 import { orderKeywordRows, useNewsDay } from "./news-keyword-order";
+import { newsRowInsets } from "./news-scroll";
 import NewsItem from "./NewsItem";
 import { useNewsVisibility } from "./useNewsVisibility";
-import { matchNewsKeywords } from "../../../shared/news-keywords";
 
 import type { NewsKeywordPreferences } from "../../../shared/news-keywords";
 import type {
@@ -36,6 +37,26 @@ interface NewsSectionProps {
   keywordPreferences?: NewsKeywordPreferences;
 }
 
+function useNewsGroup(source: NewsSource, group: "pinned" | "priority") {
+  const key = `poe-launcher:${group}-open:${source.game}:${source.service}:${source.category}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(key) !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      window.localStorage.setItem(key, String(!open));
+    } catch {
+      // Keep the toggle usable when profile storage is unavailable.
+    }
+  };
+  return { group, open, toggle };
+}
+
 const NewsSection: React.FC<NewsSectionProps> = ({
   title,
   items,
@@ -52,58 +73,88 @@ const NewsSection: React.FC<NewsSectionProps> = ({
   keywordPreferences,
 }) => {
   const [visibleCount, setVisibleCount] = useState(initialCount);
-  const pinnedStorageKey = `poe-launcher:pinned-open:${source.game}:${source.service}:${source.category}`;
-  const [pinnedOpen, setPinnedOpen] = useState(() => {
-    try {
-      return window.localStorage.getItem(pinnedStorageKey) !== "false";
-    } catch {
-      return true;
-    }
-  });
+  const priorityGroup = useNewsGroup(source, "priority");
+  const pinGroup = useNewsGroup(source, "pinned");
   const [isLoading, setIsLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const previousOpen = useRef({
+    pinned: pinGroup.open,
+    priority: priorityGroup.open,
+  });
   const requestPending = useRef(false);
   const initialRequest = useRef(false);
-  const pinnedId = useId();
+  const listId = useId();
   const board = newsView?.boards[source.category];
-  const pinned = useMemo(
-    () => items.filter(({ isSticky }) => isSticky),
-    [items],
-  );
-  const ordinary = useMemo(
-    () => items.filter(({ isSticky }) => !isSticky),
-    [items],
-  );
   const pinByDate = !!(
     keywordPreferences?.pinEnabled &&
     keywordPreferences.pinDays &&
     keywordPreferences.keywords.length
   );
   const day = useNewsDay(pinByDate);
-  const shown = useMemo(() => {
-    // A cached board can already contain more than one page on re-entry.
-    const candidates = pinByDate ? ordinary : ordinary.slice(0, visibleCount);
-    return orderKeywordRows(
-      candidates,
+  const groups = useMemo(() => {
+    const official = items.filter(({ isSticky }) => isSticky);
+    const ordinary = items.filter(({ isSticky }) => !isSticky);
+    // Official pins arrive with the first page and never consume ordinary slots.
+    // A dated match can also come from a later page already in the cache.
+    const rows = orderKeywordRows(
+      [
+        ...official,
+        ...(pinByDate ? ordinary : ordinary.slice(0, visibleCount)),
+      ],
       keywordPreferences,
-      initialCount,
+      official.length + initialCount,
       day,
-    ).slice(0, visibleCount);
-  }, [
-    ordinary,
-    visibleCount,
-    pinByDate,
-    keywordPreferences,
-    initialCount,
-    day,
-  ]);
+    );
+    const promoted: typeof rows = [];
+    const pinned: typeof rows = [];
+    const regular: typeof rows = [];
+    let shownCount = 0;
+    for (const row of rows) {
+      if (!row.item.isSticky) {
+        if (shownCount >= visibleCount) continue;
+        shownCount++;
+      }
+      if (row.promoted) promoted.push(row);
+      else if (row.item.isSticky) pinned.push(row);
+      else regular.push(row);
+    }
+    return {
+      promoted,
+      pinned,
+      regular,
+      shownCount,
+      ordinaryCount: ordinary.length,
+    };
+  }, [items, visibleCount, pinByDate, keywordPreferences, initialCount, day]);
+  const { promoted, pinned, regular, shownCount, ordinaryCount } = groups;
+  const bothGroups = promoted.length > 0 && pinned.length > 0;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    if (priorityGroup.open && !previousOpen.current.priority) {
+      list.scrollTop = 0;
+    } else if (pinGroup.open && !previousOpen.current.pinned) {
+      const firstPin = list.querySelector<HTMLElement>(
+        ".news-pinned-toggle + .news-item-container",
+      );
+      list.scrollTop = firstPin
+        ? firstPin.offsetTop - newsRowInsets(list)(firstPin).top
+        : 0;
+    }
+    previousOpen.current = {
+      pinned: pinGroup.open,
+      priority: priorityGroup.open,
+    };
+  }, [pinGroup.open, priorityGroup.open]);
+
   useNewsVisibility(
     listRef,
     visibilityEnabled,
     newsView,
     source,
-    shown,
-    pinnedOpen,
+    groups,
+    pinGroup.open,
+    priorityGroup.open,
   );
 
   const requestPage = useCallback(
@@ -138,8 +189,8 @@ const NewsSection: React.FC<NewsSectionProps> = ({
       !newsView?.active ||
       !board?.hasMore ||
       board.failed ||
-      (!board.revision && !ordinary.length) ||
-      ordinary.length >= initialCount
+      (!board.revision && !ordinaryCount) ||
+      ordinaryCount >= initialCount
     )
       return;
     initialRequest.current = true;
@@ -151,7 +202,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     deferInitialLoad,
     initialCount,
     newsView,
-    ordinary.length,
+    ordinaryCount,
     requestPage,
     visibilityEnabled,
   ]);
@@ -161,11 +212,11 @@ const NewsSection: React.FC<NewsSectionProps> = ({
       return;
     const target = Math.min(
       Number.MAX_SAFE_INTEGER,
-      Math.max(initialCount, shown.length + loadMoreCount),
+      Math.max(initialCount, shownCount + loadMoreCount),
     );
     if (
       !retry &&
-      (ordinary.length >= target || !board?.hasMore || board.failed)
+      (ordinaryCount >= target || !board?.hasMore || board.failed)
     ) {
       setVisibleCount((current) => Math.max(current, target));
     } else if (await requestPage(target)) {
@@ -173,12 +224,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     }
   };
 
-  const renderItem = (
-    item: NewsItemType,
-    matches = keywordPreferences
-      ? matchNewsKeywords(item.title, keywordPreferences.keywords)
-      : [],
-  ) => {
+  const renderItem = ({ item, matches }: (typeof regular)[number]) => {
     return (
       <NewsItem
         key={item.id}
@@ -196,27 +242,57 @@ const NewsSection: React.FC<NewsSectionProps> = ({
     );
   };
 
-  const togglePinned = () => {
-    const nextOpen = !pinnedOpen;
-    if (nextOpen && listRef.current) listRef.current.scrollTop = 0;
-    setPinnedOpen(nextOpen);
-    try {
-      window.localStorage.setItem(pinnedStorageKey, String(nextOpen));
-    } catch {
-      // Keep the toggle usable when profile storage is unavailable.
-    }
-  };
-
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
     if (
       scrollHeight > clientHeight &&
       scrollHeight - scrollTop - clientHeight <= 16 &&
-      (ordinary.length > shown.length || (board?.hasMore && !board.failed))
+      (ordinaryCount > shownCount || (board?.hasMore && !board.failed))
     ) {
       void loadMore();
     }
   };
+
+  const renderToggle = (
+    { group, open, toggle }: ReturnType<typeof useNewsGroup>,
+    count: number,
+  ) =>
+    count > 0 && (
+      <button
+        key={group}
+        className={`news-group-toggle news-${group}-toggle`}
+        aria-expanded={open}
+        aria-controls={listId}
+        type="button"
+        onClick={toggle}
+      >
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>{" "}
+        {group === "priority" ? "관심글" : "고정글"} {count}개
+      </button>
+    );
+  const priorityToggle = renderToggle(priorityGroup, promoted.length);
+  const pinToggle = renderToggle(pinGroup, pinned.length);
+  // Keep all items under the same parent so a change of group preserves an open article.
+  const posts: React.ReactNode[] = [];
+  if (bothGroups) posts.push(priorityToggle);
+  if (priorityGroup.open) posts.push(...promoted.map(renderItem));
+  if (bothGroups) posts.push(pinToggle);
+  if (pinGroup.open) posts.push(...pinned.map(renderItem));
+  const showPriority = priorityGroup.open && promoted.length > 0;
+  const showPins = pinGroup.open && pinned.length > 0;
+  if ((showPriority || showPins) && regular.length) {
+    posts.push(
+      <div
+        key="regular-divider"
+        className="news-pinned-divider"
+        role="separator"
+        aria-label="일반 게시글"
+      >
+        일반 게시글
+      </div>,
+    );
+  }
+  posts.push(...regular.map(renderItem));
 
   return (
     <section
@@ -240,35 +316,15 @@ const NewsSection: React.FC<NewsSectionProps> = ({
         </button>
       </div>
 
-      {!!pinned.length && (
-        <button
-          className="news-pinned-toggle"
-          aria-expanded={pinnedOpen}
-          aria-controls={pinnedId}
-          type="button"
-          onClick={togglePinned}
-        >
-          <span aria-hidden="true">{pinnedOpen ? "▾" : "▸"}</span> 고정글{" "}
-          {pinned.length}개
-        </button>
-      )}
+      {!bothGroups && (priorityToggle || pinToggle)}
 
-      <div className="news-list" ref={listRef} onScroll={handleScroll}>
-        {!!pinned.length && (
-          <div id={pinnedId} hidden={!pinnedOpen}>
-            {pinnedOpen && pinned.map((item) => renderItem(item))}
-          </div>
-        )}
-        {pinnedOpen && pinned.length > 0 && shown.length > 0 && (
-          <div
-            className="news-pinned-divider"
-            role="separator"
-            aria-label="일반 게시글"
-          >
-            일반 게시글
-          </div>
-        )}
-        {shown.map(({ item, matches }) => renderItem(item, matches))}
+      <div
+        id={listId}
+        className={bothGroups ? "news-list news-list-grouped" : "news-list"}
+        ref={listRef}
+        onScroll={handleScroll}
+      >
+        {posts}
         {!items.length && !board?.failed && (
           <div className="no-news">
             {board?.revision
@@ -278,7 +334,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({
               : "게시글을 불러오는 중…"}
           </div>
         )}
-        {(ordinary.length > shown.length || board?.hasMore) && (
+        {(ordinaryCount > shownCount || board?.hasMore) && (
           <button
             className="news-more-button"
             type="button"
