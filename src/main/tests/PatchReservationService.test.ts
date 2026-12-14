@@ -164,8 +164,10 @@ describe("PatchReservationService inactivity watchdog", () => {
 
   const startService = async (
     reservations = [createReservation("patch-1")],
+    overrides: Partial<AppConfig> = {},
   ) => {
     config = {
+      ...overrides,
       patchReservations: reservations,
       silentPatchNotification: true,
       terminateAfterPatch: false,
@@ -273,6 +275,24 @@ describe("PatchReservationService inactivity watchdog", () => {
     await service?.stop();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("starts a hidden game's reservation without replacing the visible game or service", async () => {
+    await startService(undefined, {
+      visibleGames: "POE2",
+      activeGame: "POE2",
+      serviceChannel: "GGG",
+    });
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      EventType.UI_GAME_START_CLICK,
+      context,
+      expect.objectContaining({ gameId: GAME_ID, serviceId: SERVICE_ID }),
+    );
+    expect(config).toMatchObject({
+      visibleGames: "POE2",
+      activeGame: "POE2",
+      serviceChannel: "GGG",
+    });
   });
 
   it("keeps the observed POE1 patch flow alive until the Done title", async () => {

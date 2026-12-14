@@ -25,7 +25,11 @@ function Launcher() {
   const { bgImage, bgOpacity } = useGameBackground(activeGame, isConfigLoaded);
   return (
     <>
-      <GameSelector activeGame={activeGame} onGameChange={handleGameChange} />
+      <GameSelector
+        activeGame={activeGame}
+        onGameChange={handleGameChange}
+        visibleGames={config.visibleGames}
+      />
       <output>
         {[activeGame, bgImage, bgOpacity, themes.poe1Theme?.id].join("/")}
       </output>
@@ -111,6 +115,32 @@ describe("launcher game switching", () => {
       POE2: { assetPath: "two", hash: "two" },
     });
     expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("switches to a single static logo and ignores input from the unmounted selector", async () => {
+    await act(async () => root.render(<Launcher />));
+    const both = host.querySelector(".logo-container")!;
+    act(() => {
+      both.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, clientX: 290 }),
+      );
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 0 }));
+    });
+    act(() => changed("visibleGames", "POE2"));
+    act(() => window.dispatchEvent(new MouseEvent("mouseup")));
+    await tick(1000);
+    expect(host.querySelectorAll(".logo-item")).toHaveLength(1);
+    expect(host.querySelector(".single-game img")?.getAttribute("alt")).toBe(
+      "POE2 Logo",
+    );
+    await select(0);
+    expect(save).not.toHaveBeenCalledWith("activeGame", expect.anything());
+    expect(state()?.startsWith("POE2/")).toBe(true);
+    act(() => {
+      changed("activeGame", "POE2");
+      changed("visibleGames", "both");
+    });
+    expect(host.querySelectorAll(".logo-item")).toHaveLength(2);
   });
 
   it("takes the second click before the first write returns and ignores its late echo", async () => {

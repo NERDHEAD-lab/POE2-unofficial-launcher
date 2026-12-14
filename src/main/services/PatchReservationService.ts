@@ -27,6 +27,7 @@ import {
   getServerTarget,
   normalizeInstallPath,
 } from "../../shared/game-version";
+import { isVisibleGame } from "../../shared/game-visibility";
 import {
   getNextRecurringOccurrence,
   isRenewedPatchReservation,
@@ -273,7 +274,14 @@ export class PatchReservationService implements IService {
       this.currentContext.target,
     );
     const res = this.currentContext?.reservation;
-    if (res) {
+    // The launch payload owns the reservation target even when its logo is hidden.
+    if (
+      res &&
+      isVisibleGame(
+        this.context.getConfig("visibleGames"),
+        res.gameId as AppConfig["activeGame"],
+      )
+    ) {
       setConfigWithEvent("activeGame", res.gameId as AppConfig["activeGame"]);
       setConfigWithEvent(
         "serviceChannel",

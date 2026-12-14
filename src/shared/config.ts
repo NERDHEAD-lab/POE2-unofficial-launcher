@@ -9,6 +9,12 @@ import { AppConfig, ConfigDefinition } from "./types";
 import { defaultWebShortcuts } from "./web-shortcuts";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
+  VISIBLE_GAMES: {
+    key: "visibleGames",
+    name: "Visible Games",
+    category: "Display",
+    description: "메인 화면에 표시할 게임입니다.",
+  },
   WEB_SHORTCUTS: {
     key: "webShortcuts",
     name: "Web Shortcuts",
@@ -360,6 +366,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   newsInitialCount: NEWS_INITIAL_COUNT,
   newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
   newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
+  visibleGames: "both",
   webShortcuts: defaultWebShortcuts(),
   quickToolIds: [...DEFAULT_QUICK_TOOLS],
   eventNotifications: normalizeEventPreferences(undefined),

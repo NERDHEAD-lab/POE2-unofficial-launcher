@@ -9,6 +9,7 @@ import {
 import { NEWS_KEYWORD_CONFIG_KEY } from "../../shared/news-keywords";
 import { BackupMetadata, AppConfig, ThemeDefinition } from "../../shared/types";
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
+import { GameVisibilitySettings } from "../components/settings/GameVisibilitySettings";
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
 
@@ -410,6 +411,17 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             },
           },
         ],
+      },
+      {
+        id: "game_visibility",
+        title: "게임 선택",
+        items: [],
+        extra: {
+          id: "visibleGames",
+          label: "메인에 표시할 게임",
+          icon: "sports_esports",
+          component: GameVisibilitySettings,
+        },
       },
       {
         id: "quick_tools",
