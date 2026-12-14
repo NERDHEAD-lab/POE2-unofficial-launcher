@@ -42,6 +42,7 @@ import {
 } from "./news/news-request";
 import {
   eventGames,
+  sharedEventGames,
   forumArticleBody,
   forumArticlePublication,
   isEventTopic,
@@ -1302,18 +1303,12 @@ export class NewsService {
             "http",
             source,
           );
-          const article = forumArticleBody(body)[0];
-          if (!article)
+          const article = forumArticleBody(body);
+          if (!article.length)
             throw new NewsFetchError(
               "공용 이벤트의 대상 게임을 확인하지 못했습니다.",
             );
-          const introduction = article.text
-            .split(
-              /(?:유의사항|개인정보 처리방침|본\s*이벤트는[^.]*이벤트\s*규약)/,
-            )[0]
-            .trim()
-            .slice(0, 1500);
-          return eventGames(introduction);
+          return sharedEventGames(article, item.publishedAt);
         }),
       );
       games.forEach((result, index) => {

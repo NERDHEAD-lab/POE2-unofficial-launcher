@@ -10,6 +10,7 @@ import type { NewsSource, NewsViewSnapshot } from "../../../shared/types";
 
 type Observer = {
   callback: IntersectionObserverCallback;
+  rootMargin?: string;
   targets: Element[];
   disconnected: boolean;
 };
@@ -83,8 +84,16 @@ describe("news title display reports", () => {
       "IntersectionObserver",
       class {
         state: Observer;
-        constructor(callback: IntersectionObserverCallback) {
-          this.state = { callback, targets: [], disconnected: false };
+        constructor(
+          callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit,
+        ) {
+          this.state = {
+            callback,
+            rootMargin: options?.rootMargin,
+            targets: [],
+            disconnected: false,
+          };
           observers.push(this.state);
         }
         observe(target: Element) {
@@ -203,7 +212,10 @@ describe("news title display reports", () => {
       summary.getAttribute("aria-controls")!,
     )!;
     const divider = list.querySelector('[role="separator"]');
-    expect(group.nextElementSibling).toBe(divider);
+    expect(group).toBe(list);
+    expect(divider?.previousElementSibling?.textContent).toContain(
+      "visible pin",
+    );
     expect(divider?.nextElementSibling?.textContent).toContain("visible");
     expect(container.textContent).toContain("visible pin");
     expect(container.textContent).toContain("outside");
@@ -252,6 +264,146 @@ describe("news title display reports", () => {
     expect((await reopen(source)).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("does not count promoted pins against the ordinary page or leave an empty pin toggle", async () => {
+    const items = [
+      ...["pin1", "pin2"].map((id) => ({
+        ...view.notices[0],
+        id,
+        isSticky: true,
+        title: "드롭스 " + id,
+      })),
+      ...view.notices.map((item) => ({ ...item, title: "드롭스 " + item.id })),
+    ];
+    await act(async () =>
+      root.render(
+        <NewsSection
+          title="공지사항"
+          items={items}
+          forumUrl=""
+          openMode="modal"
+          onShowModal={vi.fn()}
+          wide={false}
+          initialCount={1}
+          loadMoreCount={1}
+          visibilityEnabled
+          newsView={view}
+          source={source}
+          keywordPreferences={normalizeNewsKeywordPreferences({
+            keywords: ["드롭스"],
+            pinEnabled: true,
+            pinDays: 0,
+          })}
+        />,
+      ),
+    );
+    const titles = () =>
+      [...container.querySelectorAll("[data-news-title-id]")].map((el) =>
+        el.getAttribute("data-news-title-id"),
+      );
+    expect(titles()).toEqual(["pin1", "pin2", "visible"]);
+    expect(container.textContent).toContain("관심글 3개");
+    expect(container.querySelector(".news-pinned-toggle")).toBeNull();
+    const interest = container.querySelector<HTMLButtonElement>(
+      ".news-priority-toggle",
+    )!;
+    await act(async () => interest.click());
+    expect(titles()).toEqual([]);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".news-more-button")!.click(),
+    );
+    expect(titles()).toEqual(["outside"]);
+    expect(container.querySelector('[role="separator"]')).toBeNull();
+    await act(async () => interest.click());
+    expect(titles()).toEqual(["pin1", "pin2", "visible", "outside"]);
+    expect(container.textContent).toContain("관심글 3개");
+    expect(
+      container.querySelector('[aria-label="일반 게시글"]')?.nextElementSibling
+        ?.textContent,
+    ).toContain("outside");
+    expect(container.querySelector(".news-more-button")).toBeNull();
+  });
+
+  it("places matching toggles above each group and restores them independently per board", async () => {
+    const items = [
+      { ...view.notices[0], id: "pin", isSticky: true, title: "점검" },
+      { ...view.notices[0], isSticky: true },
+      view.notices[1],
+    ];
+    const reopen = async (board: NewsSource) => {
+      await act(async () => root.render(null));
+      await act(async () =>
+        root.render(
+          <NewsSection
+            title="공지사항"
+            items={items}
+            forumUrl=""
+            openMode="modal"
+            onShowModal={vi.fn()}
+            wide={false}
+            initialCount={5}
+            loadMoreCount={5}
+            visibilityEnabled
+            newsView={view}
+            source={board}
+            keywordPreferences={normalizeNewsKeywordPreferences({
+              keywords: ["visible"],
+              pinEnabled: true,
+              pinDays: 0,
+            })}
+          />,
+        ),
+      );
+    };
+    const interest = () =>
+      container.querySelector<HTMLButtonElement>(".news-priority-toggle")!;
+    const pin = () =>
+      container.querySelector<HTMLButtonElement>(".news-pinned-toggle")!;
+    const expanded = () =>
+      [interest(), pin()].map((button) => button.getAttribute("aria-expanded"));
+    const observed = () =>
+      observers
+        .at(-1)
+        ?.targets.map((el) => el.getAttribute("data-news-title-id"));
+    await reopen(source);
+    expect(expanded()).toEqual(["true", "true"]);
+    expect(interest().nextElementSibling?.textContent).toContain("visible");
+    expect(pin().nextElementSibling?.textContent).toContain("점검");
+    expect(observed()).toEqual(["visible", "pin", "outside"]);
+    // Give the two sticky headers their rendered metrics in the DOM test.
+    Object.defineProperty(pin(), "offsetHeight", { value: 28 });
+    pin().style.marginBottom = "4px";
+    await act(async () => interest().click());
+    await act(async () => interest().click());
+    const previous = observers.filter((observer) => !observer.disconnected);
+    expect(
+      previous.map(({ rootMargin, targets }) => [
+        rootMargin,
+        targets.map((el) => el.getAttribute("data-news-title-id")),
+      ]),
+    ).toEqual([
+      ["-32px 0px -28px 0px", ["visible"]],
+      ["-64px 0px 0px 0px", ["pin", "outside"]],
+    ]);
+    await act(async () => interest().click());
+    for (const observer of previous) {
+      expect(observer.disconnected).toBe(true);
+      send(observer, true);
+    }
+    expect(report).not.toHaveBeenCalled();
+    expect(observed()).toEqual(["pin", "outside"]);
+    await reopen({ ...source, game: "POE1" });
+    expect(expanded()).toEqual(["true", "true"]);
+    await reopen(source);
+    expect(expanded()).toEqual(["false", "true"]);
+    await act(async () => pin().click());
+    expect(observed()).toEqual(["outside"]);
+    expect(container.querySelector('[role="separator"]')).toBeNull();
+    await act(async () => interest().click());
+    await reopen(source);
+    expect(expanded()).toEqual(["true", "false"]);
+    expect(observed()).toEqual(["visible", "outside"]);
+  });
+
   it("observes a cached match outside the initial page only when promoted by date", async () => {
     const items = view.notices.map((post) => ({
       ...post,
@@ -297,18 +449,25 @@ describe("news title display reports", () => {
     expect(observed()).toEqual(["visible", "outside"]);
   });
 
-  it("keeps official pins separate, expires matches at local midnight and limits zero days to the initial page", async () => {
+  it("merges keyword matches above the remaining pins and restores their groups on expiry", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(2026, 11, 12, 23, 59, 59));
+      Object.assign(window.electronAPI, {
+        markNewsAsRead: vi.fn(),
+        getNewsContentCache: vi.fn().mockResolvedValue(null),
+        getNewsContent: vi.fn().mockResolvedValue("인라인 본문"),
+      });
       const post = (id: string, day?: number) => ({
         ...view.notices[0],
         id,
-        title: id === "latest" ? "점검 안내" : "ＤＲＯＰＳ " + id,
+        title:
+          id === "latest" || id === "notice" ? "점검 안내" : "ＤＲＯＰＳ " + id,
         publishedAt: day ? new Date(2026, 11, day).getTime() : undefined,
       });
       const items = [
-        { ...post("official", 1), isSticky: true },
+        { ...post("notice", 12), isSticky: true },
+        { ...post("official", 6), isSticky: true },
         post("latest", 12),
         post("recent", 11),
         post("boundary", 6),
@@ -323,7 +482,7 @@ describe("news title display reports", () => {
               title="이벤트"
               items={items}
               forumUrl=""
-              openMode="modal"
+              openMode="inline"
               onShowModal={vi.fn()}
               wide
               initialCount={5}
@@ -345,6 +504,7 @@ describe("news title display reports", () => {
         ].map((el) => el.dataset.newsTitleId);
       await show(false, 7);
       expect(ids()).toEqual([
+        "notice",
         "official",
         "latest",
         "recent",
@@ -354,21 +514,49 @@ describe("news title display reports", () => {
       ]);
       await show(true, 7);
       expect(ids()).toEqual([
-        "official",
         "recent",
+        "official",
         "boundary",
+        "notice",
         "latest",
         "expired",
         "unknown",
       ]);
+      const toggle = () =>
+        container.querySelector<HTMLButtonElement>(".news-pinned-toggle")!;
+      expect(toggle().textContent).toContain("고정글 1개");
+      expect(toggle().nextElementSibling?.textContent).toContain("점검 안내");
+      expect(container.querySelectorAll(".news-sticky-icon")).toHaveLength(2);
       await act(async () =>
         container
           .querySelector<HTMLButtonElement>(".news-pinned-toggle")!
           .click(),
       );
+      expect(ids()).toEqual([
+        "recent",
+        "official",
+        "boundary",
+        "latest",
+        "expired",
+        "unknown",
+      ]);
+      expect(
+        observers
+          .at(-1)
+          ?.targets.map((el) => el.getAttribute("data-news-title-id")),
+      ).toEqual(ids());
+      const boundary = () =>
+        container
+          .querySelector('[data-news-title-id="boundary"]')!
+          .closest("button")!;
+      await act(async () => boundary().click());
+      expect(boundary().getAttribute("aria-expanded")).toBe("true");
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
+      expect(boundary().getAttribute("aria-expanded")).toBe("true");
+      expect(window.electronAPI.getNewsContent).toHaveBeenCalledOnce();
+      expect(toggle().textContent).toContain("고정글 2개");
       expect(ids()).toEqual([
         "recent",
         "latest",
@@ -380,6 +568,7 @@ describe("news title display reports", () => {
       await show(true, 0);
       expect(ids()).toEqual([
         "recent",
+        "official",
         "boundary",
         "expired",
         "unknown",
@@ -392,16 +581,18 @@ describe("news title display reports", () => {
       );
       expect(ids()).toEqual([
         "recent",
+        "official",
         "boundary",
         "expired",
         "unknown",
         "latest",
         "extra",
       ]);
-      expect(container.querySelectorAll(".news-keyword-star")).toHaveLength(5);
+      expect(container.querySelectorAll(".news-keyword-star")).toHaveLength(6);
       await show(true, 30);
       expect(ids()).toEqual([
         "recent",
+        "official",
         "boundary",
         "expired",
         "extra",
