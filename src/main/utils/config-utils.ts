@@ -37,7 +37,9 @@ export function setConfigWithEvent(key: string, value: unknown) {
 
 // Commit related fields before observers see any of the changes.
 export function setConfigGroupWithEvents(
-  values: Pick<AppConfig, "webShortcuts" | "quickToolIds">,
+  values:
+    | Pick<AppConfig, "visibleGames" | "activeGame">
+    | Pick<AppConfig, "webShortcuts" | "quickToolIds">,
 ) {
   const context = ContextProvider.get();
   const before = context?.getConfig() as AppConfig | undefined;

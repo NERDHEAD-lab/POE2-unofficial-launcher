@@ -27,6 +27,7 @@ import {
   setConfigWithEvent,
   deleteConfigWithEvent,
 } from "./utils/config-utils";
+import { gameVisibility, visibleSelection } from "../shared/game-visibility";
 import { normalizeWebShortcuts } from "../shared/web-shortcuts";
 import { loadPresetIcons } from "./services/shortcut-preset-icons";
 import { checkShortcutSite } from "./services/shortcut-site";
@@ -1164,6 +1165,25 @@ ipcMain.handle("config:set", (_event, key: string, value: unknown) => {
     logger.warn(`[Main] config:set ignored for forced key: ${key}`);
     return;
   }
+
+  if (key === "visibleGames") {
+    const visibleGames = gameVisibility(value);
+    const activeGame = visibleSelection(
+      visibleGames,
+      getConfig("activeGame") as AppConfig["activeGame"],
+    );
+    setConfigGroupWithEvents({ activeGame, visibleGames });
+    return;
+  }
+  if (
+    key === "activeGame" &&
+    value !==
+      visibleSelection(
+        getConfig("visibleGames"),
+        value as AppConfig["activeGame"],
+      )
+  )
+    throw new Error("Hidden game");
 
   const oldValue = getConfig(key);
 

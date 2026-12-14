@@ -70,6 +70,7 @@ import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
 import { QuickToolsModal } from "./components/modals/QuickToolsModal";
+import { GameDisplayContext } from "./settings/game-display-context";
 import { resolveQuickTools, mainQuickTools } from "./settings/quick-tools";
 import { normalizeWebShortcuts } from "../shared/web-shortcuts";
 import SettingsModal from "./components/settings/SettingsModal";
@@ -2329,12 +2330,21 @@ function App() {
       />
 
       <SettingActionsContext.Provider value={toolActions}>
-        <SettingsModal
-          isOpen={settingsOpen}
-          covered={settingsCovered}
-          onClose={closeSettings}
-          initialSettingId={reservationSettingId ?? settingsFocusId}
-        />
+        <GameDisplayContext.Provider
+          value={{
+            activeGame: config.activeGame,
+            visibleGames: config.visibleGames,
+            poe1Theme,
+            poe2Theme,
+          }}
+        >
+          <SettingsModal
+            isOpen={settingsOpen}
+            covered={settingsCovered}
+            onClose={closeSettings}
+            initialSettingId={reservationSettingId ?? settingsFocusId}
+          />
+        </GameDisplayContext.Provider>
       </SettingActionsContext.Provider>
 
       {isQuickToolsOpen && (
@@ -2506,6 +2516,7 @@ function App() {
               {/* Section A: Game Selector (Top) */}
               <div style={{ marginTop: "10px" }}>
                 <GameSelector
+                  visibleGames={config.visibleGames}
                   activeGame={config.activeGame}
                   onGameChange={handleGameChange}
                   poe1Theme={poe1Theme}

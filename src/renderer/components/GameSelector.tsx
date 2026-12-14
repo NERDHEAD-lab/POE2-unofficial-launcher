@@ -1,5 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 
+import {
+  gameVisibility,
+  type GameVisibility,
+} from "../../shared/game-visibility";
 import { ThemeDefinition } from "../../shared/types";
 import logoOiia from "../assets/oiia-cat.webp";
 import logoPoe from "../assets/poe1/logo.png";
@@ -9,6 +13,7 @@ import { logger } from "../utils/logger";
 import "./GameSelector.css";
 
 interface GameSelectorProps {
+  visibleGames?: GameVisibility;
   activeGame: "POE1" | "POE2";
   onGameChange: (game: "POE1" | "POE2") => void;
   poe1Theme?:
@@ -68,7 +73,23 @@ const getVisualState = (cyclicPhase: number, isPoe1: boolean) => {
   }
 };
 
-const GameSelector: React.FC<GameSelectorProps> = ({
+const GameSelector: React.FC<GameSelectorProps> = (props) => {
+  const game = gameVisibility(props.visibleGames);
+  if (game === "both") return <SwitchableLogos {...props} />;
+  const first = game === "POE1";
+  const theme = first ? props.poe1Theme : props.poe2Theme;
+  return (
+    <div className="logo-container single-game">
+      <img
+        className="logo-item"
+        alt={first ? "POE Logo" : "POE2 Logo"}
+        src={theme?.assets?.logo || (first ? logoPoe : logoPoe2)}
+      />
+    </div>
+  );
+};
+
+const SwitchableLogos: React.FC<GameSelectorProps> = ({
   activeGame,
   onGameChange,
   poe1Theme,
@@ -256,6 +277,8 @@ const GameSelector: React.FC<GameSelectorProps> = ({
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
+      if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
     };
   }, []);
 

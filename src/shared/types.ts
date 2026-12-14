@@ -1,3 +1,4 @@
+import type { GameVisibility } from "./game-visibility";
 import type { NewsKeywordPreferences } from "./news-keywords";
 import type {
   EventNotificationPreferences,
@@ -78,6 +79,7 @@ export interface AppConfig {
   newsInitialCount: number;
   newsLoadMoreCount: number;
   newsKeywordPreferences: NewsKeywordPreferences;
+  visibleGames: GameVisibility;
   webShortcuts: WebShortcut[];
   quickToolIds: string[];
   eventNotifications: EventNotificationPreferences;

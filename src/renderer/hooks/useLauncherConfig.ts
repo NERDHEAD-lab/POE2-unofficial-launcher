@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CONFIG_KEYS, DEFAULT_CONFIG } from "../../shared/config";
+import { visibleSelection } from "../../shared/game-visibility";
 import { logger } from "../utils/logger";
 
 import type { AppConfig } from "../../shared/types";
@@ -69,5 +70,14 @@ export function useLauncherConfig() {
     [],
   );
 
-  return { config, setConfigState, isConfigLoaded, handleGameChange };
+  const selected = visibleSelection(config.visibleGames, config.activeGame);
+  return {
+    config:
+      selected === config.activeGame
+        ? config
+        : { ...config, activeGame: selected },
+    setConfigState,
+    isConfigLoaded,
+    handleGameChange,
+  };
 }
