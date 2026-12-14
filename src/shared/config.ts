@@ -6,13 +6,20 @@ import {
 import { normalizeEventPreferences } from "./promotions";
 import { DEFAULT_QUICK_TOOLS } from "./quick-tools";
 import { AppConfig, ConfigDefinition } from "./types";
+import { defaultWebShortcuts } from "./web-shortcuts";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
+  WEB_SHORTCUTS: {
+    key: "webShortcuts",
+    name: "Web Shortcuts",
+    category: "Display",
+    description: "빠른 도구에 추가할 웹 바로가기 목록입니다.",
+  },
   QUICK_TOOL_IDS: {
     key: "quickToolIds",
     name: "Quick Tools",
     category: "Display",
-    description: "메인 화면에 표시할 설정 바로가기와 순서입니다.",
+    description: "메인 화면에 표시할 빠른 도구와 순서입니다.",
   },
   NEWS_KEYWORD_PREFERENCES: {
     key: NEWS_KEYWORD_CONFIG_KEY,
@@ -353,6 +360,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   newsInitialCount: NEWS_INITIAL_COUNT,
   newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
   newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
+  webShortcuts: defaultWebShortcuts(),
   quickToolIds: [...DEFAULT_QUICK_TOOLS],
   eventNotifications: normalizeEventPreferences(undefined),
   twitchRewardCheckEnabled: false,

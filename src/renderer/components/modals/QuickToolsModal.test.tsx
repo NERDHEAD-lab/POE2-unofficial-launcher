@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 import { QuickToolsModal } from "./QuickToolsModal";
+import { defaultWebShortcuts } from "../../../shared/web-shortcuts";
 import { resolveQuickTools } from "../../settings/quick-tools";
 
 it("edits whole pages, sections and options independently, preserves their order, and restores the four original shortcuts", async () => {
@@ -115,6 +116,70 @@ it("edits whole pages, sections and options independently, preserves their order
         "section:game/adv_process",
       ]).map((t) => t.menuLabel),
     ).toEqual(["성능 › 프로세스 관리", "게임 › 프로세스 관리"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("edits the web catalog separately from the displayed tools, including cancel, delete and restore", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  function Editor() {
+    const [entries, setEntries] = useState(defaultWebShortcuts);
+    const [ids, setIds] = useState<string[]>([]);
+    return (
+      <QuickToolsModal
+        tools={resolveQuickTools(ids, entries)}
+        shortcuts={entries}
+        onClose={() => {}}
+        onSave={async (next, items) => {
+          setIds(next);
+          if (items) setEntries(items);
+        }}
+      />
+    );
+  }
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLElement>(selector)!.click());
+  const action = (label: string) => click('[aria-label="' + label + '"]');
+  const catalog = () => host.querySelectorAll(".web-catalog-name").length;
+  const pinned = () => host.querySelectorAll("ol strong").length;
+  try {
+    await act(async () => root.render(<Editor />));
+    expect(catalog()).toBe(3);
+    await action("PoE Ninja 메인에 추가");
+    expect(pinned()).toBe(1);
+    await action("PoE Ninja 수정");
+    expect(host.querySelector(".web-shortcut-modal .game-preview")).toBeNull();
+    await click(".web-field-title input");
+    expect(
+      host.querySelectorAll('.web-shortcut-modal input[type="text"]'),
+    ).toHaveLength(4);
+    await click(".web-shortcut-modal .game-scope-checks input");
+    expect(
+      host.querySelectorAll('.web-shortcut-modal input[type="text"]'),
+    ).toHaveLength(2);
+    expect(
+      host.querySelector(
+        ".web-shortcut-modal .game-scope-checks input:disabled",
+      ),
+    ).not.toBeNull();
+    await click('.web-shortcut-modal button[type="submit"]');
+    expect(host.querySelector("ol")?.textContent).toContain("PoE 2");
+    await action("PoE Ninja 메인에서 빼기");
+    expect([pinned(), catalog()]).toEqual([0, 3]);
+    await action("PoE Ninja 메인에 추가");
+    await action("PoE Ninja 삭제");
+    await click(".remove-shortcut-modal .default");
+    expect([pinned(), catalog()]).toEqual([1, 3]);
+    await action("PoE Ninja 삭제");
+    await click(".remove-shortcut-modal .danger");
+    expect([pinned(), catalog()]).toEqual([0, 2]);
+    await click(".web-restore");
+    expect([pinned(), catalog()]).toEqual([0, 3]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

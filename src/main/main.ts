@@ -23,9 +23,13 @@ import { eventBus } from "./events/EventBus";
 import { registerCoreEventHandlers } from "./events/register-handlers";
 import { createFatalErrorRecord } from "./fatal-error";
 import {
+  setConfigGroupWithEvents,
   setConfigWithEvent,
   deleteConfigWithEvent,
 } from "./utils/config-utils";
+import { normalizeWebShortcuts } from "../shared/web-shortcuts";
+import { loadPresetIcons } from "./services/shortcut-preset-icons";
+import { checkShortcutSite } from "./services/shortcut-site";
 import { DEBUG_APP_CONFIG } from "../shared/config";
 import {
   getServerTarget,
@@ -1122,6 +1126,37 @@ const gameInstallPathRegistryDeleteHandler =
         action,
       ),
   });
+
+function initializeShortcutIcons() {
+  void loadPresetIcons(
+    () => getConfig("webShortcuts") as AppConfig["webShortcuts"],
+    (entries) => {
+      if (!isShutdownRequested()) setConfigWithEvent("webShortcuts", entries);
+    },
+  ).catch(() => logger.warn("[QuickTools] Failed to save preset icons"));
+}
+
+ipcMain.handle("quick-tools:check-site", (event, url: unknown) => {
+  if (event.sender !== mainWindow?.webContents)
+    throw new Error("Unexpected sender");
+  return checkShortcutSite(url);
+});
+
+ipcMain.handle("quick-tools:save", (event, ids: unknown, entries: unknown) => {
+  if (
+    event.sender !== mainWindow?.webContents ||
+    !Array.isArray(ids) ||
+    !ids.every((id) => typeof id === "string") ||
+    !Array.isArray(entries)
+  )
+    throw new Error("Invalid shortcuts");
+  const webShortcuts = normalizeWebShortcuts(entries);
+  if (webShortcuts.length !== entries.length)
+    throw new Error("Invalid shortcut entry");
+  setConfigGroupWithEvents({ webShortcuts, quickToolIds: [...new Set(ids)] });
+  if (webShortcuts.some((item) => item.pendingSiteIcons))
+    initializeShortcutIcons();
+});
 
 ipcMain.handle("config:set", (_event, key: string, value: unknown) => {
   // [Safety] Do not persist if the key is forced in dev:test mode
@@ -3034,6 +3069,7 @@ async function createWindow() {
   // [Dynamic Splash] First title broadcast to sync UI/Tray
   mainWindow.webContents.on("did-finish-load", () => {
     broadcastTitleUpdate();
+    initializeShortcutIcons();
   });
 
   // [New] Renderer explicitly requests title update when ready

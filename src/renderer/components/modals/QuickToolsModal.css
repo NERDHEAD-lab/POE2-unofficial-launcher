@@ -40,7 +40,8 @@
   overscroll-behavior: contain;
 }
 .quick-tools-tree {
-  height: 348px;
+  height: 274px;
+  flex: 1 1 274px;
   scrollbar-gutter: stable;
   list-style: none;
   margin: 0;
@@ -133,7 +134,7 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 310px;
+  max-height: 453px;
 }
 .quick-tools-list li + li {
   margin-top: 5px;
@@ -167,6 +168,7 @@
   margin-top: 2px;
 }
 .quick-tools-order-actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-top: 10px;
 }
@@ -183,12 +185,120 @@
   cursor: default;
 }
 .quick-tools-footer {
+  flex-shrink: 0;
   justify-content: space-between;
   padding: 12px 18px;
   border-top: 1px solid #373737;
 }
 .quick-tools-footer [role="status"] {
   text-align: right;
+  overflow-wrap: anywhere;
+}
+.quick-tools-footer .setting-btn {
+  flex: none;
+}
+.quick-tools-source .web-catalog-header {
+  flex: none;
+  border-top: 1px solid #383838;
+  padding-top: 10px;
+  margin: 8px 0 4px;
+}
+.web-catalog-header span:not(.material-symbols-outlined),
+.web-games-label {
+  color: var(--theme-accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.web-games-label {
+  display: inline-block;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid #656565;
+}
+.web-catalog-header .setting-btn {
+  font-size: 12px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 40%, #333);
+  color: var(--theme-accent);
+  background: color-mix(in srgb, var(--theme-accent) 10%, #191919);
+}
+.web-catalog {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 74px;
+  flex: 0 1 auto;
+  max-height: 164px;
+}
+.web-catalog li,
+.web-catalog-name,
+.web-restore {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.web-catalog li + li {
+  border-top: 1px solid #333;
+}
+.web-catalog-name,
+.web-restore {
+  min-width: 0;
+  flex: 1;
+  gap: 9px;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-size: 14px;
+  font-family: inherit;
+  overflow-wrap: anywhere;
+  padding: 6px 3px;
+}
+.web-catalog-name small {
+  display: block;
+  color: #aaa;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.web-catalog-name:hover,
+.web-restore {
+  color: var(--theme-accent);
+}
+.web-restore {
+  font-size: 12px;
+}
+.quick-tools-modal .web-shortcut-icon {
+  flex: none;
+}
+.quick-tools-modal .web-delete:hover {
+  color: #ffaaa4;
+}
+.web-delete-info {
+  padding: 16px 24px;
+  overflow-wrap: anywhere;
+  color: var(--theme-text);
+}
+.web-delete-info p {
+  margin: 6px 0;
+}
+.web-delete-info p + p {
+  font-size: 13px;
+  color: #bbb;
+}
+.remove-shortcut-modal .quick-tools-footer {
+  justify-content: flex-end;
+}
+.quick-tools-tree > li > .quick-tools-tree-row .quick-tools-branch {
+  min-height: 36px;
+}
+.quick-tools-modal .quick-tools-order-actions .setting-btn {
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.quick-tools-list button > span:last-child {
+  min-width: 0;
 }
 @media (max-width: 580px) {
   .quick-tools-columns {

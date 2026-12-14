@@ -1,0 +1,39 @@
+.game-scope-checks {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+:is(.game-scope-checks, .web-shortcut-modal) .checkbox-wrapper {
+  position: relative;
+  gap: 6px;
+  color: var(--theme-text);
+  font-size: 14px;
+}
+:is(.game-scope-checks, .web-shortcut-modal) .checkbox-wrapper:has(:checked) {
+  color: var(--theme-accent);
+}
+:is(.game-scope-checks, .web-shortcut-modal) .checkbox-input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+:is(.game-scope-checks, .web-shortcut-modal)
+  .checkbox-input:focus-visible
+  + .checkbox-visual {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+:is(.game-scope-checks, .web-shortcut-modal) .checkbox-visual {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+}
+:is(.game-scope-checks, .web-shortcut-modal)
+  .checkbox-visual
+  .material-symbols-outlined {
+  font-size: 16px;
+}

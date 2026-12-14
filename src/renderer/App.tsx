@@ -70,7 +70,8 @@ import OfficialLinkButtons from "./components/OfficialLinkButtons";
 import PromotionStatus from "./components/PromotionStatus";
 import ServiceChannelSelector from "./components/ServiceChannelSelector";
 import { QuickToolsModal } from "./components/modals/QuickToolsModal";
-import { resolveQuickTools } from "./settings/quick-tools";
+import { resolveQuickTools, mainQuickTools } from "./settings/quick-tools";
+import { normalizeWebShortcuts } from "../shared/web-shortcuts";
 import SettingsModal from "./components/settings/SettingsModal";
 import {
   GAME_TOOLS,
@@ -316,9 +317,34 @@ function App() {
 
   // UI States (Local only)
   const [isQuickToolsOpen, setIsQuickToolsOpen] = useState(false);
+  const webShortcuts = useMemo(
+    () => normalizeWebShortcuts(config.webShortcuts),
+    [config.webShortcuts],
+  );
   const quickTools = useMemo(
-    () => resolveQuickTools(config.quickToolIds),
-    [config.quickToolIds],
+    () =>
+      resolveQuickTools(
+        config.quickToolIds,
+        webShortcuts,
+        config.activeGame,
+        config.serviceChannel,
+      ),
+    [
+      config.quickToolIds,
+      webShortcuts,
+      config.activeGame,
+      config.serviceChannel,
+    ],
+  );
+  const menuTools = useMemo(
+    () =>
+      mainQuickTools(
+        quickTools,
+        webShortcuts,
+        config.activeGame,
+        config.serviceChannel,
+      ),
+    [quickTools, webShortcuts, config.activeGame, config.serviceChannel],
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isFontModalOpen, setIsFontModalOpen] = useState(false);
@@ -2314,10 +2340,13 @@ function App() {
       {isQuickToolsOpen && (
         <QuickToolsModal
           tools={quickTools}
+          shortcuts={webShortcuts}
+          game={config.activeGame}
+          service={config.serviceChannel}
           onClose={() => setIsQuickToolsOpen(false)}
-          onSave={async (ids) => {
-            await window.electronAPI.setConfig("quickToolIds", ids);
-            setConfigState((current) => ({ ...current, quickToolIds: ids }));
+          onSave={async (ids, entries) => {
+            if (entries) await window.electronAPI.saveQuickTools(ids, entries);
+            else await window.electronAPI.setConfig("quickToolIds", ids);
           }}
         />
       )}
@@ -2500,7 +2529,7 @@ function App() {
               >
                 <SupportLinks
                   repair={repairTool}
-                  tools={quickTools}
+                  tools={menuTools}
                   editDisabled={!isConfigLoaded}
                   onEdit={() => setIsQuickToolsOpen(true)}
                   onOpenSetting={openSettingsWithFocus}
