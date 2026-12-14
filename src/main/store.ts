@@ -69,4 +69,8 @@ export function deleteConfig(key: string) {
   store.delete(key as keyof AppConfig);
 }
 
+export function setConfigGroup(values: Partial<AppConfig>) {
+  store.set(values);
+}
+
 export { store as default };

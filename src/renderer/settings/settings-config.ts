@@ -420,7 +420,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "빠른 도구 목록 편집",
             description:
-              "메인 화면에 표시할 설정 바로가기와 순서를 변경합니다.",
+              "메인 화면에 표시할 도구와 웹 바로가기를 추가하고 순서를 바꿉니다.",
             buttonText: "목록 편집",
             icon: "edit_note",
             variant: "primary",

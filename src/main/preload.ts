@@ -139,6 +139,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     includeForced?: boolean,
   ) => ipcRenderer.invoke("config:get", key, ignoreDependencies, includeForced),
   isConfigForced: (key: string) => ipcRenderer.invoke("config:is-forced", key),
+  checkWebShortcut: (url: string) =>
+    ipcRenderer.invoke("quick-tools:check-site", url),
+  saveQuickTools: (ids: string[], shortcuts: unknown) =>
+    ipcRenderer.invoke("quick-tools:save", ids, shortcuts),
   setConfig: (key: string, value: unknown) =>
     ipcRenderer.invoke("config:set", key, value),
   getFileHash: (path: string) => ipcRenderer.invoke("file:get-hash", path),

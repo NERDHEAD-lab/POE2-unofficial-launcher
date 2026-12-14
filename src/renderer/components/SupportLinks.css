@@ -1,3 +1,17 @@
+.web-link-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.support-link-icon-wrapper {
+  flex: none;
+}
+.support-link .web-shortcut-icon {
+  width: 20px;
+  height: 20px;
+}
+
 /* SupportLinks Styling */
 
 .support-links-wrapper {

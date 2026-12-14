@@ -5,6 +5,7 @@ import type {
   PromotionDismissResult,
   PromotionSnapshot,
 } from "./promotions";
+import type { WebShortcut, ShortcutCheck } from "./web-shortcuts";
 
 export const CONFIG_CATEGORIES = [
   "Info",
@@ -77,6 +78,7 @@ export interface AppConfig {
   newsInitialCount: number;
   newsLoadMoreCount: number;
   newsKeywordPreferences: NewsKeywordPreferences;
+  webShortcuts: WebShortcut[];
   quickToolIds: string[];
   eventNotifications: EventNotificationPreferences;
   twitchRewardCheckEnabled: boolean;
@@ -832,6 +834,8 @@ export interface ElectronAPI {
     includeForced?: boolean,
   ) => Promise<unknown>;
   isConfigForced: (key: string) => Promise<boolean>;
+  checkWebShortcut: (url: string) => Promise<ShortcutCheck>;
+  saveQuickTools: (ids: string[], webShortcuts: WebShortcut[]) => Promise<void>;
   setConfig: (key: string, value: unknown) => Promise<void>;
   getFileHash: (path: string) => Promise<string>;
   onConfigChange: (

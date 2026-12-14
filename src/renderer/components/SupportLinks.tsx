@@ -1,8 +1,10 @@
 import React, { useMemo } from "react";
 
 import "./SupportLinks.css";
+import { WebShortcutIcon } from "./WebShortcutIcon";
 import { buildErrorReportData } from "../../shared/debug-log-policy";
 import { SUPPORT_URLS } from "../../shared/urls";
+import { webUrl } from "../../shared/web-shortcuts";
 import iconDiscord from "../assets/icon-discord.svg?raw";
 import { GAME_TOOLS } from "../settings/game-tools";
 
@@ -13,6 +15,8 @@ interface SupportLinkItemDef {
   type: "link" | "separator";
   label?: string;
   icon?: string;
+  website?: boolean;
+  siteIcon?: string;
   disabled?: boolean;
   onClick?: () => void;
 }
@@ -57,7 +61,9 @@ const SupportLinkItemRenderer: React.FC<{
             justifyContent: "center",
           }}
         >
-          {item.icon.includes("<svg") ? (
+          {item.website ? (
+            <WebShortcutIcon icon={item.siteIcon} />
+          ) : item.icon.includes("<svg") ? (
             <span
               className="support-link-icon"
               style={{
@@ -80,7 +86,13 @@ const SupportLinkItemRenderer: React.FC<{
           )}
         </span>
       )}
-      {label}
+      {item.website ? (
+        <span className="web-link-name" title={label}>
+          {label}
+        </span>
+      ) : (
+        label
+      )}
     </button>
   );
 };
@@ -106,9 +118,15 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
         id: tool.id,
         type: "link" as const,
         icon: tool.icon,
+        website: tool.kind === "web",
+        siteIcon: tool.kind === "web" ? tool.siteIcon : undefined,
         label: tool.id === GAME_TOOLS.repair.id ? repair.label : tool.menuLabel,
         disabled: tool.id === GAME_TOOLS.repair.id && repair.disabled,
-        onClick: () => onOpenSetting(tool.id),
+        onClick: () => {
+          if (tool.kind !== "web") return onOpenSetting(tool.id);
+          const url = webUrl(tool.url);
+          if (url) window.open(url, "_blank", "noopener,noreferrer");
+        },
       })),
       { id: "sep_1", type: "separator" },
       {
