@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T14:15:11.848Z",
+  "generatedAt": "2026-12-15T13:59:39.137Z",
   "events": [],
   "stashSales": {
     "version": 1,
@@ -9,91 +9,33 @@
         "service": "ggg",
         "game": "poe1",
         "sourceUrl": "https://www.pathofexile.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-13T21:44:36.922Z",
-        "status": "unavailable",
+        "checkedAt": "2026-12-15T13:59:34.848Z",
+        "status": "ok",
         "confirmedPeriod": null
       },
       {
         "service": "ggg",
         "game": "poe2",
         "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-14T14:15:07.456Z",
+        "checkedAt": "2026-12-15T13:59:35.568Z",
         "status": "ok",
-        "confirmedPeriod": {
-          "startsAt": "2026-12-11T00:00:01.000Z",
-          "endsAt": "2026-12-15T00:00:00.000Z",
-          "observedAt": "2026-12-14T14:15:07.456Z",
-          "productIds": [
-            "AbyssTab",
-            "BreachTab",
-            "CurrencyTab",
-            "DeliriumTab",
-            "EssenceTab",
-            "ExilesStashBundleAncients",
-            "ExpeditionTab",
-            "FlaskTab",
-            "FragmentTab",
-            "GemTab",
-            "MapTab",
-            "PremiumQuadTab",
-            "PremiumStashTab",
-            "PremiumStashTabBundle",
-            "RelicTab",
-            "RitualTab",
-            "SocketableTab",
-            "StashTab",
-            "StashTabBundle",
-            "TradeStashTab",
-            "TradeStashTabBundle",
-            "UniqueTab",
-            "UpgradeToPremiumStashTab"
-          ]
-        }
+        "confirmedPeriod": null
       },
       {
         "service": "kakao",
         "game": "poe1",
         "sourceUrl": "https://poe.kakaogames.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-14T14:15:09.454Z",
-        "status": "period-unavailable",
+        "checkedAt": "2026-12-15T13:59:37.300Z",
+        "status": "ok",
         "confirmedPeriod": null
       },
       {
         "service": "kakao",
         "game": "poe2",
         "sourceUrl": "https://poe2.kakaogames.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-14T14:15:11.848Z",
+        "checkedAt": "2026-12-15T13:59:39.136Z",
         "status": "ok",
-        "confirmedPeriod": {
-          "startsAt": "2026-12-11T00:00:01.000Z",
-          "endsAt": "2026-12-15T00:00:00.000Z",
-          "observedAt": "2026-12-14T14:15:11.848Z",
-          "productIds": [
-            "AbyssTab",
-            "BreachTab",
-            "CurrencyTab",
-            "DeliriumTab",
-            "EssenceTab",
-            "ExilesStashBundleAncients",
-            "ExpeditionTab",
-            "FlaskTab",
-            "FragmentTab",
-            "GemTab",
-            "MapTab",
-            "PremiumQuadTab",
-            "PremiumStashTab",
-            "PremiumStashTabBundle",
-            "RelicTab",
-            "RitualTab",
-            "SocketableTab",
-            "StashTab",
-            "StashTabBundle",
-            "TradeStashTab",
-            "TradeStashTabBundle",
-            "UniqueTab",
-            "UpgradeToPremiumStashTab"
-          ]
-        }
+        "confirmedPeriod": null
       }
     ],
     "anchor": {
