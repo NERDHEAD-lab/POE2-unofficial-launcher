@@ -1,21 +1,23 @@
 import React, { useEffect, useState } from "react";
 import "github-markdown-css/github-markdown-dark.css";
 
-import { NewsItem } from "../../../shared/types";
 import {
   getNewsContentClassName,
   getNewsTypeLabel,
   renderNewsContentHtml,
   shouldShowNewsBrowserButton,
 } from "../news/news-content";
+
+import type { NewsItem, NewsSource } from "../../../shared/types";
 import "./NoticeModal.css";
 
 interface NoticeModalProps {
-  item: NewsItem | null;
+  article: { item: NewsItem; source: NewsSource } | null;
   onClose: () => void;
 }
 
-const NoticeModal: React.FC<NoticeModalProps> = ({ item, onClose }) => {
+const NoticeModal: React.FC<NoticeModalProps> = ({ article, onClose }) => {
+  const item = article?.item;
   const [isVisible, setIsVisible] = useState(false);
   const [content, setContent] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -23,7 +25,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({ item, onClose }) => {
   useEffect(() => {
     let isCancelled = false;
 
-    if (!item) {
+    if (!article) {
       void Promise.resolve().then(() => {
         if (isCancelled) return;
         setIsVisible(false);
@@ -49,7 +51,11 @@ const NoticeModal: React.FC<NoticeModalProps> = ({ item, onClose }) => {
       setIsLoading(true);
 
       try {
-        const cached = await window.electronAPI.getNewsContentCache(item.id);
+        const { source, item } = article;
+        const cached = await window.electronAPI.getNewsContentCache(
+          source,
+          item.id,
+        );
         if (isCancelled) return;
 
         if (cached) {
@@ -57,10 +63,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({ item, onClose }) => {
           setContent(cached);
         }
 
-        const result = await window.electronAPI.getNewsContent(
-          item.id,
-          item.link,
-        );
+        const result = await window.electronAPI.getNewsContent(source, item.id);
         if (isCancelled) return;
 
         hasLoadedContent = true;
@@ -83,7 +86,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({ item, onClose }) => {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [item]);
+  }, [article]);
 
   const handleClose = () => {
     setIsVisible(false);

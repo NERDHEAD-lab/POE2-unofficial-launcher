@@ -1,6 +1,16 @@
+import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
+import {
+  NEWS_INITIAL_COUNT,
+  NEWS_LOAD_MORE_COUNT,
+  NEWS_MAX_BATCH_COUNT,
+  normalizeNewsCount,
+} from "../../shared/news-config";
+import { NEWS_KEYWORD_CONFIG_KEY } from "../../shared/news-keywords";
 import { BackupMetadata, AppConfig, ThemeDefinition } from "../../shared/types";
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
+import { GameVisibilitySettings } from "../components/settings/GameVisibilitySettings";
+import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
 
 // Helper for Process Watch Mode Description (Warnings Only)
@@ -403,6 +413,91 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
         ],
       },
       {
+        id: "game_visibility",
+        title: "게임 선택",
+        items: [],
+        extra: {
+          id: "visibleGames",
+          label: "메인에 표시할 게임",
+          icon: "sports_esports",
+          component: GameVisibilitySettings,
+        },
+      },
+      {
+        id: "quick_tools",
+        title: "빠른 도구",
+        items: [
+          {
+            id: QUICK_TOOL_EDITOR_ID,
+            type: "button",
+            label: "빠른 도구 목록 편집",
+            description:
+              "메인 화면에 표시할 도구와 웹 바로가기를 추가하고 순서를 바꿉니다.",
+            buttonText: "목록 편집",
+            icon: "edit_note",
+            variant: "primary",
+            defaultValue: false,
+            actionId: QUICK_TOOL_EDITOR_ID,
+          },
+        ],
+      },
+      {
+        id: "news_boards",
+        title: "게시판",
+        extra: {
+          id: NEWS_KEYWORD_CONFIG_KEY,
+          label: "관심 키워드",
+          icon: "star",
+          component: NewsKeywordSettings,
+        },
+        items: [
+          {
+            id: "newsInitialCount",
+            type: "number",
+            label: "최초 표시 수",
+            description: "게시판을 열 때 표시할 일반 게시글 수입니다.",
+            min: 1,
+            max: NEWS_MAX_BATCH_COUNT,
+            step: 1,
+            suffix: "개",
+            onInit: async ({ setValue }) =>
+              setValue(
+                normalizeNewsCount(
+                  await window.electronAPI.getConfig("newsInitialCount"),
+                  NEWS_INITIAL_COUNT,
+                ),
+              ),
+          },
+          {
+            id: "newsLoadMoreCount",
+            type: "number",
+            label: "추가 표시 수",
+            description:
+              "목록 끝까지 스크롤할 때 한 번에 추가할 게시글 수입니다.",
+            min: 1,
+            max: NEWS_MAX_BATCH_COUNT,
+            step: 1,
+            suffix: "개",
+            onInit: async ({ setValue }) =>
+              setValue(
+                normalizeNewsCount(
+                  await window.electronAPI.getConfig("newsLoadMoreCount"),
+                  NEWS_LOAD_MORE_COUNT,
+                ),
+              ),
+          },
+          {
+            id: "newsOpenMode",
+            type: "select",
+            label: "게시글 열기 방식",
+            options: [
+              { label: "목록에서 펼치기", value: "inline" },
+              { label: "별도 창에서 열기", value: "modal" },
+            ],
+          },
+        ],
+      },
+      {
         id: "disp_theme",
         title: "테마",
         items: [
@@ -568,18 +663,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       },
     ],
   },
-  /* {
-    id: "display",
-    label: "화면",
-    icon: "display_settings",
-    sections: [
-      {
-        id: "disp_theme",
-        title: "테마 및 모양",
-        items: [],
-      },
-    ],
-  }, */
   {
     id: "account",
     label: "계정",
@@ -710,17 +793,40 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       },
     ],
   },
-  /* {
-    id: "notification",
-    label: "알림",
-    icon: "notifications_active",
-    sections: [],
-  }, */
   {
     id: "game",
     label: "게임",
     icon: "sports_esports",
     sections: [
+      {
+        id: "game_events",
+        title: "게임 이벤트",
+        items: [
+          GAME_TOOLS.events,
+          {
+            id: "twitchRewardCheckEnabled",
+            type: "switch",
+            label: "트위치 드롭스 보상 자동 확인",
+            description:
+              "카카오게임즈에 로그인하면 트위치에서 받은 드롭스를 확인하고 새로 지급된 보상을 Windows 알림으로 알려줍니다.",
+          },
+          {
+            id: "twitchRewardCheckMode",
+            type: "radio",
+            label: "보상 확인 시점",
+            dependsOn: "twitchRewardCheckEnabled",
+            options: [
+              { label: "주기적으로 확인 (30분마다)", value: "periodic" },
+              { label: "게임 실행 시 확인", value: "game-start" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "patch_management",
+        title: "패치 관리",
+        items: [GAME_TOOLS.reservation],
+      },
       {
         id: "install_path",
         title: "설치 경로",
@@ -802,25 +908,13 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       {
         id: "custom_ui",
         title: "커스텀 환경 설정",
-        items: [
-          {
-            id: "openFontManagerBtn",
-            type: "button",
-            label: "커스텀 폰트 관리",
-            buttonText: "열기",
-            variant: "primary",
-            description: "게임 내 폰트를 교체하거나 원본으로 복구합니다.",
-            icon: "font_download",
-            onClickListener: () => {
-              window.dispatchEvent(new CustomEvent("open-font-manager-modal"));
-            },
-          },
-        ],
+        items: [GAME_TOOLS.font],
       },
       {
         id: "adv_patch",
         title: "패치 복구 설정",
         items: [
+          GAME_TOOLS.repair,
           {
             id: "autoFixPatchError",
             type: "check",
@@ -901,7 +995,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "카카오 POE1 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_kakao_poe1",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) =>
@@ -915,7 +1008,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "카카오 POE2 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_kakao_poe2",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) =>
@@ -929,7 +1021,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "GGG POE1 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_ggg_poe1",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) => initBackupButton(context, "GGG", "POE1"),
@@ -942,7 +1033,6 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "button",
             label: "GGG POE2 복구",
             buttonText: "복구 실행",
-            actionId: "restore_backup_ggg_poe2",
             icon: "history",
             dependsOn: "backupPatchFiles",
             onInit: (context) => initBackupButton(context, "GGG", "POE2"),
@@ -1081,6 +1171,35 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
                   await window.electronAPI.getPath("userData");
                 await window.electronAPI.openPath(userDataPath);
               }
+            },
+          },
+          {
+            id: "btn_open_logs",
+            type: "button",
+            label: "로그 폴더 경로",
+            buttonText: "폴더 열기",
+            defaultValue: false,
+            icon: "folder_shared",
+            onInit: async ({ addDescription, resetDescription }) => {
+              try {
+                const logsPath = await window.electronAPI.getPath("logs");
+                resetDescription();
+                addDescription(logsPath, "info");
+              } catch (error) {
+                resetDescription();
+                addDescription(
+                  "로그 폴더 경로를 불러오지 못했습니다.",
+                  "error",
+                );
+                logger.error(
+                  "[Settings] Failed to load log directory path:",
+                  error,
+                );
+              }
+            },
+            onClickListener: async () => {
+              const logsPath = await window.electronAPI.getPath("logs");
+              await window.electronAPI.openPath(logsPath);
             },
           },
         ],

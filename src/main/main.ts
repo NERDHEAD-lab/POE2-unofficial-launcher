@@ -14,27 +14,35 @@ import {
   protocol,
   net,
   webContents,
-  type OpenDialogOptions,
 } from "electron";
 import JSZip from "jszip";
 
+import { isShutdownRequested, registerShutdownHandlers } from "./app-shutdown";
 import { ContextProvider } from "./context-provider";
 import { eventBus } from "./events/EventBus";
 import { registerCoreEventHandlers } from "./events/register-handlers";
+import { createFatalErrorRecord } from "./fatal-error";
 import {
+  setConfigGroupWithEvents,
   setConfigWithEvent,
   deleteConfigWithEvent,
 } from "./utils/config-utils";
+import { gameVisibility, visibleSelection } from "../shared/game-visibility";
+import { normalizeWebShortcuts } from "../shared/web-shortcuts";
+import { loadPresetIcons } from "./services/shortcut-preset-icons";
+import { checkShortcutSite } from "./services/shortcut-site";
 import { DEBUG_APP_CONFIG } from "../shared/config";
+import {
+  getServerTarget,
+  sameVersionContext,
+  normalizeInstallPath,
+} from "../shared/game-version";
 import { getGameName, getLauncherTitle, getAppName } from "../shared/naming";
 import {
-  ACTIVE_GAMES,
-  AppConfig,
-  NewsCategory,
-  DebugLogPayload,
-  GameLaunchContext,
-  SERVICE_CHANNELS,
-} from "../shared/types";
+  NEWS_INITIAL_COUNT,
+  NEWS_LOAD_MORE_COUNT,
+  normalizeNewsCount,
+} from "../shared/news-config";
 import { BASE_URLS } from "../shared/urls";
 import { syncAutoLaunch } from "./events/handlers/AutoLaunchHandler";
 import {
@@ -43,7 +51,10 @@ import {
 } from "./events/handlers/AutoPatchHandler";
 import { FontIpcHandler } from "./events/handlers/FontIpcHandler";
 import { ToolForceRepairHandler } from "./events/handlers/ToolHandler";
-import { triggerUpdateCheck } from "./events/handlers/UpdateHandler";
+import {
+  installDownloadedForRelaunch,
+  triggerUpdateCheck,
+} from "./events/handlers/UpdateHandler";
 import {
   AppContext,
   ConfigChangeEvent,
@@ -60,25 +71,59 @@ import {
   UIEvent,
 } from "./events/types";
 import {
-  GAME_INSTALL_STATUS_CONTEXTS,
-  reconcileGameInstallStatus,
+  createGameInstallPathIpcHandlers,
+  createGameInstallPathRegistryDeleteHandler,
+} from "./game/GameInstallPathIpcHandlers";
+import { GameInstallPathSelectionService } from "./game/GameInstallPathSelectionService";
+import {
+  reconcileAllGameInstallStatuses,
+  reconcileCurrentGameInstallStatusIfStale,
+  runManualGameInstallPathAction,
 } from "./game/GameInstallStatusReconciler";
 import { GameSessionTracker, SessionContext } from "./game/GameSessionTracker";
+import { registerDiagnosticLogIpc } from "./ipc/diagnostic-log-ipc";
+import { registerEventNotificationIpc } from "./ipc/event-notifications";
 import { registerGameStatusIpc } from "./ipc/game-status-ipc";
 import {
+  createRenewedPatchReservation,
+  deleteRenewedPatchReservation,
+} from "./ipc/renewed-patch-reservation-ipc";
+import {
   archiveAutomationDumpSession,
-  discardAutomationDumpSession,
   dumpAutomationPage,
   handleAutomationDumpGameStatus,
   scheduleAutomationDumpRetentionCleanup,
   startAutomationDumpSession,
   type AutomationDumpArchiveResult,
 } from "./kakao/automation-page-dump";
-import { initKakaoSession, KAKAO_PARTITION } from "./kakao/session";
+import {
+  CLOUDFLARE_REVEAL_DELAY_MS,
+  KakaoChallengeGate,
+} from "./kakao/cloudflare-challenge";
+import { isExpectedNavigationAbort } from "./kakao/navigation-error";
+import { SecurityCenterWait } from "./kakao/security-center-wait";
+import {
+  createKakaoPageFilter,
+  initKakaoSession,
+  KAKAO_PARTITION,
+} from "./kakao/session";
+import {
+  formatKakaoDiagnostic,
+  KakaoDiagnosticLimiter,
+  parseKakaoDiagnostic,
+  type KakaoDiagnosticFields,
+} from "../shared/kakao-diagnostics";
 import { shouldHideReleasedAutomationWindow } from "./kakao/visibility-policy";
 import { trayManager } from "./managers/TrayManager";
+import {
+  buildGamePathDiagnosticQaRendererUrl,
+  isAllowedGamePathDiagnosticQaRendererUrl,
+  resolveGamePathDiagnosticQaLaunch,
+  type GamePathDiagnosticQaLaunchRequest,
+} from "./qa/GamePathDiagnosticQa";
 import { setupSessionSecurity } from "./security/permissions";
 import { changelogService } from "./services/ChangelogService";
+import { diagnosticLogStore } from "./services/DiagnosticLogStore";
 import { GameVersionScanner } from "./services/GameVersionScanner";
 import { newsService } from "./services/NewsService";
 import { PatchManager } from "./services/PatchManager";
@@ -89,7 +134,21 @@ import {
 } from "./services/register-services";
 import { serviceManager } from "./services/ServiceManager";
 import { themeCacheManager } from "./services/ThemeCacheManager";
+import {
+  getGameStatus,
+  isAutomationWindowDependentStatus,
+} from "./state/GameStatusStore";
 import { getConfig, setupStoreObservers, default as store } from "./store";
+import {
+  ACTIVE_GAMES,
+  AppConfig,
+  DebugLogPayload,
+  FatalErrorPayload,
+  GameInstallPathConflictTarget,
+  GameInstallPathRegisterRequest,
+  GameLaunchContext,
+  SERVICE_CHANNELS,
+} from "../shared/types";
 import {
   isAdmin,
   relaunchAsAdmin,
@@ -101,13 +160,20 @@ import {
   logger,
   getLogHistory,
   printBanner,
+  recordDebugLogPayload,
+  setupDiagnosticLogSink,
 } from "./utils/logger";
 import { LogParser } from "./utils/LogParser";
+import { openExternalSafely } from "./utils/open-external";
 import { PowerShellManager } from "./utils/powershell";
 import {
   getGameInstallPath,
   getGameInstallPathDiagnostics,
+  applyGameInstallPathTarget,
   clearGameInstallPath,
+  deleteGameInstallPathRegistryTarget,
+  deriveGameInstallPathTargetSnapshots,
+  registerGameInstallPath,
   resolveGameInstallPathConflict,
   setGameInstallPath,
   syncInstallLocation,
@@ -123,6 +189,14 @@ import {
   applyResolutionRules,
   enforceConstraints,
 } from "./utils/window-resolution";
+
+import type { TwitchRewardService } from "./services/TwitchRewardService";
+import type {
+  NewsDisplayReport,
+  NewsLoadMoreRequest,
+  NewsSource,
+} from "../shared/types";
+import type { GameVersionContext, RemoteWebRootPayload } from "../shared/types";
 
 // Set App Name explicitly for Windows Branding
 // Dynamically set in broadcastTitleUpdate
@@ -161,28 +235,27 @@ async function checkLauncherVersionUpdate() {
 }
 
 // --- Fatal Error Handling State ---
-let fatalErrorBuffer: string | null = null;
+let fatalErrorBuffer: FatalErrorPayload | null = null;
 let isRendererReadyForFatalError = false;
 
 function handleFatalError(error: Error | unknown, type: string) {
-  const errorMessage =
-    error instanceof Error ? error.stack || error.message : String(error);
-  const fullMessage = `[${type}] ${errorMessage}`;
-
-  logger.error(`[Fatal] ${fullMessage}`);
+  const { payload, errorMessage } = createFatalErrorRecord(error, type);
 
   if (
     isRendererReadyForFatalError &&
     context.mainWindow &&
     !context.mainWindow.isDestroyed()
   ) {
-    context.mainWindow.webContents.send("app:fatal-error", fullMessage);
+    context.mainWindow.webContents.send("app:fatal-error", payload);
   } else {
     // Buffer it if renderer isn't ready
     if (!fatalErrorBuffer) {
-      fatalErrorBuffer = fullMessage;
+      fatalErrorBuffer = payload;
     } else {
-      fatalErrorBuffer += `\n\n[${type}] ${errorMessage}`;
+      fatalErrorBuffer = {
+        ...fatalErrorBuffer,
+        errorDetails: `${fatalErrorBuffer.errorDetails}\n\n[${type}] ${errorMessage}`,
+      };
     }
   }
 }
@@ -208,24 +281,299 @@ let debugWindow: BrowserWindow | null = null; // Debug Window Reference
 let debugDestructionTimeout: NodeJS.Timeout | null = null; // [New] Delayed destruction timer
 let debugRecoveryTimeout: NodeJS.Timeout | null = null;
 
+const gameInstallPathSelectionService = new GameInstallPathSelectionService({
+  now: () => Date.now(),
+  randomUUID: () => crypto.randomUUID(),
+  fsStat: (targetPath) => fs.stat(targetPath),
+  getDiagnostics: getGameInstallPathDiagnostics,
+  collectSnapshots: deriveGameInstallPathTargetSnapshots,
+  applyTarget: applyGameInstallPathTarget,
+});
+
 // --- Account Validation State ---
 let validationModeActive = false;
 let validationTimeout: NodeJS.Timeout | null = null;
 const VALIDATION_TIMEOUT_MS = 10000; // 10s
 let automationTimeout: NodeJS.Timeout | null = null;
 let lastActiveAutomationWebContentsId: number | null = null; // [New] Track which window last updated the timeout
+let validationOwnerWebContentsId: number | null = null;
+let suspendedValidationOwner: number | null = null;
+let automationTimeoutMs = VALIDATION_TIMEOUT_MS;
+let suspendedAutomation: { id: number; ms: number } | null = null;
+const retiredAutomationWindows = new WeakSet<BrowserWindow>();
+
+const kakaoChallengeGate = new KakaoChallengeGate(
+  (id) => {
+    for (const memberId of kakaoChallengeGate.taskMembers(id)) {
+      const member = webContents.fromId(memberId);
+      if (member && !member.isDestroyed()) member.send("kakao:page-paused");
+    }
+    if (
+      validationOwnerWebContentsId !== null &&
+      kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
+    ) {
+      if (validationTimeout) {
+        suspendedValidationOwner = validationOwnerWebContentsId;
+        clearTimeout(validationTimeout);
+      }
+      validationTimeout = null;
+    }
+    if (
+      lastActiveAutomationWebContentsId !== null &&
+      kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
+    ) {
+      if (automationTimeout)
+        suspendedAutomation = {
+          id: lastActiveAutomationWebContentsId,
+          ms: automationTimeoutMs,
+        };
+      clearAutomationTimeout(true);
+    }
+    const wc = webContents.fromId(id);
+    const win = wc && BrowserWindow.fromWebContents(wc);
+    if (!win || win.isDestroyed()) return;
+    logger.log(
+      `[Cloudflare] Verification detected in window ${win.id}; delaying display for ${CLOUDFLARE_REVEAL_DELAY_MS}ms.`,
+    );
+  },
+  (ids) => {
+    securityWait.resume(ids);
+    if (
+      suspendedValidationOwner !== null &&
+      ids.includes(suspendedValidationOwner) &&
+      validationModeActive
+    ) {
+      suspendedValidationOwner = null;
+      setValidationMode(true);
+    }
+    if (suspendedAutomation && ids.includes(suspendedAutomation.id)) {
+      startAutomationTimeout(suspendedAutomation.ms);
+    }
+    for (const id of ids) {
+      const wc = webContents.fromId(id);
+      if (!wc || wc.isDestroyed()) continue;
+      wc.send("kakao:page-resumed");
+      const win = BrowserWindow.fromWebContents(wc);
+      if (
+        win &&
+        !forcedVisibleWindows.has(win.id) &&
+        getEffectiveConfig("show_inactive_windows") !== true &&
+        process.env.VITE_SHOW_GAME_WINDOW !== "true"
+      ) {
+        hideAutomationWindow(win, "cloudflare-verification-finished");
+      }
+    }
+  },
+  (ids, successorId) => {
+    if (isQuitting) return;
+    const successorContents = webContents.fromId(successorId);
+    const successor =
+      successorContents && BrowserWindow.fromWebContents(successorContents);
+    for (const id of ids) {
+      securityWait.clear(id);
+      const wc = webContents.fromId(id);
+      const win = wc && BrowserWindow.fromWebContents(wc);
+      if (win && !win.isDestroyed()) {
+        retiredAutomationWindows.add(win);
+        wc!.send("kakao:page-paused");
+        wc!.stop();
+        hideAutomationWindow(win, "automation-task-replaced");
+        // window.open children normally die with their opener. Empty the retired
+        // document now, and close its window only after the successor is finished.
+        if (!isShutdownRequested()) {
+          void wc!.loadURL("about:blank").catch(() => {
+            if (!isShutdownRequested()) {
+              logger.warn(
+                `[Cloudflare] Could not empty retired window ${win.id}.`,
+              );
+            }
+          });
+        }
+        const closeRetired = () => {
+          if (
+            !isQuitting &&
+            !win.isDestroyed() &&
+            retiredAutomationWindows.has(win)
+          )
+            win.close();
+        };
+        if (successor && !successor.isDestroyed())
+          successor.once("closed", closeRetired);
+        else closeRetired();
+      }
+    }
+  },
+  (id) => {
+    if (isQuitting) return;
+    const wc = webContents.fromId(id);
+    const win = wc && BrowserWindow.fromWebContents(wc);
+    if (!win || win.isDestroyed() || !kakaoChallengeGate.isVisible(id)) return;
+    logger.log(
+      `[Cloudflare] Verification still pending; showing window ${win.id}.`,
+    );
+    win.show();
+    win.focus();
+  },
+);
+
+const kakaoDiagnosticRunId = `${Date.now().toString(36)}-${process.pid}`;
+const kakaoDiagnosticLimiter = new KakaoDiagnosticLimiter();
+
+function kakaoDiagnosticContext(id: number | null) {
+  const run = { runId: kakaoDiagnosticRunId, appVersion: app.getVersion() };
+  if (id === null) return run;
+  const state: KakaoDiagnosticFields = {
+    ...kakaoChallengeGate.diagnosticState(id),
+  };
+  delete state.reason;
+  const wc = webContents.fromId(id);
+  const win =
+    wc && !wc.isDestroyed() ? BrowserWindow.fromWebContents(wc) : null;
+  return {
+    ...state,
+    ...run,
+    webContentsId: id,
+    windowId: win?.id ?? null,
+    visible: win && !win.isDestroyed() ? win.isVisible() : false,
+    focused: win && !win.isDestroyed() ? win.isFocused() : false,
+    minimized: win && !win.isDestroyed() ? win.isMinimized() : false,
+  };
+}
+
+function logKakaoDiagnostic(
+  id: number | null,
+  event: string,
+  fields: KakaoDiagnosticFields = {},
+) {
+  try {
+    const data = { ...kakaoDiagnosticContext(id), ...fields };
+    const occurrences = kakaoDiagnosticLimiter.include(event, data);
+    if (occurrences)
+      logger.log(formatKakaoDiagnostic(event, { ...data, occurrences }));
+  } catch {
+    /* Diagnostics must not interrupt authentication or window handling. */
+  }
+}
+
+const acceptsKakaoPage = createKakaoPageFilter(
+  kakaoChallengeGate,
+  logKakaoDiagnostic,
+);
+
+const securityWait = new SecurityCenterWait(kakaoChallengeGate, {
+  active: (gameId) =>
+    !isShutdownRequested() &&
+    !isQuitting &&
+    isAutomationWindowDependentStatus(
+      getGameStatus(gameId, "Kakao Games").status,
+    ),
+  show: (id) => {
+    const wc = webContents.fromId(id);
+    const win = wc && !wc.isDestroyed() && BrowserWindow.fromWebContents(wc);
+    return !!win && !win.isDestroyed() && showAutomationPrompt(win);
+  },
+  report: (gameId, result) => {
+    const failed = result === "failed";
+    if (failed) {
+      logger.error(
+        "[KakaoStartFailure] 카카오게임즈 인증을 완료하지 못했습니다. 다시 시도해 주세요. 문제가 지속되면 공식 홈페이지에서 게임을 실행해 주세요.",
+      );
+    }
+    // Release the button immediately. The existing status handler archives diagnostics.
+    void eventBus.emit<GameStatusChangeEvent>(
+      EventType.GAME_STATUS_CHANGE,
+      appContext,
+      {
+        gameId,
+        serviceId: "Kakao Games",
+        ...(failed
+          ? { status: "error", errorCode: "KAKAO_AUTH_WINDOW_FAILED" }
+          : result === "cancelled"
+            ? { status: "idle" }
+            : {
+                status: "authenticating",
+                authWindowVisible: result === "visible",
+              }),
+      },
+    );
+  },
+});
 
 // [New] Safety Cleanup for Automation Tracking
 app.on("web-contents-created", (_, wc) => {
+  wc.on("did-start-navigation", (_event, url, isInPlace, isMainFrame) => {
+    const previousDocumentId = kakaoChallengeGate.pageState(wc.id).documentId;
+    if (isMainFrame && !isInPlace) {
+      securityWait.navigating(wc.id, url);
+      kakaoChallengeGate.beginNavigation(wc.id);
+    }
+    if (wc.session === session.fromPartition(KAKAO_PARTITION))
+      logKakaoDiagnostic(wc.id, "navigation.start", {
+        url,
+        isMainFrame,
+        isSameDocument: isInPlace,
+        previousDocumentId,
+      });
+  });
+  wc.on("did-navigate", (_event, url) => {
+    kakaoChallengeGate.commit(wc.id, url);
+    if (
+      wc.session === session.fromPartition(KAKAO_PARTITION) &&
+      securityWait.commit(wc)
+    ) {
+      // Start at commit even if the renderer never gets to DOMContentLoaded.
+      clearAutomationTimeout();
+      lastActiveAutomationWebContentsId = wc.id;
+    }
+    if (wc.session === session.fromPartition(KAKAO_PARTITION))
+      logKakaoDiagnostic(wc.id, "navigation.commit", { url });
+  });
+  wc.on(
+    "did-fail-provisional-load",
+    (_event, errorCode, _description, url, isMainFrame) => {
+      if (wc.session === session.fromPartition(KAKAO_PARTITION))
+        logKakaoDiagnostic(wc.id, "navigation.failed", {
+          errorCode,
+          url,
+          isMainFrame,
+        });
+    },
+  );
+  wc.on(
+    "did-fail-load",
+    (_event, errorCode, _description, url, isMainFrame) => {
+      if (wc.session === session.fromPartition(KAKAO_PARTITION))
+        logKakaoDiagnostic(wc.id, "navigation.failed", {
+          errorCode,
+          url,
+          isMainFrame,
+        });
+    },
+  );
+  wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (wc.session === session.fromPartition(KAKAO_PARTITION))
+      logKakaoDiagnostic(wc.id, "navigation.in-page", { url, isMainFrame });
+  });
+  wc.on("did-stop-loading", () => {
+    securityWait.stopped(wc);
+    if (wc.session === session.fromPartition(KAKAO_PARTITION))
+      logKakaoDiagnostic(wc.id, "navigation.stopped", { url: wc.getURL() });
+  });
   wc.on("destroyed", () => {
+    if (validationOwnerWebContentsId === wc.id) {
+      setValidationMode(false);
+      validationOwnerWebContentsId = null;
+    }
     if (lastActiveAutomationWebContentsId === wc.id) {
       logger.log(
         `[Main] Clearing lastActiveAutomationWebContentsId ${wc.id} (Destroyed)`,
       );
       lastActiveAutomationWebContentsId = null;
+      clearAutomationTimeout();
     }
     // navigationTriggerContexts is not globally available here but we can use the helper
     setNavigationTrigger(wc.id, null);
+    kakaoDiagnosticLimiter.forget(wc.id);
   });
 });
 
@@ -236,10 +584,11 @@ app.on("web-contents-created", (_, wc) => {
  * preventing clipping on sites that use internal scroll containers.
  */
 async function resizeToFitContent(win: BrowserWindow) {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || isQuitting) return;
 
   // Wait for dynamic layouts to stabilize
   await new Promise((resolve) => setTimeout(resolve, 100));
+  if (win.isDestroyed() || isQuitting) return;
 
   try {
     const dimensions = await win.webContents.executeJavaScript(`
@@ -256,6 +605,7 @@ async function resizeToFitContent(win: BrowserWindow) {
         return { width: maxW, height: maxH };
       })();
     `);
+    if (win.isDestroyed() || isQuitting) return;
 
     if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
       // Add a small safety margin to prevent scrollbars from appearing
@@ -277,13 +627,27 @@ async function resizeToFitContent(win: BrowserWindow) {
 
 function setValidationMode(active: boolean) {
   validationModeActive = active;
+  if (!active) suspendedValidationOwner = null;
   if (validationTimeout) {
     clearTimeout(validationTimeout);
     validationTimeout = null;
   }
 
-  if (active) {
+  if (
+    active &&
+    !(
+      validationOwnerWebContentsId !== null &&
+      kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
+    )
+  ) {
     validationTimeout = setTimeout(() => {
+      // Cookie persistence can fail. Keep the one-shot timeout active until final quit.
+      if (isQuitting) return;
+      if (
+        validationOwnerWebContentsId !== null &&
+        kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
+      )
+        return;
       const currentUrl =
         gameWindow && !gameWindow.isDestroyed()
           ? gameWindow.webContents.getURL()
@@ -297,6 +661,9 @@ function setValidationMode(active: boolean) {
         return;
       }
 
+      logKakaoDiagnostic(validationOwnerWebContentsId, "account.result", {
+        accountResult: "timeout",
+      });
       logger.error(`[Account] Validation timed out at: ${currentUrl}`);
 
       setValidationMode(false);
@@ -307,7 +674,8 @@ function setValidationMode(active: boolean) {
   }
 }
 
-function clearAutomationTimeout() {
+function clearAutomationTimeout(preserveSuspension = false) {
+  if (!preserveSuspension) suspendedAutomation = null;
   if (automationTimeout) {
     clearTimeout(automationTimeout);
     automationTimeout = null;
@@ -316,13 +684,26 @@ function clearAutomationTimeout() {
 
 function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
   clearAutomationTimeout();
+  automationTimeoutMs = ms;
+
+  if (
+    lastActiveAutomationWebContentsId !== null &&
+    kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
+  )
+    return;
 
   if (ms === -1) {
     logger.log("[Automation] Process timer DISABLED (infinite wait).");
     return;
   }
 
-  automationTimeout = setTimeout(async () => {
+  const timer = setTimeout(async () => {
+    if (isQuitting || timer !== automationTimeout) return;
+    if (
+      lastActiveAutomationWebContentsId !== null &&
+      kakaoChallengeGate.taskBlocked(lastActiveAutomationWebContentsId)
+    )
+      return;
     // [Getter Logic] Determine which window to show for the timeout
     let targetWindow = gameWindow;
 
@@ -366,6 +747,12 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       // [v22] Adjust size with 0.1s delay
       targetWindow.show();
       await resizeToFitContent(targetWindow);
+      if (
+        targetWindow.isDestroyed() ||
+        isQuitting ||
+        timer !== automationTimeout
+      )
+        return;
       targetWindow.center();
       targetWindow.focus();
       targetWindow.moveTop();
@@ -375,6 +762,12 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
         mainWindow,
         debugWindow,
       });
+      if (
+        targetWindow.isDestroyed() ||
+        isQuitting ||
+        timer !== automationTimeout
+      )
+        return;
       // Use native dialog to avoid blocking the renderer thread (v9)
       try {
         const displayUrl = currentUrl.includes("?")
@@ -396,6 +789,7 @@ function startAutomationTimeout(ms: number = VALIDATION_TIMEOUT_MS) {
       }
     }
   }, ms);
+  automationTimeout = timer;
 }
 
 const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
@@ -410,6 +804,9 @@ registerGameStatusIpc({
   getAppContext: () => appContext,
   getActiveSessionContext: () => gameSessionTracker.getActiveSessionContext(),
   getWindowContext: (webContentsId) => windowContextMap.get(webContentsId),
+  getKakaoLaunchGame: (id) => kakaoChallengeGate.launchGame(id),
+  acceptsPage: (event, documentId) =>
+    acceptsKakaoPage(event, documentId, "game-status-update"),
 });
 
 // --- Single Instance Lock ---
@@ -596,7 +993,25 @@ ipcMain.handle("config:is-forced", (_event, key: string) => {
   return FORCE_DEBUG && DEBUG_KEYS.includes(key);
 });
 
-ipcMain.on("debug-log:send", (_event, log: DebugLogPayload) => {
+ipcMain.on("debug-log:send", (event, log: DebugLogPayload) => {
+  const diagnostic = parseKakaoDiagnostic(log.content);
+  if (diagnostic) {
+    try {
+      // The sender owns its original documentId; main owns the current gate/window IDs.
+      const data = {
+        ...diagnostic,
+        ...kakaoDiagnosticContext(event.sender.id),
+      };
+      // Preload already limits repeats; retain its count instead of sampling twice.
+      log = {
+        ...log,
+        content: formatKakaoDiagnostic(String(diagnostic.event), data),
+      };
+    } catch {
+      return;
+    }
+  }
+  recordDebugLogPayload(log);
   if (appContext) {
     eventBus.emit<DebugLogEvent>(EventType.DEBUG_LOG, appContext, log);
   }
@@ -604,7 +1019,13 @@ ipcMain.on("debug-log:send", (_event, log: DebugLogPayload) => {
 
 ipcMain.on(
   "kakao:automation-failure",
-  async (event, payload: KakaoAutomationFailurePayload) => {
+  async (
+    event,
+    payload: KakaoAutomationFailurePayload,
+    documentId?: number | null,
+  ) => {
+    if (!acceptsKakaoPage(event, documentId, "kakao:automation-failure"))
+      return;
     if (!appContext) return;
 
     const senderId = event.sender.id;
@@ -641,11 +1062,6 @@ ipcMain.on(
   },
 );
 
-ipcMain.on("app:relaunch", () => {
-  app.relaunch();
-  app.exit(0);
-});
-
 // [Fatal Error Handling]
 ipcMain.on("app:fatal-error-ready", () => {
   logger.log("[Main] Renderer is ready to receive fatal errors.");
@@ -675,12 +1091,99 @@ const isSupportedGameInstallContext = (
   );
 };
 
+const gameInstallPathIpcHandlers = createGameInstallPathIpcHandlers({
+  isSupportedContext: isSupportedGameInstallContext,
+  selectionService: gameInstallPathSelectionService,
+  showOpenDialog: async (sender, options) => {
+    const ownerWebContents = webContents.fromId(sender.id);
+    const targetWindow = ownerWebContents
+      ? BrowserWindow.fromWebContents(ownerWebContents)
+      : null;
+    return targetWindow
+      ? dialog.showOpenDialog(targetWindow, options)
+      : dialog.showOpenDialog(options);
+  },
+  runManualAction: (context, action) =>
+    runManualGameInstallPathAction(
+      appContext,
+      context.serviceId,
+      context.gameId,
+      "manual-path-targets-apply",
+      action,
+    ),
+});
+
+const gameInstallPathRegistryDeleteHandler =
+  createGameInstallPathRegistryDeleteHandler({
+    isSupportedContext: isSupportedGameInstallContext,
+    deleteRegistryTarget: deleteGameInstallPathRegistryTarget,
+    getDiagnostics: getGameInstallPathDiagnostics,
+    runManualAction: (context, action) =>
+      runManualGameInstallPathAction(
+        appContext,
+        context.serviceId,
+        context.gameId,
+        "manual-registry-target-delete",
+        action,
+      ),
+  });
+
+function initializeShortcutIcons() {
+  void loadPresetIcons(
+    () => getConfig("webShortcuts") as AppConfig["webShortcuts"],
+    (entries) => {
+      if (!isShutdownRequested()) setConfigWithEvent("webShortcuts", entries);
+    },
+  ).catch(() => logger.warn("[QuickTools] Failed to save preset icons"));
+}
+
+ipcMain.handle("quick-tools:check-site", (event, url: unknown) => {
+  if (event.sender !== mainWindow?.webContents)
+    throw new Error("Unexpected sender");
+  return checkShortcutSite(url);
+});
+
+ipcMain.handle("quick-tools:save", (event, ids: unknown, entries: unknown) => {
+  if (
+    event.sender !== mainWindow?.webContents ||
+    !Array.isArray(ids) ||
+    !ids.every((id) => typeof id === "string") ||
+    !Array.isArray(entries)
+  )
+    throw new Error("Invalid shortcuts");
+  const webShortcuts = normalizeWebShortcuts(entries);
+  if (webShortcuts.length !== entries.length)
+    throw new Error("Invalid shortcut entry");
+  setConfigGroupWithEvents({ webShortcuts, quickToolIds: [...new Set(ids)] });
+  if (webShortcuts.some((item) => item.pendingSiteIcons))
+    initializeShortcutIcons();
+});
+
 ipcMain.handle("config:set", (_event, key: string, value: unknown) => {
   // [Safety] Do not persist if the key is forced in dev:test mode
   if (FORCE_DEBUG && DEBUG_KEYS.includes(key)) {
     logger.warn(`[Main] config:set ignored for forced key: ${key}`);
     return;
   }
+
+  if (key === "visibleGames") {
+    const visibleGames = gameVisibility(value);
+    const activeGame = visibleSelection(
+      visibleGames,
+      getConfig("activeGame") as AppConfig["activeGame"],
+    );
+    setConfigGroupWithEvents({ activeGame, visibleGames });
+    return;
+  }
+  if (
+    key === "activeGame" &&
+    value !==
+      visibleSelection(
+        getConfig("visibleGames"),
+        value as AppConfig["activeGame"],
+      )
+  )
+    throw new Error("Hidden game");
 
   const oldValue = getConfig(key);
 
@@ -733,43 +1236,24 @@ ipcMain.handle(
       );
     }
 
-    return setGameInstallPath(serviceId, gameId, installPath);
+    return runManualGameInstallPathAction(
+      appContext,
+      serviceId,
+      gameId,
+      "manual-config-path-set",
+      () => setGameInstallPath(serviceId, gameId, installPath),
+    );
   },
 );
 
 ipcMain.handle(
-  "game-install-path:pick",
-  async (
-    event,
-    serviceId: AppConfig["serviceChannel"],
-    gameId: AppConfig["activeGame"],
-  ) => {
-    if (!isSupportedGameInstallContext(serviceId, gameId)) {
-      throw new Error(
-        `Unsupported game install context: ${serviceId}/${gameId}`,
-      );
-    }
+  "game-install-path:pick-targets",
+  gameInstallPathIpcHandlers.pickGameInstallPathTargets,
+);
 
-    const targetWindow = BrowserWindow.fromWebContents(event.sender);
-    const openDialogOptions: OpenDialogOptions = {
-      title: "게임 설치 폴더 선택",
-      buttonLabel: "이 폴더 사용",
-      properties: ["openDirectory"],
-    };
-    const result = targetWindow
-      ? await dialog.showOpenDialog(targetWindow, openDialogOptions)
-      : await dialog.showOpenDialog(openDialogOptions);
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return {
-        ok: false,
-        canceled: true,
-        verification: "not-checked",
-      };
-    }
-
-    return setGameInstallPath(serviceId, gameId, result.filePaths[0]);
-  },
+ipcMain.handle(
+  "game-install-path:apply-targets",
+  gameInstallPathIpcHandlers.applyGameInstallPathTargets,
 );
 
 ipcMain.handle(
@@ -779,6 +1263,7 @@ ipcMain.handle(
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     action: "launcher-config-only" | "sync-registry",
+    registryTarget: GameInstallPathConflictTarget,
   ) => {
     if (!isSupportedGameInstallContext(serviceId, gameId)) {
       throw new Error(
@@ -789,18 +1274,34 @@ ipcMain.handle(
     if (action !== "launcher-config-only" && action !== "sync-registry") {
       throw new Error(`Unsupported game install conflict action: ${action}`);
     }
+    const canonicalRegistryTarget: GameInstallPathConflictTarget = {
+      targetId: registryTarget?.targetId,
+      expectedPath: registryTarget?.expectedPath,
+      expectedConfigPath: registryTarget?.expectedConfigPath,
+    };
 
-    return resolveGameInstallPathConflict(serviceId, gameId, action);
+    return runManualGameInstallPathAction(
+      appContext,
+      serviceId,
+      gameId,
+      `manual-path-conflict-${action}`,
+      () =>
+        resolveGameInstallPathConflict(
+          serviceId,
+          gameId,
+          action,
+          canonicalRegistryTarget,
+        ),
+    );
   },
 );
 
 ipcMain.handle(
-  "game-install-path:clear",
+  "game-install-path:clear-config",
   async (
     _event,
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
-    source: "config" | "registry",
   ) => {
     if (!isSupportedGameInstallContext(serviceId, gameId)) {
       throw new Error(
@@ -808,19 +1309,42 @@ ipcMain.handle(
       );
     }
 
-    if (source !== "config" && source !== "registry") {
-      throw new Error(`Unsupported game install path clear source: ${source}`);
+    return runManualGameInstallPathAction(
+      appContext,
+      serviceId,
+      gameId,
+      "manual-config-path-clear",
+      () => clearGameInstallPath(serviceId, gameId, "config"),
+    );
+  },
+);
+
+ipcMain.handle(
+  "game-install-path:delete-registry-target",
+  gameInstallPathRegistryDeleteHandler,
+);
+
+ipcMain.handle(
+  "game-install-path:register",
+  async (
+    _event,
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+    request: GameInstallPathRegisterRequest,
+  ) => {
+    if (!isSupportedGameInstallContext(serviceId, gameId)) {
+      throw new Error(
+        `Unsupported game install context: ${serviceId}/${gameId}`,
+      );
     }
 
-    const result = await clearGameInstallPath(serviceId, gameId, source);
-
-    if (result.ok && source === "registry") {
-      await reconcileGameInstallStatus(appContext, serviceId, gameId, {
-        reason: "manual-registry-path-clear",
-      });
-    }
-
-    return result;
+    return runManualGameInstallPathAction(
+      appContext,
+      serviceId,
+      gameId,
+      "manual-registry-path-register",
+      () => registerGameInstallPath(serviceId, gameId, request),
+    );
   },
 );
 
@@ -942,66 +1466,65 @@ ipcMain.handle("file:get-hash", async (_event, filePath: string) => {
 });
 
 // --- News Dashboard IPC Handlers ---
-ipcMain.handle(
-  "news:get",
-  async (
-    _event,
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => {
-    if (category === "dev-notice") {
-      return newsService.fetchDevNotices();
-    }
-    return newsService.fetchNewsList(game, service, category);
-  },
-);
-
-ipcMain.handle(
-  "news:get-cache",
-  (
-    _event,
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => {
-    if (category === "dev-notice") {
-      return newsService.getCacheItems("dev-notice");
-    }
-    return newsService.getCacheItems({ game, service, category });
-  },
-);
-
-ipcMain.handle("news:get-content", async (_event, id: string, link: string) => {
-  return newsService.fetchNewsContent(id, link);
+ipcMain.handle("news:get-content", (event, source: NewsSource, id: string) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return "";
+  return newsService.fetchNewsContent(source, id);
 });
 
-ipcMain.handle("news:get-content-cache", (_event, id: string) => {
-  return newsService.getContentFromCache(id);
-});
+ipcMain.handle(
+  "news:get-content-cache",
+  (event, source: NewsSource, id: string) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+    return newsService.getContentFromCache(source, id);
+  },
+);
 
 ipcMain.handle("news:refresh-all", async () => {
   return newsService.refreshAllNews();
 });
 
+ipcMain.handle("news:get-last-updated-at", () =>
+  newsService.getLatestUpdatedAt(),
+);
+
+ipcMain.handle("news:mark-as-read", (event, id: string, source: NewsSource) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  return newsService.markAsRead(id, source);
+});
+
 ipcMain.handle(
-  "news:get-last-updated-at",
+  "news:get-view",
   (
     _event,
     game: AppConfig["activeGame"],
     service: AppConfig["serviceChannel"],
-    category: NewsCategory,
   ) => {
-    return newsService.getLastUpdatedAt({ game, service, category });
+    const config = getConfig() as AppConfig;
+    newsService.setSelectedContext({
+      game: config.activeGame,
+      service: config.serviceChannel,
+    });
+    return newsService.getView(game, service);
   },
 );
-
-ipcMain.handle("news:mark-as-read", async (_event, id: string) => {
-  return newsService.markAsRead(id);
+ipcMain.handle("news:report-displayed", (event, report: NewsDisplayReport) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  const config = getConfig() as AppConfig;
+  newsService.setSelectedContext({
+    game: config.activeGame,
+    service: config.serviceChannel,
+  });
+  return newsService.reportDisplayed(report);
 });
 
-ipcMain.handle("news:mark-multiple-as-read", async (_event, ids: string[]) => {
-  return newsService.markMultipleAsRead(ids);
+ipcMain.handle("news:load-more", (event, request: NewsLoadMoreRequest) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  const config = getConfig() as AppConfig;
+  newsService.setSelectedContext({
+    game: config.activeGame,
+    service: config.serviceChannel,
+  });
+  return newsService.loadMore(request);
 });
 
 ipcMain.handle("shell:open-external", async (_event, url: string) => {
@@ -1133,6 +1656,9 @@ ipcMain.on("admin:relaunch", () => relaunchAsAdmin());
 
 ipcMain.handle("session:logout", async () => {
   try {
+    serviceManager
+      .get<TwitchRewardService>("TwitchRewardService")
+      ?.loginRequired();
     // 1. Reset Context
     gameSessionTracker.clear();
     pendingLoginUrls.delete("Kakao Games"); // Clear pending redirects for this service
@@ -1159,6 +1685,9 @@ ipcMain.handle("session:logout", async () => {
     logger.log(
       `[Main] Session storage cleared for partition: ${PARTITIONS.KAKAO}`,
     );
+    logKakaoDiagnostic(null, "account.result", {
+      accountResult: "logout-cleared",
+    });
 
     // 4. Clear Account Cache & Notify Renderer
     setConfigWithEvent("kakaoAccountId", null);
@@ -1183,20 +1712,56 @@ ipcMain.handle("session:logout", async () => {
   }
 });
 
+RemoteVersionResolver.setOnUpdated((entry) => {
+  if (appContext)
+    void eventBus.emit(EventType.REMOTE_VERSION_UPDATED, appContext, entry);
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed())
+      win.webContents.send("remote-version:updated", entry);
+  });
+});
+
 // --- Remote Version IPC ---
-ipcMain.handle(
-  "version:resolveRemote",
-  async (_event, gameId: AppConfig["activeGame"]) => {
-    if (gameId !== "POE1" && gameId !== "POE2") return null;
-    return RemoteVersionResolver.resolve(gameId);
-  },
-);
+const resolveVersionContext = async (
+  gameId: AppConfig["activeGame"],
+  serviceId: AppConfig["serviceChannel"],
+): Promise<GameVersionContext> => ({
+  gameId,
+  serviceId,
+  installPath: (await getGameInstallPath(serviceId, gameId)) || "",
+});
+const validVersionIds = (gameId: string, serviceId: string) =>
+  (gameId === "POE1" || gameId === "POE2") &&
+  (serviceId === "GGG" || serviceId === "Kakao Games");
 
 ipcMain.handle(
+  "version:resolveRemote",
+  async (
+    _event,
+    gameId: AppConfig["activeGame"],
+    serviceId: AppConfig["serviceChannel"],
+    fresh = false,
+  ) => {
+    if (!validVersionIds(gameId, serviceId)) return null;
+    const context = await resolveVersionContext(gameId, serviceId);
+    return fresh
+      ? RemoteVersionResolver.resolveFresh(context)
+      : RemoteVersionResolver.resolve(context);
+  },
+);
+ipcMain.handle(
   "version:peekRemote",
-  async (_event, gameId: AppConfig["activeGame"]) => {
-    if (gameId !== "POE1" && gameId !== "POE2") return null;
-    return RemoteVersionResolver.peekCache(gameId) ?? null;
+  async (
+    _event,
+    gameId: AppConfig["activeGame"],
+    serviceId: AppConfig["serviceChannel"],
+  ) => {
+    if (!validVersionIds(gameId, serviceId)) return null;
+    return (
+      RemoteVersionResolver.peekCache(
+        await resolveVersionContext(gameId, serviceId),
+      ) ?? null
+    );
   },
 );
 
@@ -1208,70 +1773,49 @@ ipcMain.handle(
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     manualVersion?: string,
-    remoteWebRoot?: string,
+    selectedTarget?: RemoteWebRootPayload,
   ) => {
-    logger.log(
-      `[Tool] Force Repair requested for ${gameId}/${serviceId} (ManualVersion: ${manualVersion || "N/A"}, RemoteWebRoot: ${!!remoteWebRoot})`,
-    );
-
-    const config = getConfig() as AppConfig;
-    const key = `${gameId}_${serviceId}`;
-    const versionInfo = config.knownGameVersions?.[key];
-
-    let baseWebRoot: string;
-    if (remoteWebRoot && versionInfo?.webRoot) {
-      const remoteVer = LogParser.extractVersion(remoteWebRoot);
-      const localVer = LogParser.extractVersion(versionInfo.webRoot);
-      const cmp = LogParser.compareVersions(remoteVer, localVer);
-
-      if (cmp >= 0) {
-        logger.log(
-          `[Tool] Using Remote WebRoot (Ver: ${remoteVer} >= Local: ${localVer})`,
-        );
-        baseWebRoot = remoteWebRoot;
-      } else {
-        logger.log(
-          `[Tool] Using Local WebRoot (Ver: ${localVer} > Remote: ${remoteVer})`,
-        );
-        baseWebRoot = versionInfo.webRoot;
-      }
-    } else {
-      baseWebRoot = remoteWebRoot || versionInfo?.webRoot || "";
+    if (!validVersionIds(gameId, serviceId)) return false;
+    const context = await resolveVersionContext(gameId, serviceId);
+    if (!context.installPath) return false;
+    // The modal carries the context and server target it displayed. Settings changes
+    // cannot silently redirect confirmation to another installation or game.
+    if (selectedTarget && !sameVersionContext(selectedTarget, context))
+      return false;
+    if (selectedTarget) {
+      const issued = RemoteVersionResolver.peekCache(context);
+      if (
+        !issued ||
+        !RemoteVersionResolver.isFresh(context) ||
+        issued.revision !== selectedTarget.revision ||
+        issued.webRoot !== selectedTarget.webRoot ||
+        issued.version !== selectedTarget.version
+      )
+        return false;
     }
-
-    if (!baseWebRoot) {
-      logger.error("[Tool] No known web root found for this context.");
+    const remote = selectedTarget
+      ? RemoteVersionResolver.peekCache(context)
+      : await RemoteVersionResolver.resolveFresh(context);
+    const target = getServerTarget(remote, context);
+    if (!target) {
+      logger.error(
+        "[Tool] 서버에서 복구 대상을 확인하지 못했습니다. 다시 조회해 주세요.",
+      );
       return false;
     }
-
-    const installPath = await getGameInstallPath(serviceId, gameId);
-    if (!installPath) {
-      logger.error("[Tool] Install path not found.");
-      return false;
-    }
-
-    // Determine target webRoot
-    let targetWebRoot = baseWebRoot;
-    if (manualVersion) {
-      targetWebRoot = LogParser.replaceVersion(targetWebRoot, manualVersion);
-      logger.log(`[Tool] WebRoot overridden to: ${targetWebRoot}`);
-    }
-
-    // Trigger Patch Fix Modal in Progress Mode
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("UI:SHOW_PATCH_MODAL", {
-        autoStart: true,
-        serviceId,
-        gameId,
-      });
-    }
-
-    eventBus.emit(EventType.TOOL_FORCE_REPAIR, appContext, {
-      installPath,
+    const webRoot = manualVersion
+      ? LogParser.replaceVersion(target.webRoot, manualVersion)
+      : target.webRoot;
+    mainWindow?.webContents.send("UI:SHOW_PATCH_MODAL", {
+      autoStart: true,
       serviceId,
-      webRoot: targetWebRoot,
+      gameId,
     });
-
+    void eventBus.emit(EventType.TOOL_FORCE_REPAIR, appContext, {
+      ...context,
+      webRoot,
+      runId: crypto.randomUUID(),
+    });
     return true;
   },
 );
@@ -1286,7 +1830,24 @@ const navigationTriggerContexts = new Map<number, string>();
 function setNavigationTrigger(
   webContentsId: number,
   trigger: string | null | undefined,
+  parentId?: number,
 ) {
+  if (trigger && parentId === undefined)
+    securityWait.replacing(webContentsId, trigger);
+  else securityWait.clear(webContentsId);
+  if (!trigger) logKakaoDiagnostic(webContentsId, "task.removed");
+  if (trigger && parentId === undefined) {
+    const wc = webContents.fromId(webContentsId);
+    const selectedWindow = wc && BrowserWindow.fromWebContents(wc);
+    if (selectedWindow && !selectedWindow.isDestroyed()) {
+      // An explicit new task owns this window, including a reused popup.
+      retiredAutomationWindows.delete(selectedWindow);
+      gameWindow = selectedWindow;
+      if (appContext) appContext.gameWindow = selectedWindow;
+    }
+  }
+  kakaoChallengeGate.setTrigger(webContentsId, trigger ?? null, parentId);
+  if (trigger) logKakaoDiagnostic(webContentsId, "task.bound", { parentId });
   if (trigger) {
     logger.log(`[Context] WebContents ${webContentsId} marked as: ${trigger}`);
     navigationTriggerContexts.set(webContentsId, trigger);
@@ -1314,6 +1875,16 @@ ipcMain.handle("account:get-trigger-context", (event) => {
   return context;
 });
 
+ipcMain.handle("kakao:get-page-state", (event) => {
+  if (
+    event.sender.session !== session.fromPartition(KAKAO_PARTITION) ||
+    event.senderFrame !== event.sender.mainFrame
+  ) {
+    return { blocked: true, documentId: null };
+  }
+  return kakaoChallengeGate.pageState(event.sender.id);
+});
+
 // Cache for specific login URLs encountered during validation
 const pendingLoginUrls = new Map<string, string>(); // ServiceId -> URL
 
@@ -1327,7 +1898,8 @@ ipcMain.on("account:clear-pending-login", (_event, serviceId?: string) => {
   }
 });
 
-ipcMain.on("account:clear-trigger", (event) => {
+ipcMain.on("account:clear-trigger", (event, documentId?: number | null) => {
+  if (!acceptsKakaoPage(event, documentId, "account:clear-trigger")) return;
   logger.log(`[Context] Clearing trigger context for ${event.sender.id}`);
   navigationTriggerContexts.delete(event.sender.id);
 });
@@ -1338,9 +1910,12 @@ const isNavigating = new Set<string>();
 // --- Account Validation Engine ---
 
 async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
-  if (serviceId !== "Kakao Games") return; // GGG not implemented yet
+  if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
 
-  if (isNavigating.has(serviceId)) {
+  if (
+    isNavigating.has(serviceId) ||
+    kakaoChallengeGate.hasChallenge("ACCOUNT_VALIDATION")
+  ) {
     logger.log(
       `[Account] Validation already in progress for ${serviceId}. Ignoring.`,
     );
@@ -1349,7 +1924,6 @@ async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
 
   logger.log(`[Account] Triggering validation for ${serviceId}...`);
   isNavigating.add(serviceId);
-  setValidationMode(true);
 
   if (!appContext) {
     isNavigating.delete(serviceId);
@@ -1365,11 +1939,14 @@ async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
   // Mark the game window for validation
   if (gw && !gw.isDestroyed()) {
     setNavigationTrigger(gw.webContents.id, "ACCOUNT_VALIDATION");
+    validationOwnerWebContentsId = gw.webContents.id;
+    setValidationMode(true);
 
     try {
       // DO NOT show window yet
       await gw.loadURL(targetUrl);
     } catch (error: unknown) {
+      if (isShutdownRequested()) return;
       const err = error as NodeJS.ErrnoException;
       // Error code -3 is ERR_ABORTED, -2 is ERR_FAILED
       if (
@@ -1394,17 +1971,41 @@ async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
 
 ipcMain.on(
   "account:trigger-validation",
-  (_event, serviceId: AppConfig["serviceChannel"]) => {
+  (
+    event,
+    serviceId: AppConfig["serviceChannel"],
+    documentId?: number | null,
+  ) => {
+    if (!acceptsKakaoPage(event, documentId, "account:trigger-validation"))
+      return;
     runAccountValidation(serviceId).catch((err) =>
       logger.error("[Account] Error running validation:", err),
     );
   },
 );
 
+function handleManualLoginNavigationError(
+  source: "kept redirect URL" | "standard home URL",
+  error: unknown,
+) {
+  if (isShutdownRequested()) return;
+  if (isExpectedNavigationAbort(error)) {
+    logger.log(
+      `[Account] ${source} navigation interrupted (expected during manual login).`,
+    );
+    return;
+  }
+
+  logger.error(
+    `[Account] Failed to load ${source} during manual login:`,
+    error,
+  );
+}
+
 ipcMain.on(
   "account:show-login-window",
   (_event, serviceId: AppConfig["serviceChannel"]) => {
-    if (serviceId !== "Kakao Games") return;
+    if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
 
     logger.log("[Account] Explicitly showing login window by user request.");
     setValidationMode(false); // Switch to manual mode so preload stops suppressing visibility
@@ -1420,7 +2021,9 @@ ipcMain.on(
       const pendingUrl = pendingLoginUrls.get(serviceId);
       if (pendingUrl) {
         logger.log(`[Account] Loading kept redirect URL: ${pendingUrl}`);
-        gw.loadURL(pendingUrl).catch(logger.error);
+        gw.loadURL(pendingUrl).catch((error: unknown) => {
+          handleManualLoginNavigationError("kept redirect URL", error);
+        });
         // Clear immediately after use (One-time use)
         pendingLoginUrls.delete(serviceId);
       } else {
@@ -1429,7 +2032,9 @@ ipcMain.on(
         logger.log(
           `[Account] No pending URL, loading standard home: ${homeUrl}`,
         );
-        gw.loadURL(homeUrl).catch(logger.error);
+        gw.loadURL(homeUrl).catch((error: unknown) => {
+          handleManualLoginNavigationError("standard home URL", error);
+        });
       }
 
       gw.show();
@@ -1438,83 +2043,116 @@ ipcMain.on(
   },
 );
 
-ipcMain.on("kakao:account-id-fetched", (_event, id: string) => {
-  logger.log(`[Account] Fetched ID for Kakao: ${id}`);
-  setValidationMode(false);
+ipcMain.on(
+  "kakao:account-id-fetched",
+  (event, id: string, documentId?: number | null) => {
+    if (!acceptsKakaoPage(event, documentId, "kakao:account-id-fetched"))
+      return;
+    logger.log(`[Account] Fetched ID for Kakao: ${id}`);
+    setValidationMode(false);
 
-  // Update Config Cache
-  const config = getConfig() as AppConfig;
-  config.kakaoAccountId = id;
-  setConfigWithEvent("kakaoAccountId", id);
+    // Update Config Cache
+    const config = getConfig() as AppConfig;
+    config.kakaoAccountId = id;
+    setConfigWithEvent("kakaoAccountId", id);
 
-  // Notify Renderer
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("account:updated", { id });
-  }
+    // Notify Renderer
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("account:updated", { id });
+    }
 
-  // Close hidden window if successful
-  if (gameWindow && !gameWindow.isDestroyed()) {
-    gameWindow.close();
-  }
-});
-
-ipcMain.on("kakao:login-required", (event, data?: { url?: string }) => {
-  logger.log("[Account] Login required for Kakao.");
-
-  // If URL is provided during validation failure, 'keep' it for later
-  if (data?.url) {
-    logger.log(`[Account] Caching redirect URL for sync login: ${data.url}`);
-    pendingLoginUrls.set("Kakao Games", data.url);
-  }
-
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("account:updated", { loginRequired: true });
-  }
-
-  // Explicitly disable timeout when login is required to allow user to interact
-  setValidationMode(false);
-
-  // [Refinement] Close the background validation window if it's no longer needed
-  // (User will explicitly open it via "Login" button if they want to)
-  if (gameWindow && !gameWindow.isDestroyed()) {
-    const context = getNavigationTrigger(gameWindow.webContents.id);
-    if (context === "ACCOUNT_VALIDATION") {
-      logger.log(
-        "[Account] Closing background validation window (Login Required).",
-      );
+    // Close hidden window if successful
+    if (gameWindow && !gameWindow.isDestroyed()) {
       gameWindow.close();
     }
-  }
-});
+  },
+);
 
-ipcMain.on("automation:update-timeout", (event, timeoutMs: number) => {
-  lastActiveAutomationWebContentsId = event.sender.id; // Correctly track the caller
-  startAutomationTimeout(timeoutMs);
-  logger.log(
-    `[Automation] Timer updated: ${timeoutMs}ms (Caller: ${event.sender.id})`,
-  );
-});
+ipcMain.on(
+  "kakao:login-required",
+  (event, data?: { url?: string }, documentId?: number | null) => {
+    if (!acceptsKakaoPage(event, documentId, "kakao:login-required", data?.url))
+      return;
+    logger.log("[Account] Login required for Kakao.");
+    serviceManager
+      .get<TwitchRewardService>("TwitchRewardService")
+      ?.loginRequired();
 
-ipcMain.on("account:update-timeout", (event, timeoutMs: number) => {
-  if (validationModeActive) {
-    lastActiveAutomationWebContentsId = event.sender.id; // Track even in validation
-    if (timeoutMs === -1) {
-      if (validationTimeout) {
-        clearTimeout(validationTimeout);
-        validationTimeout = null;
-      }
-      logger.log("[Account] Background validation timer paused.");
-    } else {
-      setValidationMode(true);
-      logger.log("[Account] Background validation timer refreshed.");
+    // If URL is provided during validation failure, 'keep' it for later
+    if (data?.url) {
+      logger.log(`[Account] Caching redirect URL for sync login: ${data.url}`);
+      pendingLoginUrls.set("Kakao Games", data.url);
     }
-  }
-});
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("account:updated", { loginRequired: true });
+    }
+
+    // Explicitly disable timeout when login is required to allow user to interact
+    setValidationMode(false);
+
+    // [Refinement] Close the background validation window if it's no longer needed
+    // (User will explicitly open it via "Login" button if they want to)
+    if (gameWindow && !gameWindow.isDestroyed()) {
+      const context = getNavigationTrigger(gameWindow.webContents.id);
+      if (context === "ACCOUNT_VALIDATION") {
+        logger.log(
+          "[Account] Closing background validation window (Login Required).",
+        );
+        gameWindow.close();
+      }
+    }
+  },
+);
+
+ipcMain.on(
+  "automation:update-timeout",
+  (event, timeoutMs: number, documentId?: number | null) => {
+    if (!acceptsKakaoPage(event, documentId, "automation:update-timeout"))
+      return;
+    if (securityWait.managesTimeout(event.sender.id)) return;
+    lastActiveAutomationWebContentsId = event.sender.id;
+    startAutomationTimeout(timeoutMs);
+    logger.log(
+      `[Automation] Timer updated: ${timeoutMs}ms (Caller: ${event.sender.id})`,
+    );
+  },
+);
+
+ipcMain.on(
+  "account:update-timeout",
+  (event, timeoutMs: number, documentId?: number | null) => {
+    if (!acceptsKakaoPage(event, documentId, "account:update-timeout")) return;
+    if (validationModeActive) {
+      validationOwnerWebContentsId = event.sender.id;
+      if (timeoutMs === -1) {
+        if (validationTimeout) {
+          clearTimeout(validationTimeout);
+          validationTimeout = null;
+        }
+        logger.log("[Account] Background validation timer paused.");
+      } else {
+        setValidationMode(true);
+        logger.log("[Account] Background validation timer refreshed.");
+      }
+    }
+  },
+);
 
 // --- Shared Window Open Handler Factory ---
 const createHandleWindowOpen =
-  (parentWebContentsId: number, parentPartition?: string) =>
+  (
+    parentWebContentsId: number,
+    parentPartition?: string,
+    isKakao = parentPartition === KAKAO_PARTITION,
+  ) =>
   (details: Electron.HandlerDetails) => {
+    if (
+      isKakao &&
+      (isShutdownRequested() ||
+        kakaoChallengeGate.isRetired(parentWebContentsId))
+    )
+      return { action: "deny" as const };
     logger.log(
       `[Main] Window Open Request: ${details.url} (ParentWC: ${parentWebContentsId}, Partition: ${parentPartition || "default"})`,
     );
@@ -1555,6 +2193,7 @@ const forcedVisibleWindows = new Set<number>();
 
 function hideAutomationWindow(window: BrowserWindow, reason: string) {
   if (!window || window.isDestroyed()) return;
+  if (kakaoChallengeGate.isVisible(window.webContents.id)) return;
 
   const isMainWindow =
     context.mainWindow && context.mainWindow.id === window.id;
@@ -1578,75 +2217,120 @@ function hideAutomationWindow(window: BrowserWindow, reason: string) {
   }
 }
 
+function showAutomationPrompt(window: BrowserWindow): boolean {
+  const id = window.webContents.id;
+  const triggerContext = getNavigationTrigger(id);
+  if (triggerContext === "ACCOUNT_VALIDATION" || isQuitting) return false;
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) window.show();
+  if (window.isDestroyed() || !window.isVisible()) return false;
+  forcedVisibleWindows.add(window.id);
+  logKakaoDiagnostic(id, "visibility.applied", {
+    requestedVisible: true,
+    forcedVisible: true,
+  });
+  const doc = kakaoChallengeGate.pageState(id).documentId;
+  void resizeToFitContent(window)
+    .then(async () => {
+      if (
+        window.isDestroyed() ||
+        isQuitting ||
+        !window.isVisible() ||
+        !forcedVisibleWindows.has(window.id) ||
+        !kakaoChallengeGate.accepts(id, doc)
+      )
+        return;
+      window.center();
+      window.focus();
+      window.moveTop();
+      await dumpAutomationPage(window, {
+        reason: "window-visibility-request",
+        triggerContext: triggerContext ?? undefined,
+        mainWindow,
+        debugWindow,
+      });
+    })
+    .catch((error) =>
+      logger.warn("[Automation] Prompt adjustment failed", error),
+    );
+  return true;
+}
+
 // [IPC] Dynamic Visibility Request from Preload
-ipcMain.on("window-visibility-request", async (event, isVisible: boolean) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  if (!window || window.isDestroyed()) return;
-
-  const showInactive = getEffectiveConfig("show_inactive_windows") === true;
-  const isDebugEnv = process.env.VITE_SHOW_GAME_WINDOW === "true";
-  const triggerContext = getNavigationTrigger(event.sender.id);
-  const isValidation = triggerContext === "ACCOUNT_VALIDATION";
-
-  if (isVisible) {
-    if (isValidation) {
-      logger.log(
-        `[Main] Window ${window.id} requested visibility but SUPPRESSED (Validation Mode).`,
-      );
+ipcMain.on(
+  "window-visibility-request",
+  async (event, isVisible: boolean, documentId?: number | null) => {
+    if (isQuitting) return;
+    logKakaoDiagnostic(event.sender.id, "visibility.request", {
+      receivedDocumentId: documentId ?? null,
+      requestedVisible: isVisible,
+    });
+    if (!acceptsKakaoPage(event, documentId, "window-visibility-request")) {
+      if (event.senderFrame === event.sender.mainFrame)
+        securityWait.defer(event.sender.id, documentId, isVisible);
       return;
     }
+    if (isVisible && securityWait.reveal(event.sender.id)) return;
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || window.isDestroyed()) return;
 
-    if (!forcedVisibleWindows.has(window.id)) {
-      forcedVisibleWindows.add(window.id);
-      logger.log(`[Main] Window ${window.id} requested FORCED VISIBILITY.`);
-    }
+    const showInactive = getEffectiveConfig("show_inactive_windows") === true;
+    const isDebugEnv = process.env.VITE_SHOW_GAME_WINDOW === "true";
+    const triggerContext = getNavigationTrigger(event.sender.id);
+    const isValidation = triggerContext === "ACCOUNT_VALIDATION";
 
-    if (!window.isVisible()) {
-      window.show();
-    }
-    // [v22] Adjust size with 0.1s delay
-    await resizeToFitContent(window);
-    window.center();
-    window.focus();
-    window.moveTop();
-    await dumpAutomationPage(window, {
-      reason: "window-visibility-request",
-      triggerContext: triggerContext ?? undefined,
-      mainWindow,
-      debugWindow,
-    });
-  } else {
-    if (forcedVisibleWindows.has(window.id)) {
-      forcedVisibleWindows.delete(window.id);
-      logger.log(`[Main] Window ${window.id} released FORCED VISIBILITY.`);
-
-      const isMainWindow =
-        context.mainWindow && context.mainWindow.id === window.id;
-      const isDebugWindow =
-        context.debugWindow && context.debugWindow.id === window.id;
-
-      if (
-        shouldHideReleasedAutomationWindow({
-          showInactive,
-          isDebugEnv,
-          isMainWindow: Boolean(isMainWindow),
-          isDebugWindow: Boolean(isDebugWindow),
-        })
-      ) {
+    if (isVisible) {
+      if (isValidation) {
+        logKakaoDiagnostic(event.sender.id, "visibility.suppressed", {
+          reason: "validation",
+          requestedVisible: isVisible,
+        });
         logger.log(
-          `[Main] Hiding window ${window.id} (Visibility released & inactive display disabled)`,
+          `[Main] Window ${window.id} requested visibility but SUPPRESSED (Validation Mode).`,
         );
-        window.hide();
+        return;
       }
+
+      showAutomationPrompt(window);
+    } else {
+      securityWait.hidden(event.sender.id);
+      if (forcedVisibleWindows.has(window.id)) {
+        forcedVisibleWindows.delete(window.id);
+        logger.log(`[Main] Window ${window.id} released FORCED VISIBILITY.`);
+
+        const isMainWindow =
+          context.mainWindow && context.mainWindow.id === window.id;
+        const isDebugWindow =
+          context.debugWindow && context.debugWindow.id === window.id;
+
+        if (
+          shouldHideReleasedAutomationWindow({
+            showInactive,
+            isDebugEnv,
+            isMainWindow: Boolean(isMainWindow),
+            isDebugWindow: Boolean(isDebugWindow),
+          })
+        ) {
+          logger.log(
+            `[Main] Hiding window ${window.id} (Visibility released & inactive display disabled)`,
+          );
+          window.hide();
+        }
+      }
+      logKakaoDiagnostic(event.sender.id, "visibility.applied", {
+        requestedVisible: false,
+        forcedVisible: forcedVisibleWindows.has(window.id),
+      });
     }
-  }
-});
+  },
+);
 
 // Global Context
 let appContext: AppContext;
 
 // Helper to ensure game window exists or create it
 const ensureGameWindow = (options?: { service: string }) => {
+  if (isShutdownRequested()) return null;
   if (!gameWindow || gameWindow.isDestroyed()) {
     const service = options?.service || "Kakao Games"; // Default to Kakao for now
     let partition = PARTITIONS.KAKAO;
@@ -1683,10 +2367,12 @@ const ensureGameWindow = (options?: { service: string }) => {
     if (appContext) appContext.gameWindow = gameWindow;
 
     // Handle closing
-    gameWindow.on("closed", () => {
-      resetGameStatusIfInterrupted(gameWindow!);
-      gameWindow = null;
-      if (appContext) appContext.gameWindow = null;
+    const createdWindow = gameWindow;
+    createdWindow.on("closed", () => {
+      resetGameStatusIfInterrupted(createdWindow);
+      if (gameWindow === createdWindow) gameWindow = null;
+      if (appContext?.gameWindow === createdWindow)
+        appContext.gameWindow = null;
     });
   }
   return gameWindow!;
@@ -1700,7 +2386,11 @@ const context: AppContext = {
 
   store,
   serviceManager: serviceManager as IServiceManager,
-  isForcedVisible: (windowId: number) => forcedVisibleWindows.has(windowId),
+  isForcedVisible: (windowId: number) =>
+    forcedVisibleWindows.has(windowId) ||
+    kakaoChallengeGate.isVisible(
+      BrowserWindow.fromId(windowId)?.webContents.id ?? -1,
+    ),
   hideAutomationWindow,
   ensureGameWindow: ensureGameWindow,
   getConfig: (key?: string) => getEffectiveConfig(key),
@@ -1722,6 +2412,7 @@ const context: AppContext = {
 };
 
 function resetGameStatusIfInterrupted(_win: BrowserWindow) {
+  if (retiredAutomationWindows.has(_win)) return;
   const resetStatus = gameSessionTracker.getInterruptedResetStatus(appContext);
 
   if (!resetStatus) {
@@ -1870,9 +2561,28 @@ function initAppContext() {
 }
 
 // Initialize Services
-newsService.init(() => {
-  mainWindow?.webContents.send("news-updated");
-});
+newsService.init(
+  () => {
+    if (
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isDestroyed()
+    ) {
+      mainWindow.webContents.send("news-updated");
+    }
+  },
+  () =>
+    normalizeNewsCount(
+      (getConfig() as AppConfig).newsInitialCount,
+      NEWS_INITIAL_COUNT,
+    ),
+  isShutdownRequested,
+  () =>
+    normalizeNewsCount(
+      (getConfig() as AppConfig).newsLoadMoreCount,
+      NEWS_LOAD_MORE_COUNT,
+    ),
+);
 
 // [Unified] DevTools Visibility Sync Logic
 // [Unified] DevTools Visibility Sync Trigger
@@ -2003,6 +2713,46 @@ function broadcastTitleUpdate() {
   }
 }
 
+async function createGamePathDiagnosticQaWindow(
+  request: GamePathDiagnosticQaLaunchRequest,
+) {
+  mainWindow = new BrowserWindow({
+    width: 1024,
+    height: 683,
+    minWidth: 1024,
+    minHeight: 683,
+    resizable: false,
+    maximizable: false,
+    frame: false,
+    titleBarStyle: "hidden",
+    icon: path.join(process.env.VITE_PUBLIC as string, "icon.ico"),
+    show: false,
+    backgroundColor: "#000000",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+    },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (
+      !isAllowedGamePathDiagnosticQaRendererUrl(
+        url,
+        request.devServerUrl,
+        request.runId,
+      )
+    ) {
+      event.preventDefault();
+    }
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    app.quit();
+  });
+
+  await mainWindow.loadURL(buildGamePathDiagnosticQaRendererUrl(request));
+}
+
 async function createWindow() {
   // 1. Main Window (UI)
   mainWindow = new BrowserWindow({
@@ -2026,7 +2776,7 @@ async function createWindow() {
   // [Security] Force external links to open in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("http:") || url.startsWith("https:")) {
-      shell.openExternal(url);
+      void openExternalSafely(url, mainWindow);
     }
     return { action: "deny" };
   });
@@ -2040,7 +2790,7 @@ async function createWindow() {
 
     if (!isInternal && (url.startsWith("http:") || url.startsWith("https:"))) {
       event.preventDefault();
-      shell.openExternal(url);
+      void openExternalSafely(url, mainWindow);
     }
   });
 
@@ -2084,6 +2834,10 @@ async function createWindow() {
         logger.log("[Main] Window hidden due to 'minimize' closeAction.");
         return;
       }
+      // Keep the window usable if saving login cookies cancels shutdown.
+      e.preventDefault();
+      app.quit();
+      return;
     }
     logger.log("[Main] Window closing (quitting).");
   });
@@ -2111,7 +2865,9 @@ async function createWindow() {
 
       if (visible) {
         // Removed isUserFacingPage: Visibility is now controlled by Preload IPC or Inactive Config
-        const shouldShowWindow = isDebugMode && showInactiveWindows;
+        const shouldShowWindow =
+          (isDebugMode && showInactiveWindows) ||
+          kakaoChallengeGate.isVisible(win.webContents.id);
 
         if (shouldShowWindow && !win.isVisible()) {
           win.show();
@@ -2135,17 +2891,40 @@ async function createWindow() {
       reason,
     };
   };
+  const syncNewsActivation = (reason: string) => {
+    const active =
+      !!mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.isVisible() &&
+      mainWindow.isFocused() &&
+      !mainWindow.isMinimized();
+    newsService.setActive(active, getNewsRefreshContext(reason));
+  };
+
+  const refreshCurrentGameInstallStatusIfStale = (reason: string) => {
+    void reconcileCurrentGameInstallStatusIfStale(appContext, { reason }).catch(
+      (error) => {
+        logger.warn(
+          `[Main] Deferred game install status refresh failed; reason=${reason}; error=${error instanceof Error ? error.message : String(error)}`,
+        );
+      },
+    );
+  };
 
   mainWindow.on("show", () => {
-    newsService.setActive(true, getNewsRefreshContext("show"));
+    syncNewsActivation("show");
     syncSubWindowsVisibility(true);
     mainWindow?.webContents.send("app:window-show");
     syncDebugWindow("MainShow");
+    refreshCurrentGameInstallStatusIfStale("window-show");
   });
   mainWindow.on("hide", () => {
     newsService.setActive(false);
     syncSubWindowsVisibility(false);
   });
+  mainWindow.on("minimize", () => syncNewsActivation("minimize"));
+  mainWindow.on("restore", () => syncNewsActivation("restore"));
+  syncNewsActivation("initial");
 
   mainWindow.on("enter-full-screen", () => syncDebugWindow("FullScreenEnter"));
   mainWindow.on("leave-full-screen", () => syncDebugWindow("FullScreenLeave"));
@@ -2197,7 +2976,7 @@ async function createWindow() {
   setupSessionSecurity(session.defaultSession, "default");
 
   // Initialize Kakao Partition (Security & Config)
-  initKakaoSession();
+  initKakaoSession(kakaoChallengeGate, logKakaoDiagnostic);
 
   // Apply to GGG Partition (if exists)
   if (PARTITIONS.GGG) {
@@ -2219,26 +2998,41 @@ async function createWindow() {
   printBanner();
   logger.log("[Main] Main Logger initialized.");
 
-  // [New] Initial Game Version Scan: Recover if knownGameVersions is empty
+  // Recover missing observations per context. Scans never create completion proof
+  // or overwrite a newer runtime observation after their asynchronous reads.
   const runInitialGameVersionScan = async () => {
-    const config = getConfig() as AppConfig;
-    const knownVersions = config.knownGameVersions || {};
-
-    if (Object.keys(knownVersions).length === 0) {
-      logger.log(
-        "[Main] knownGameVersions is empty. Scanning logs for recovery...",
-      );
-      const scannedResults = await GameVersionScanner.scanAll();
-
-      if (Object.keys(scannedResults).length > 0) {
-        logger.log(
-          `[Main] Recovery scan successful. Found ${Object.keys(scannedResults).length} versions.`,
-        );
-        setConfigWithEvent("knownGameVersions", scannedResults);
-      } else {
-        logger.log("[Main] Recovery scan finished with no results.");
+    const scanned = await GameVersionScanner.scanAll();
+    const latestConfig = getConfig() as AppConfig;
+    const latest = latestConfig.knownGameVersions || {};
+    const merged = { ...latest };
+    for (const [key, observed] of Object.entries(scanned)) {
+      const existing = latest[key];
+      const [game, service] = key.split("_") as [
+        AppConfig["activeGame"],
+        AppConfig["serviceChannel"],
+      ];
+      const currentPath = latestConfig.gameInstallPaths?.[service]?.[game];
+      if (
+        currentPath &&
+        observed.installPath &&
+        normalizeInstallPath(currentPath) !==
+          normalizeInstallPath(observed.installPath)
+      )
+        continue;
+      if (
+        !existing?.installPath ||
+        existing.installPath !== observed.installPath ||
+        existing.timestamp < observed.timestamp
+      ) {
+        merged[key] = {
+          ...existing,
+          ...observed,
+          completed: existing?.completed,
+        };
       }
     }
+    if (JSON.stringify(merged) !== JSON.stringify(latest))
+      setConfigWithEvent("knownGameVersions", merged);
   };
 
   runInitialGameVersionScan().catch((e) =>
@@ -2248,12 +3042,9 @@ async function createWindow() {
   // Perform initial installation check for ALL contexts
   const checkAllGameStatuses = async () => {
     logger.log("[Main] Checking initial status for all game contexts...");
-
-    for (const { serviceId, gameId } of GAME_INSTALL_STATUS_CONTEXTS) {
-      await reconcileGameInstallStatus(appContext, serviceId, gameId, {
-        reason: "initial-status-check",
-      });
-    }
+    await reconcileAllGameInstallStatuses(appContext, {
+      reason: "initial-status-check",
+    });
   };
 
   // Sync Auto Launch Status
@@ -2276,13 +3067,21 @@ async function createWindow() {
 
   mainWindow.on("focus", () => {
     logger.log("[Main] Window focused.");
-    newsService.setActive(true, getNewsRefreshContext("focus"));
+    syncNewsActivation("focus");
     getProcessWatcher()?.cancelSuspension();
+    refreshCurrentGameInstallStatusIfStale("window-focus");
   });
 
   // --- Main Window Loading ---
   if (VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(VITE_DEV_SERVER_URL);
+    let rendererUrl = VITE_DEV_SERVER_URL;
+    const qaRunId = process.env.ELECTRON_QA_RUN_ID;
+    if (process.env.ELECTRON_START_HIDDEN === "true" && qaRunId) {
+      const qaRendererUrl = new URL(rendererUrl);
+      qaRendererUrl.searchParams.set("codexQaRun", qaRunId);
+      rendererUrl = qaRendererUrl.toString();
+    }
+    mainWindow.loadURL(rendererUrl);
   } else {
     mainWindow.loadFile(path.join(process.env.DIST as string, "index.html"));
   }
@@ -2290,6 +3089,7 @@ async function createWindow() {
   // [Dynamic Splash] First title broadcast to sync UI/Tray
   mainWindow.webContents.on("did-finish-load", () => {
     broadcastTitleUpdate();
+    initializeShortcutIcons();
   });
 
   // [New] Renderer explicitly requests title update when ready
@@ -2636,6 +3436,7 @@ ipcMain.on(
       const gameId = launchContext?.gameId ?? config.activeGame;
       const serviceId = launchContext?.serviceId ?? config.serviceChannel;
       if (serviceId === "Kakao Games") {
+        if (isShutdownRequested()) return;
         didReportKakaoStartFailure = false;
         startAutomationDumpSession({
           gameId,
@@ -2832,6 +3633,15 @@ ipcMain.on("patch:delete-reservation", (_event, id: string) => {
   }
 });
 
+ipcMain.handle("patch:reserve-renewed", async (_event, reservation: unknown) =>
+  createRenewedPatchReservation(appContext, reservation),
+);
+
+ipcMain.handle(
+  "patch:delete-renewed-reservation",
+  async (_event, id: unknown) => deleteRenewedPatchReservation(appContext, id),
+);
+
 // Utility for sync config access (Preload only)
 ipcMain.on("config:get-sync", (event, key: string) => {
   event.returnValue = getConfig(key);
@@ -2876,10 +3686,50 @@ app.on("browser-window-created", (_, window) => {
   const webContents = window.webContents as unknown as ExtendedWebContents;
   const webPrefs = webContents.getWebPreferences?.();
   const currentPartition = webPrefs?.partition;
+  const isKakaoWindow =
+    window.webContents.session === session.fromPartition(KAKAO_PARTITION);
+  if (isKakaoWindow) {
+    const preventNavigationDuringShutdown = (
+      event: Electron.Event<{ isMainFrame: boolean }>,
+    ) => {
+      if (event.isMainFrame && isShutdownRequested()) event.preventDefault();
+    };
+    window.webContents.on(
+      "will-frame-navigate",
+      preventNavigationDuringShutdown,
+    );
+    window.webContents.on("will-redirect", preventNavigationDuringShutdown);
+    const diagnosticId = window.webContents.id;
+    window.on("hide", () => securityWait.hidden(diagnosticId));
+    const diagnosticWindowId = window.id;
+    window.on("show", () =>
+      logKakaoDiagnostic(diagnosticId, "visibility.observed", {
+        reason: "show",
+        windowId: diagnosticWindowId,
+      }),
+    );
+    window.on("hide", () =>
+      logKakaoDiagnostic(diagnosticId, "visibility.observed", {
+        reason: "hide",
+        windowId: diagnosticWindowId,
+      }),
+    );
+    window.on("closed", () =>
+      logKakaoDiagnostic(diagnosticId, "visibility.observed", {
+        reason: "closed",
+        windowId: diagnosticWindowId,
+        destroyed: true,
+      }),
+    );
+  }
 
   // Propagate the trigger context from opener to the new window
   window.webContents.setWindowOpenHandler(
-    createHandleWindowOpen(window.webContents.id, currentPartition),
+    createHandleWindowOpen(
+      window.webContents.id,
+      currentPartition,
+      isKakaoWindow,
+    ),
   );
 
   // [Fix] Update gameWindow reference to track the latest active automation window
@@ -2902,7 +3752,9 @@ app.on("browser-window-created", (_, window) => {
         );
         // Fallback to previous window if it's still alive, otherwise null
         const fallbackWindow =
-          previousGameWindow && !previousGameWindow.isDestroyed()
+          previousGameWindow &&
+          !previousGameWindow.isDestroyed() &&
+          !retiredAutomationWindows.has(previousGameWindow)
             ? previousGameWindow
             : null;
 
@@ -2913,6 +3765,7 @@ app.on("browser-window-created", (_, window) => {
   }
   // [Log] Monitor Popup Closing
   window.on("close", () => {
+    if (isShutdownRequested()) return;
     // Skip Main/Debug windows (handled separately)
     if (window === mainWindow || window === debugWindow) return;
 
@@ -2932,6 +3785,7 @@ app.on("browser-window-created", (_, window) => {
 
   // 2. Monitor Navigation for dynamic visibility
   const checkAndShow = () => {
+    if (isKakaoWindow && isQuitting) return;
     // CRITICAL: Do not hide the Main UI Window or Debug Console!
     if (mainWindow && window === mainWindow) return;
     if (debugWindow && window === debugWindow) return;
@@ -2946,7 +3800,9 @@ app.on("browser-window-created", (_, window) => {
 
     // 1. Determine if window should be shown (Central Policy)
     // Removed isUserFacingPage: Visibility is now controlled by Preload IPC or Inactive Config
-    const isForcedVisible = forcedVisibleWindows.has(window.id);
+    const isForcedVisible =
+      forcedVisibleWindows.has(window.id) ||
+      kakaoChallengeGate.isVisible(window.webContents.id);
 
     // Priority: Forced > DebugEnv > InactiveConfig
     // Note: ForcedVisible might not be set yet during initial load (Preload not run yet)
@@ -2979,6 +3835,7 @@ app.on("browser-window-created", (_, window) => {
   window.webContents.on("did-finish-load", () => {
     if (!window.isDestroyed()) {
       checkAndShow();
+      if (isKakaoWindow && isShutdownRequested()) return;
       // Seeding context to new windows if we are in a launch session
       const activeSessionContext = gameSessionTracker.getActiveSessionContext();
       if (activeSessionContext) {
@@ -3025,7 +3882,7 @@ app.on("web-contents-created", (_, wc) => {
       logger.log(
         `[Context] Propagating trigger '${parentContext}' from ${wc.id} -> ${window.webContents.id}`,
       );
-      setNavigationTrigger(window.webContents.id, parentContext);
+      setNavigationTrigger(window.webContents.id, parentContext, wc.id);
     }
   });
 });
@@ -3036,6 +3893,12 @@ eventBus.register({
   targetEvent: EventType.GAME_STATUS_CHANGE,
   handle: async (event: GameStatusChangeEvent) => {
     gameSessionTracker.handleStatusChange(event.payload);
+    if (
+      event.payload.serviceId === "Kakao Games" &&
+      !isAutomationWindowDependentStatus(event.payload.status)
+    ) {
+      securityWait.finish(event.payload.gameId);
+    }
     await handleAutomationDumpGameStatus(event.payload);
   },
 });
@@ -3081,42 +3944,24 @@ eventBus.register({
   },
 });
 
-/**
- * Performs ultimate cleanup of all background services and PowerShell sessions
- * to ensure no file locks remain before the app terminates.
- */
-async function cleanupServices() {
-  logger.log("[Main] Performing global service cleanup...");
+registerShutdownHandlers(
+  (quitting) => {
+    isQuitting = quitting;
+    if (quitting) securityWait.clear();
+  },
+  installDownloadedForRelaunch,
+  (saveTrigger, saveResult) =>
+    logKakaoDiagnostic(null, "session.save", { saveTrigger, saveResult }),
+  (window) => {
+    if (window === mainWindow) return "main";
+    if (window === debugWindow) return "debug";
+    if (window.webContents.session === session.fromPartition(KAKAO_PARTITION))
+      return "kakao";
+    return "other";
+  },
+);
 
-  try {
-    await discardAutomationDumpSession("app-cleanup");
-  } catch (e) {
-    logger.error("[Main] Failed to cleanup automation dump session:", e);
-  }
-
-  // 1. Stop all registered services (Waiters, Watchers, Schedulers)
-  try {
-    await serviceManager.stopAll();
-  } catch (e) {
-    logger.error("[Main] Failed to stop services during cleanup:", e);
-  }
-
-  // 2. Cleanup PowerShell Sessions (FINAL)
-  // This will set isDestroyed=true and block further creations
-  try {
-    PowerShellManager.getInstance().cleanup();
-  } catch (e) {
-    logger.error("[Main] Failed to cleanup PowerShell session:", e);
-  }
-}
-
-app.on("before-quit", async () => {
-  isQuitting = true;
-  await cleanupServices();
-});
-
-app.on("window-all-closed", async () => {
-  await cleanupServices();
+app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
@@ -3161,8 +4006,26 @@ ipcMain.handle("theme:sync-force", async () => {
 });
 
 app.whenReady().then(async () => {
+  const gamePathDiagnosticQaLaunch = resolveGamePathDiagnosticQaLaunch({
+    isPackaged: app.isPackaged,
+    devServerUrl: VITE_DEV_SERVER_URL,
+    startHidden: process.env.ELECTRON_START_HIDDEN,
+    runId: process.env.ELECTRON_QA_RUN_ID,
+    userDataPath: process.env.ELECTRON_QA_USER_DATA_DIR,
+    fixtureMode: process.env.ELECTRON_QA_GAME_PATH_FIXTURE,
+  });
+  if (gamePathDiagnosticQaLaunch.kind === "active") {
+    await createGamePathDiagnosticQaWindow(gamePathDiagnosticQaLaunch.request);
+    return;
+  }
+
+  diagnosticLogStore.initialize(app.getPath("logs"), getLogHistory());
+  setupDiagnosticLogSink((payload) => diagnosticLogStore.append(payload));
+  registerDiagnosticLogIpc(diagnosticLogStore);
+
   // Register Font IPC Handlers early to avoid race conditions
   FontIpcHandler.register();
+  registerEventNotificationIpc(context);
 
   // Register custom protocol to load assets from %appdata%
   protocol.handle("asset", (request) => {
@@ -3223,27 +4086,9 @@ app.whenReady().then(async () => {
       }
     });
 
-    // Refresh remote version cache (10-min TTL) so renderer can compare with local log.
-    for (const gameId of ["POE1", "POE2"] as const) {
-      if (RemoteVersionResolver.isFresh(gameId)) continue;
-      RemoteVersionResolver.resolve(gameId).then((entry) => {
-        if (!entry) return;
-        const payload = {
-          gameId: entry.gameId,
-          webRoot: entry.webRoot,
-          version: entry.version,
-          source: entry.source,
-          fetchedAt: entry.fetchedAt,
-        };
-        if (appContext) {
-          eventBus.emit(EventType.REMOTE_VERSION_UPDATED, appContext, payload);
-        }
-        BrowserWindow.getAllWindows().forEach((win) => {
-          if (!win.isDestroyed()) {
-            win.webContents.send("remote-version:updated", payload);
-          }
-        });
-      });
-    }
+    const config = getConfig() as AppConfig;
+    void resolveVersionContext(config.activeGame, config.serviceChannel)
+      .then((context) => RemoteVersionResolver.resolve(context))
+      .catch((error) => logger.error("[Version] Refresh failed:", error));
   });
 });

@@ -106,7 +106,14 @@ class EventBus {
     // Check if we should suppress log for this event type
     // We suppress DEBUG_LOG emit logs to prevent terminal spam
     if (type !== EventType.DEBUG_LOG) {
-      this.log(`📢 Emit: ${type}`, payload ? payload : "");
+      const isShortcutChange =
+        (type === EventType.CONFIG_CHANGE ||
+          type === EventType.CONFIG_DELETE) &&
+        (payload as { key?: string })?.key === "webShortcuts";
+      this.log(
+        `📢 Emit: ${type}`,
+        isShortcutChange ? { key: "webShortcuts" } : payload || "",
+      );
     }
 
     const handlers = this.handlers.get(type) || [];

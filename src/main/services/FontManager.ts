@@ -4,8 +4,9 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 
 import { app } from "electron";
-import opentype from "opentype.js";
+import * as opentype from "opentype.js";
 
+import { pickFontName } from "./pickFontName";
 import { SyncEngine } from "./SyncEngine";
 import {
   TARGET_SERVICES_CONFIG,
@@ -135,13 +136,8 @@ export class FontManager {
           ),
         );
 
-        // 이름 추출 로직 (fullName 우선)
-        const originalName =
-          font.names.fullName?.ko ||
-          font.names.fullName?.en ||
-          font.names.fontFamily?.ko ||
-          font.names.fontFamily?.en ||
-          fallbackName;
+        // 이름 추출 (v2 플랫폼별 names 대응, fullName 우선)
+        const originalName = pickFontName(font.names) || fallbackName;
 
         // 실시간 미리보기 생성
         const previewDataUrl = this.generateFontThumbnail(font);
@@ -185,9 +181,12 @@ export class FontManager {
       const pathData = font.getPath(text, x, y, fontSize);
       const svgPath = pathData.toSVG(2);
 
+      // opentype.js v2의 toSVG는 fill 속성을 생략한다(→ SVG 기본값인 검은색 path).
+      // 표시 측이 이를 보정한다: FontManagerModal은 흰 배경, ExternalFontImportModal은
+      // invert(1) 필터. 여기서 fill을 주입하면 두 미리보기 렌더가 깨지므로 그대로 둔다.
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
         <rect width="100%" height="100%" fill="transparent" />
-        ${svgPath.replace('fill="black"', 'fill="white"')}
+        ${svgPath}
       </svg>`;
 
       return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
@@ -216,88 +215,69 @@ export class FontManager {
       throw new Error(`파일에 접근할 수 없습니다: ${filePath}`);
     }
 
-    return new Promise((resolve, reject) => {
-      try {
-        opentype.load(
-          filePath,
-          async (err: Error | null, font: opentype.Font | undefined) => {
-            if (err || !font)
-              return reject(
-                err || new Error("폰트 데이터를 파싱할 수 없습니다."),
-              );
+    // [v2] opentype.js v2는 load(path, cb)를 제거 → 버퍼를 읽어 parse.
+    // 버퍼는 파싱과 해시(ID)에 공용으로 재사용한다.
+    const fileBuffer = await fs.readFile(filePath);
+    let font: opentype.Font;
+    try {
+      font = opentype.parse(
+        fileBuffer.buffer.slice(
+          fileBuffer.byteOffset,
+          fileBuffer.byteOffset + fileBuffer.byteLength,
+        ),
+      );
+    } catch (err) {
+      logger.error(`Failed to parse font file: ${filePath}`, err);
+      throw new Error("폰트 데이터를 파싱할 수 없습니다.", { cause: err });
+    }
 
-            // 한글 지원 체크
-            if (
-              !font.charToGlyph("가")?.unicode &&
-              font.charToGlyph("가")?.index === 0
-            ) {
-              return reject(
-                new Error("한글(KR) 글리프를 지원하지 않는 폰트입니다."),
-              );
-            }
+    // 한글 지원 체크
+    if (
+      !font.charToGlyph("가")?.unicode &&
+      font.charToGlyph("가")?.index === 0
+    ) {
+      throw new Error("한글(KR) 글리프를 지원하지 않는 폰트입니다.");
+    }
 
-            // [v15] 이름 추출 로직 고도화: 스타일 정보가 포함된 fullName 우선
-            const originalName =
-              overrideOriginalName ||
-              font.names.fullName?.ko ||
-              font.names.fullName?.en ||
-              font.names.fontFamily?.ko ||
-              font.names.fontFamily?.en ||
-              "Unknown Font";
+    // [v15] 이름 추출 로직 고도화: 스타일 정보가 포함된 fullName 우선
+    const originalName =
+      overrideOriginalName || pickFontName(font.names) || "Unknown Font";
 
-            // [v15] 중복 체크 기준을 '해시(ID)'로 변경
-            // 이름(originalName)이 같더라도 해시가 다르면 다른 폰트(Bold 등)로 허용
-            const fileBuffer = await fs.readFile(filePath);
-            const id = crypto
-              .createHash("sha256")
-              .update(fileBuffer)
-              .digest("hex");
+    // [v15] 중복 체크 기준을 '해시(ID)'로 변경
+    // 이름(originalName)이 같더라도 해시가 다르면 다른 폰트(Bold 등)로 허용
+    const id = crypto.createHash("sha256").update(fileBuffer).digest("hex");
 
-            const existing = this.fontsMap.get(id);
-            if (existing) {
-              logger.info(
-                `Font with hash '${id.substring(0, 8)}' already exists.`,
-              );
-              return reject(
-                new Error(
-                  `동일한 내용의 폰트('${originalName}')가 이미 라이브러리에 등록되어 있습니다.`,
-                ),
-              );
-            }
+    const existing = this.fontsMap.get(id);
+    if (existing) {
+      logger.info(`Font with hash '${id.substring(0, 8)}' already exists.`);
+      throw new Error(
+        `동일한 내용의 폰트('${originalName}')가 이미 라이브러리에 등록되어 있습니다.`,
+      );
+    }
 
-            const extension = path.extname(filePath).toLowerCase();
-            const newFileName = `${id}${extension}`;
-            const destPath = path.join(this.customFontsDir, newFileName);
+    const extension = path.extname(filePath).toLowerCase();
+    const newFileName = `${id}${extension}`;
+    const destPath = path.join(this.customFontsDir, newFileName);
 
-            try {
-              await fs.copyFile(filePath, destPath);
+    await fs.copyFile(filePath, destPath);
 
-              // [v14] 서버 프리뷰가 있더라도 로컬에서 직접 추출한 썸네일을 우선 사용
-              const localPreview = this.generateFontThumbnail(font);
+    // [v14] 서버 프리뷰가 있더라도 로컬에서 직접 추출한 썸네일을 우선 사용
+    const localPreview = this.generateFontThumbnail(font);
 
-              const now = Date.now();
-              const data: CustomFontData = {
-                id,
-                alias: customAlias || originalName, // 카탈로그에서 온 경우 이미 fullName이 alias로 주입됨
-                fileName: newFileName,
-                originalName,
-                previewDataUrl: localPreview || previewDataUrl || "",
-                previewVersion: 2,
-                createdAt: now,
-                updatedAt: now,
-                remoteSourceId: remoteSourceId || undefined,
-              };
-              await this.saveFontMetadata(data);
-              resolve(data);
-            } catch (e) {
-              reject(e);
-            }
-          },
-        );
-      } catch (e) {
-        reject(e);
-      }
-    });
+    const now = Date.now();
+    const data: CustomFontData = {
+      id,
+      alias: customAlias || originalName, // 카탈로그에서 온 경우 이미 fullName이 alias로 주입됨
+      fileName: newFileName,
+      originalName,
+      previewDataUrl: localPreview || previewDataUrl || "",
+      previewVersion: 2,
+      createdAt: now,
+      updatedAt: now,
+      remoteSourceId: remoteSourceId || undefined,
+    };
+    await this.saveFontMetadata(data);
+    return data;
   }
 
   /**

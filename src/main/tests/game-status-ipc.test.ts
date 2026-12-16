@@ -35,6 +35,48 @@ describe("registerGameStatusIpc", () => {
     vi.clearAllMocks();
   });
 
+  it("does not accept game status from a deferred or stale Kakao document", () => {
+    registerGameStatusIpc({
+      getAppContext: () => ({}) as AppContext,
+      getActiveSessionContext: () => null,
+      getWindowContext: () => undefined,
+      acceptsPage: () => false,
+    });
+    getRegisteredListener("game-status-update")(
+      { sender: { id: 42 } } as IpcMainEvent,
+      "ready",
+      null,
+      7,
+    );
+    expect(eventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the current Kakao launch when a reused popup still identifies the previous game", () => {
+    const appContext = {} as AppContext;
+    const old = { gameId: "POE2", serviceId: "Kakao Games" } as const;
+    registerGameStatusIpc({
+      getAppContext: () => appContext,
+      getActiveSessionContext: () => old,
+      getWindowContext: () => old,
+      getKakaoLaunchGame: () => "POE1",
+    });
+    getRegisteredListener("game-status-update")(
+      { sender: { id: 42 } } as IpcMainEvent,
+      "authenticating",
+      old,
+      7,
+    );
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      EventType.GAME_STATUS_CHANGE,
+      appContext,
+      {
+        gameId: "POE1",
+        serviceId: "Kakao Games",
+        status: "authenticating",
+      },
+    );
+  });
+
   it("registers game status IPC channels", () => {
     registerGameStatusIpc({
       getAppContext: () => ({}) as AppContext,

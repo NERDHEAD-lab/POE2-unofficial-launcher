@@ -7,23 +7,43 @@ import { ChangelogItem } from "../shared/types";
 import {
   GameStatusState,
   AppConfig,
-  NewsCategory,
   UpdateStatus,
   PatchProgress,
   AccountUpdateData,
   PatchReservation,
+  RenewedPatchReservation,
   RemoteFontItem,
   ImportSelection,
   GameLaunchContext,
   KakaoMaintenanceInfo,
   KakaoGameStarterMigrationRequest,
   GameInstallPathConflictAction,
+  GameInstallPathConflictTarget,
   GameInstallPathConflictResolveResult,
   GameInstallPathClearResult,
-  GameInstallPathClearSource,
   GameInstallPathDiagnostics,
+  GameInstallPathRegistryTargetDeleteActionResult,
+  GameInstallPathRegistryTargetDeleteRequest,
+  GameInstallPathRegisterRequest,
+  GameInstallPathRegisterResult,
   GameInstallPathSaveResult,
+  GameInstallPathSelectionBatchResult,
+  GameInstallPathSelectionResult,
+  GameInstallPathTargetId,
+  FatalErrorPayload,
+  LauncherLogAvailability,
+  LauncherLogSaveResult,
+  RemoteWebRootPayload,
+  NewsSource,
+  NewsDisplayReport,
+  NewsLoadMoreRequest,
 } from "../shared/types";
+
+import type {
+  PromotionDismissRequest,
+  PromotionDismissResult,
+  PromotionSnapshot,
+} from "../shared/promotions";
 
 const logger = new PreloadLogger({ type: "PRELOAD", typeColor: "#8BE9FD" });
 
@@ -31,6 +51,18 @@ const logger = new PreloadLogger({ type: "PRELOAD", typeColor: "#8BE9FD" });
 // Used by React Renderer (App.tsx)
 
 contextBridge.exposeInMainWorld("electronAPI", {
+  dismissPromotion: (
+    request: PromotionDismissRequest,
+  ): Promise<PromotionDismissResult> =>
+    ipcRenderer.invoke("promotions:dismiss", request),
+  getPromotions: (): Promise<PromotionSnapshot> =>
+    ipcRenderer.invoke("promotions:get"),
+  onPromotionsUpdated: (callback: (snapshot: PromotionSnapshot) => void) => {
+    const handler = (_event: IpcRendererEvent, snapshot: PromotionSnapshot) =>
+      callback(snapshot);
+    ipcRenderer.on("promotions:updated", handler);
+    return () => ipcRenderer.off("promotions:updated", handler);
+  },
   triggerGameStart: (context: GameLaunchContext) => {
     logger.log("[Preload] Sending trigger-game-start to Main Process");
     ipcRenderer.send("trigger-game-start", context);
@@ -46,28 +78,59 @@ contextBridge.exposeInMainWorld("electronAPI", {
     installPath: string,
   ): Promise<GameInstallPathSaveResult> =>
     ipcRenderer.invoke("game-install-path:set", serviceId, gameId, installPath),
-  pickGameInstallPath: (
+  pickGameInstallPathTargets: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
-  ): Promise<GameInstallPathSaveResult> =>
-    ipcRenderer.invoke("game-install-path:pick", serviceId, gameId),
+  ): Promise<GameInstallPathSelectionResult> =>
+    ipcRenderer.invoke("game-install-path:pick-targets", serviceId, gameId),
+  applyGameInstallPathTargets: (
+    selectionId: string,
+    targetIds: readonly GameInstallPathTargetId[],
+  ): Promise<GameInstallPathSelectionBatchResult> =>
+    ipcRenderer.invoke("game-install-path:apply-targets", {
+      selectionId,
+      targetIds,
+    }),
   resolveGameInstallPathConflict: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     action: GameInstallPathConflictAction,
+    registryTarget: GameInstallPathConflictTarget,
   ): Promise<GameInstallPathConflictResolveResult> =>
     ipcRenderer.invoke(
       "game-install-path:resolve-conflict",
       serviceId,
       gameId,
       action,
+      registryTarget,
     ),
   clearGameInstallPath: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
-    source: GameInstallPathClearSource,
   ): Promise<GameInstallPathClearResult> =>
-    ipcRenderer.invoke("game-install-path:clear", serviceId, gameId, source),
+    ipcRenderer.invoke("game-install-path:clear-config", serviceId, gameId),
+  deleteGameInstallPathRegistryTarget: (
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+    request: GameInstallPathRegistryTargetDeleteRequest,
+  ): Promise<GameInstallPathRegistryTargetDeleteActionResult> =>
+    ipcRenderer.invoke(
+      "game-install-path:delete-registry-target",
+      serviceId,
+      gameId,
+      request,
+    ),
+  registerGameInstallPath: (
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+    request: GameInstallPathRegisterRequest,
+  ): Promise<GameInstallPathRegisterResult> =>
+    ipcRenderer.invoke(
+      "game-install-path:register",
+      serviceId,
+      gameId,
+      request,
+    ),
   minimizeWindow: () => ipcRenderer.send("window-minimize"),
   closeWindow: () => ipcRenderer.send("window-close"),
   getConfig: (
@@ -76,6 +139,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     includeForced?: boolean,
   ) => ipcRenderer.invoke("config:get", key, ignoreDependencies, includeForced),
   isConfigForced: (key: string) => ipcRenderer.invoke("config:is-forced", key),
+  checkWebShortcut: (url: string) =>
+    ipcRenderer.invoke("quick-tools:check-site", url),
+  saveQuickTools: (ids: string[], shortcuts: unknown) =>
+    ipcRenderer.invoke("quick-tools:save", ids, shortcuts),
   setConfig: (key: string, value: unknown) =>
     ipcRenderer.invoke("config:set", key, value),
   getFileHash: (path: string) => ipcRenderer.invoke("file:get-hash", path),
@@ -89,7 +156,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("message-progress", (_event, text) => callback(text));
   },
   onGameStatusUpdate: (callback: (status: GameStatusState) => void) => {
-    ipcRenderer.on("game-status-update", (_event, status) => callback(status));
+    const handler = (_event: IpcRendererEvent, status: GameStatusState) =>
+      callback(status);
+    ipcRenderer.on("game-status-update", handler);
+    return () => ipcRenderer.off("game-status-update", handler);
   },
   getGameStatus: (gameId: string, serviceId: string) =>
     ipcRenderer.invoke("game:get-status", gameId, serviceId),
@@ -107,29 +177,30 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
   saveReport: (files: { name: string; content: string }[]) =>
     ipcRenderer.invoke("report:save", files),
-  getNews: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get", game, service, category),
-  getNewsCache: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get-cache", game, service, category),
-  getNewsContent: (id: string, link: string) =>
-    ipcRenderer.invoke("news:get-content", id, link),
-  getNewsContentCache: (id: string) =>
-    ipcRenderer.invoke("news:get-content-cache", id),
+  getLauncherLogAvailability: (
+    timestamp: number,
+  ): Promise<LauncherLogAvailability> =>
+    ipcRenderer.invoke("launcher-log:get-export-availability", timestamp),
+  saveLauncherLogsForTimestamp: (
+    timestamp: number,
+  ): Promise<LauncherLogSaveResult> =>
+    ipcRenderer.invoke("launcher-log:save-for-timestamp", timestamp),
+  getNewsContent: (source: NewsSource, id: string) =>
+    ipcRenderer.invoke("news:get-content", source, id),
+  getNewsContentCache: (source: NewsSource, id: string) =>
+    ipcRenderer.invoke("news:get-content-cache", source, id),
+  loadMoreNews: (request: NewsLoadMoreRequest) =>
+    ipcRenderer.invoke("news:load-more", request),
   refreshAllNews: () => ipcRenderer.invoke("news:refresh-all"),
-  getNewsLastUpdatedAt: (
+  getNewsLastUpdatedAt: () => ipcRenderer.invoke("news:get-last-updated-at"),
+  markNewsAsRead: (id: string, source: NewsSource) =>
+    ipcRenderer.invoke("news:mark-as-read", id, source),
+  getNewsView: (
     game: AppConfig["activeGame"],
     service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => ipcRenderer.invoke("news:get-last-updated-at", game, service, category),
-  markNewsAsRead: (id: string) => ipcRenderer.invoke("news:mark-as-read", id),
-  markMultipleNewsAsRead: (ids: string[]) =>
-    ipcRenderer.invoke("news:mark-multiple-as-read", ids),
+  ) => ipcRenderer.invoke("news:get-view", game, service),
+  reportNewsDisplayed: (report: NewsDisplayReport) =>
+    ipcRenderer.invoke("news:report-displayed", report),
   onNewsUpdated: (callback: () => void) => {
     const handler = () => callback();
     ipcRenderer.on("news-updated", handler);
@@ -228,14 +299,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     manualVersion?: string,
-    remoteWebRoot?: string,
+    target?: RemoteWebRootPayload,
   ) =>
     ipcRenderer.invoke(
       "tool:force-repair-executable",
       serviceId,
       gameId,
       manualVersion,
-      remoteWebRoot,
+      target,
     ),
   checkBackupAvailability: (
     serviceId: AppConfig["serviceChannel"],
@@ -245,6 +316,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.send("patch:reserve", reservation),
   deletePatchReservation: (id: string) =>
     ipcRenderer.send("patch:delete-reservation", id),
+  triggerRenewedPatchReservation: (reservation: RenewedPatchReservation) =>
+    ipcRenderer.invoke("patch:reserve-renewed", reservation),
+  deleteRenewedPatchReservation: (id: string) =>
+    ipcRenderer.invoke("patch:delete-renewed-reservation", id),
   onShowPatchReservationModal: (callback: () => void) => {
     const handler = () => callback();
     ipcRenderer.on("UI:SHOW_PATCH_RESERVATION_MODAL", handler);
@@ -371,9 +446,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
 
   // [Fatal Error Handling]
-  onFatalError: (callback: (errorDetails: string) => void) => {
-    const handler = (_event: IpcRendererEvent, errorDetails: string) =>
-      callback(errorDetails);
+  onFatalError: (callback: (payload: FatalErrorPayload) => void) => {
+    const handler = (_event: IpcRendererEvent, payload: FatalErrorPayload) =>
+      callback(payload);
     ipcRenderer.on("app:fatal-error", handler);
     return () => ipcRenderer.off("app:fatal-error", handler);
   },
@@ -381,6 +456,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // [Font Management]
   font: {
+    getForceApplyPolicy: () =>
+      ipcRenderer.invoke("font:get-force-apply-policy"),
+    setForceApplyPolicy: (enabled: boolean) =>
+      ipcRenderer.invoke("font:set-force-apply-policy", enabled),
     getFonts: () => ipcRenderer.invoke("font:get-fonts"),
     getUnifiedFonts: () => ipcRenderer.invoke("font:get-unified-fonts"),
     pickFontFile: () => ipcRenderer.invoke("font:pick-file"),
@@ -440,28 +519,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
     },
   },
   remoteVersion: {
-    resolve: (gameId: AppConfig["activeGame"]) =>
-      ipcRenderer.invoke("version:resolveRemote", gameId),
-    peek: (gameId: AppConfig["activeGame"]) =>
-      ipcRenderer.invoke("version:peekRemote", gameId),
-    onUpdated: (
-      callback: (payload: {
-        gameId: AppConfig["activeGame"];
-        webRoot: string;
-        version: string;
-        source: "master-socket" | "gh-pages";
-        fetchedAt: number;
-      }) => void,
-    ) => {
+    resolve: (
+      gameId: AppConfig["activeGame"],
+      serviceId: AppConfig["serviceChannel"],
+      fresh = false,
+    ) => ipcRenderer.invoke("version:resolveRemote", gameId, serviceId, fresh),
+    peek: (
+      gameId: AppConfig["activeGame"],
+      serviceId: AppConfig["serviceChannel"],
+    ) => ipcRenderer.invoke("version:peekRemote", gameId, serviceId),
+    onUpdated: (callback: (payload: RemoteWebRootPayload) => void) => {
       const handler = (
         _event: IpcRendererEvent,
-        payload: {
-          gameId: AppConfig["activeGame"];
-          webRoot: string;
-          version: string;
-          source: "master-socket" | "gh-pages";
-          fetchedAt: number;
-        },
+        payload: RemoteWebRootPayload,
       ) => callback(payload);
       ipcRenderer.on("remote-version:updated", handler);
       return () => ipcRenderer.off("remote-version:updated", handler);

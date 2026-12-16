@@ -1,6 +1,46 @@
+import { NEWS_INITIAL_COUNT, NEWS_LOAD_MORE_COUNT } from "./news-config";
+import {
+  NEWS_KEYWORD_CONFIG_KEY,
+  normalizeNewsKeywordPreferences,
+} from "./news-keywords";
+import { normalizeEventPreferences } from "./promotions";
+import { DEFAULT_QUICK_TOOLS } from "./quick-tools";
 import { AppConfig, ConfigDefinition } from "./types";
+import { defaultWebShortcuts } from "./web-shortcuts";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
+  VISIBLE_GAMES: {
+    key: "visibleGames",
+    name: "Visible Games",
+    category: "Display",
+    description: "메인 화면에 표시할 게임입니다.",
+  },
+  WEB_SHORTCUTS: {
+    key: "webShortcuts",
+    name: "Web Shortcuts",
+    category: "Display",
+    description: "빠른 도구에 추가할 웹 바로가기 목록입니다.",
+  },
+  QUICK_TOOL_IDS: {
+    key: "quickToolIds",
+    name: "Quick Tools",
+    category: "Display",
+    description: "메인 화면에 표시할 빠른 도구와 순서입니다.",
+  },
+  NEWS_KEYWORD_PREFERENCES: {
+    key: NEWS_KEYWORD_CONFIG_KEY,
+    name: "Favorite Board Keywords",
+    category: "Display",
+    description:
+      "게시글 제목에서 찾을 키워드와 강조 방식, 상단 고정 여부와 기간, Windows 알림을 설정합니다.",
+  },
+  EVENT_NOTIFICATIONS: {
+    key: "eventNotifications",
+    name: "Event Notifications",
+    category: "General",
+    description:
+      "이벤트 알림 종류와 방식, 미리 알림 시점, 이달의 주요 소식 표시 범위를 설정합니다.",
+  },
   LAUNCHER_VERSION: {
     key: "launcherVersion",
     name: "Launcher Version",
@@ -108,6 +148,32 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     category: "General",
     description: "게시글을 목록 안에서 펼칠지 별도 모달로 열지 선택합니다.",
   },
+  NEWS_INITIAL_COUNT: {
+    key: "newsInitialCount",
+    name: "Initial Board Items",
+    category: "Display",
+    description: "게시판별로 처음 표시할 일반 게시글 수입니다.",
+  },
+  NEWS_LOAD_MORE_COUNT: {
+    key: "newsLoadMoreCount",
+    name: "Additional Board Items",
+    category: "Display",
+    description:
+      "게시판 목록 끝에서 한 번에 추가로 표시할 일반 게시글 수입니다.",
+  },
+  TWITCH_REWARD_CHECK_ENABLED: {
+    key: "twitchRewardCheckEnabled",
+    name: "Twitch Reward Check",
+    category: "Game",
+    description:
+      "카카오게임즈 계정의 트위치 드롭스 보상을 자동으로 확인합니다.",
+  },
+  TWITCH_REWARD_CHECK_MODE: {
+    key: "twitchRewardCheckMode",
+    name: "Twitch Reward Check Mode",
+    category: "Game",
+    description: "트위치 드롭스 보상을 확인할 시점입니다.",
+  },
   PROCESS_WATCH_MODE: {
     key: "processWatchMode",
     name: "Game Process Watch Mode",
@@ -158,7 +224,7 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     name: "Known Game Versions",
     category: "Info",
     description:
-      "각 게임 및 서비스별 마지막으로 감지된 버전과 WebRoot 정보를 저장합니다. (자동 관리)",
+      "게임·서비스·설치 경로별 마지막 WebRoot 관측과 별도로 확인된 설치 완료 증거를 저장합니다. 구 기록은 관측으로만 취급합니다. (자동 관리)",
   },
   GAME_INSTALL_PATHS: {
     key: "gameInstallPaths",
@@ -186,6 +252,13 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     name: "Patch Reservations",
     category: "Patch",
     description: "게임 패치 자동 예약 목록을 저장합니다. (자동 관리)",
+  },
+  RENEWED_PATCH_RESERVATIONS: {
+    key: "renewedPatchReservations",
+    name: "Renewed Patch Reservations",
+    category: "Patch",
+    description:
+      "게임 버전 감지 기반 리뉴얼 패치 예약 목록을 저장합니다. (자동 관리)",
   },
   SILENT_PATCH_NOTIFICATION: {
     key: "silentPatchNotification",
@@ -227,6 +300,13 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     category: "Appearance",
     description:
       "마지막으로 폰트를 설치한 변조 스키마 버전입니다. 마이그레이션 판정에 사용됩니다. (자동 관리)",
+  },
+  FONT_FORCE_APPLY_STATE: {
+    key: "fontForceApplyState",
+    name: "Font Force Apply State",
+    category: "Appearance",
+    description:
+      "실행 파일별 마지막 Windows 폰트 정책 확인값. 모달을 열 때 갱신하는 표시 캐시이며 null은 미확인입니다.",
   },
 };
 
@@ -283,6 +363,15 @@ export const DEFAULT_CONFIG: AppConfig = {
   quitOnGameStart: false,
   showOnboarding: true,
   newsOpenMode: "inline",
+  newsInitialCount: NEWS_INITIAL_COUNT,
+  newsLoadMoreCount: NEWS_LOAD_MORE_COUNT,
+  newsKeywordPreferences: normalizeNewsKeywordPreferences(undefined),
+  visibleGames: "both",
+  webShortcuts: defaultWebShortcuts(),
+  quickToolIds: [...DEFAULT_QUICK_TOOLS],
+  eventNotifications: normalizeEventPreferences(undefined),
+  twitchRewardCheckEnabled: false,
+  twitchRewardCheckMode: "periodic",
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,
   skipDaumGameStarterUac: false,
@@ -317,12 +406,14 @@ export const DEFAULT_CONFIG: AppConfig = {
     },
   },
   patchReservations: [],
+  renewedPatchReservations: [],
   silentPatchNotification: false,
   terminateAfterPatch: true,
   appliedFonts: {},
   fontScaleNoto: 100,
   fontScaleSpoqa: 100,
   fontMutationSchema: 1,
+  fontForceApplyState: { "PathOfExile_KG.exe": null, "PathOfExile.exe": null },
 };
 
 export const DEBUG_APP_CONFIG = {

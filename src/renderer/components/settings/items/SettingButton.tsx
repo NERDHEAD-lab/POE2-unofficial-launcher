@@ -4,7 +4,7 @@ import { SettingButton } from "../../../settings/types";
 
 interface Props {
   item: SettingButton;
-  onClick: (actionId: string) => void;
+  onClick: (opener: HTMLButtonElement) => void;
 }
 
 export const ButtonItem: React.FC<Props> = ({ item, onClick }) => {
@@ -12,7 +12,8 @@ export const ButtonItem: React.FC<Props> = ({ item, onClick }) => {
     <div className="setting-control">
       <button
         className={`setting-btn ${item.variant || "default"}`}
-        onClick={() => onClick(item.actionId || "")}
+        type="button"
+        onClick={(event) => onClick(event.currentTarget)}
         disabled={item.disabled}
       >
         {item.buttonText}

@@ -263,6 +263,15 @@ const isTargetProcess = (name: string) => {
   );
 };
 
+export function getGameStartCloseWindow(context: AppContext) {
+  const window = context.mainWindow;
+  return context.getConfig("quitOnGameStart") === true &&
+    window &&
+    !window.isDestroyed()
+    ? window
+    : null;
+}
+
 // --- Handlers ---
 
 export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
@@ -281,18 +290,12 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
       await strategy.onStart(event, context);
     }
 
-    // Close/Minimize launcher on game start if configured
-    // Retrieve 'quitOnGameStart' directly as it is a root-level config key
-    const quitOnGameStart = context.getConfig("quitOnGameStart") === true;
-    if (
-      quitOnGameStart &&
-      context.mainWindow &&
-      !context.mainWindow.isDestroyed()
-    ) {
+    const window = getGameStartCloseWindow(context);
+    if (window) {
       logger.log(
         "[GameProcess] quitOnGameStart is enabled. Closing main window.",
       );
-      context.mainWindow.close();
+      window.close();
     }
   },
 };

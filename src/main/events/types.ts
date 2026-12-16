@@ -3,12 +3,21 @@ import Store from "electron-store";
 
 import {
   AppConfig,
+  RemoteWebRootPayload,
   GameStatusState,
   DebugLogPayload,
   ChangelogItem,
   GameLaunchContext,
   KakaoMaintenanceInfo,
+  RenewedPatchReservation,
+  RenewedPatchReservationCommandResult,
 } from "../../shared/types";
+
+import type {
+  PromotionDismissRequest,
+  PromotionDismissResult,
+  PromotionSnapshot,
+} from "../../shared/promotions";
 
 // Event Enums
 export enum EventType {
@@ -47,12 +56,16 @@ export enum EventType {
   PATCH_RESERVATION_FAILED = "PATCH:RESERVATION_FAILED",
   PATCH_RESERVATION_SUCCESS = "PATCH:RESERVATION_SUCCESS",
   PATCH_UI_TITLE_TICK = "PATCH:UI_TITLE_TICK",
+  RENEWED_PATCH_RESERVATION_CREATE = "PATCH:RENEWED_RESERVATION_CREATE",
+  RENEWED_PATCH_RESERVATION_DELETE = "PATCH:RENEWED_RESERVATION_DELETE",
 
   // Remote version (master socket / gh-pages)
   REMOTE_VERSION_UPDATED = "REMOTE:VERSION_UPDATED",
 
   // Kakao Games maintenance
   KAKAO_MAINTENANCE_DETECTED = "KAKAO:MAINTENANCE_DETECTED",
+  PROMOTIONS_UPDATED = "PROMOTIONS:UPDATED",
+  PROMOTION_DISMISS = "PROMOTIONS:DISMISS",
 }
 
 export interface ToolForceRepairEvent {
@@ -61,6 +74,8 @@ export interface ToolForceRepairEvent {
     installPath: string;
     serviceId: AppConfig["serviceChannel"];
     webRoot: string;
+    gameId: AppConfig["activeGame"];
+    runId: string;
   };
   timestamp?: number;
 }
@@ -90,6 +105,9 @@ export interface LogSessionStartEvent {
     serviceId: AppConfig["serviceChannel"];
     pid: number;
     timestamp: number;
+    installPath?: string;
+    isHistorical?: boolean;
+    sourcePid?: number;
   };
   timestamp?: number;
 }
@@ -102,6 +120,9 @@ export interface LogWebRootFoundEvent {
     pid: number;
     webRoot: string;
     timestamp: number;
+    installPath?: string;
+    isHistorical?: boolean;
+    sourcePid?: number;
   };
   timestamp?: number;
 }
@@ -137,6 +158,9 @@ export interface LogGameStartupEvent {
     pid: number;
     timestamp: number;
     startupTime: number; // seconds
+    installPath?: string;
+    isHistorical?: boolean;
+    sourcePid?: number;
   };
   timestamp?: number;
 }
@@ -285,6 +309,8 @@ export interface KakaoMaintenanceDetectedEvent {
 
 // --- Discriminated Union ---
 export type AppEvent =
+  | PromotionDismissEvent
+  | PromotionsUpdatedEvent
   | ConfigChangeEvent
   | ProcessEvent
   | UIEvent
@@ -312,18 +338,29 @@ export type AppEvent =
   | PatchReservationFailedEvent
   | PatchReservationSuccessEvent
   | PatchUiTitleTickEvent
+  | RenewedPatchReservationCreateEvent
+  | RenewedPatchReservationDeleteEvent
   | RemoteVersionUpdatedEvent
   | KakaoMaintenanceDetectedEvent;
 
+export interface PromotionsUpdatedEvent {
+  type: EventType.PROMOTIONS_UPDATED;
+  payload: PromotionSnapshot;
+  timestamp?: number;
+}
+
+export interface PromotionDismissEvent {
+  type: EventType.PROMOTION_DISMISS;
+  payload: {
+    request: PromotionDismissRequest;
+    result: { value: PromotionDismissResult };
+  };
+  timestamp?: number;
+}
+
 export interface RemoteVersionUpdatedEvent {
   type: EventType.REMOTE_VERSION_UPDATED;
-  payload: {
-    gameId: AppConfig["activeGame"];
-    webRoot: string;
-    version: string;
-    source: "master-socket" | "gh-pages";
-    fetchedAt: number;
-  };
+  payload: RemoteWebRootPayload;
   timestamp?: number;
 }
 
@@ -352,6 +389,7 @@ export interface PatchRetryRequestedEvent {
     gameId: string;
     serviceId: string;
     retryCount: number;
+    runId?: string;
   };
   timestamp?: number;
 }
@@ -362,6 +400,7 @@ export interface PatchReservationFailedEvent {
     gameId: string;
     serviceId: string;
     reason: string;
+    runId?: string;
   };
   timestamp?: number;
 }
@@ -371,6 +410,29 @@ export interface PatchReservationSuccessEvent {
   payload: {
     gameId: string;
     serviceId: string;
+    runId?: string;
+  };
+  timestamp?: number;
+}
+
+export interface RenewedPatchReservationCommandRef {
+  value: RenewedPatchReservationCommandResult;
+}
+
+export interface RenewedPatchReservationCreateEvent {
+  type: EventType.RENEWED_PATCH_RESERVATION_CREATE;
+  payload: {
+    reservation: RenewedPatchReservation;
+    result: RenewedPatchReservationCommandRef;
+  };
+  timestamp?: number;
+}
+
+export interface RenewedPatchReservationDeleteEvent {
+  type: EventType.RENEWED_PATCH_RESERVATION_DELETE;
+  payload: {
+    id: string;
+    result: RenewedPatchReservationCommandRef;
   };
   timestamp?: number;
 }
@@ -427,7 +489,7 @@ export interface AppContext {
   // Keep legacy individual field for now to avoid massive refactoring,
   // but typed properly to avoid 'any' lint warnings.
   processWatcher?: IProcessWatcher;
-  ensureGameWindow: (options?: { service: string }) => BrowserWindow;
+  ensureGameWindow: (options?: { service: string }) => BrowserWindow | null;
   getConfig: (key?: string) => unknown;
   isForcedVisible?: (windowId: number) => boolean;
   hideAutomationWindow?: (window: BrowserWindow, reason: string) => void;

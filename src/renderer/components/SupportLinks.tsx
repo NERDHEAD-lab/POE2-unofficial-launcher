@@ -1,85 +1,30 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo } from "react";
 
 import "./SupportLinks.css";
+import { WebShortcutIcon } from "./WebShortcutIcon";
 import { buildErrorReportData } from "../../shared/debug-log-policy";
-import { AppConfig } from "../../shared/types";
 import { SUPPORT_URLS } from "../../shared/urls";
+import { webUrl } from "../../shared/web-shortcuts";
 import iconDiscord from "../assets/icon-discord.svg?raw";
-import { VersionService, RemoteVersions } from "../services/VersionService";
+import { GAME_TOOLS } from "../settings/game-tools";
 
-// [New] Extensible Link Item Definition
-interface SupportLinkContext {
-  setLabel: (label: string) => void;
-  setDisabled: (disabled: boolean) => void;
-  setVisible: (visible: boolean) => void;
-  setOnClick: (handler: () => void) => void; // Allow dynamic handler assignment
-}
+import type { QuickTool } from "../settings/quick-tools";
 
 interface SupportLinkItemDef {
   id: string;
   type: "link" | "separator";
-  defaultLabel?: string;
+  label?: string;
   icon?: string;
-  defaultDisabled?: boolean;
-  defaultVisible?: boolean;
-  // Dynamic Initialization Logic
-  onInit?: (context: SupportLinkContext) => Promise<void> | void;
-  onClick?: () => void; // Static Handler
-  refreshOn?: string[]; // [New] keys to listen for updates
+  website?: boolean;
+  siteIcon?: string;
+  disabled?: boolean;
+  onClick?: () => void;
 }
 
-// [New] Item Renderer Component
 const SupportLinkItemRenderer: React.FC<{
   item: SupportLinkItemDef;
 }> = ({ item }) => {
-  const [label, setLabel] = useState(item.defaultLabel || "");
-  const [disabled, setDisabled] = useState(item.defaultDisabled || false);
-  const [visible, setVisible] = useState(item.defaultVisible !== false);
-  const [dynamicHandler, setDynamicHandler] = useState<(() => void) | null>(
-    null,
-  );
-
-  useEffect(() => {
-    let mounted = true;
-    let cleanupConfigListener: (() => void) | undefined;
-
-    const runInit = () => {
-      if (item.onInit) {
-        item.onInit({
-          setLabel: (l) => mounted && setLabel(l),
-          setDisabled: (d) => mounted && setDisabled(d),
-          setVisible: (v) => mounted && setVisible(v),
-          setOnClick: (h) => mounted && setDynamicHandler(() => h),
-        });
-      }
-    };
-
-    // Initial Run
-    runInit();
-
-    // Setup Config Listener if item requires dynamic updates
-    if (
-      item.onInit &&
-      item.refreshOn &&
-      item.refreshOn.length > 0 &&
-      window.electronAPI?.onConfigChange
-    ) {
-      cleanupConfigListener = window.electronAPI.onConfigChange(
-        (key: string) => {
-          if (item.refreshOn?.includes(key)) {
-            if (mounted) runInit();
-          }
-        },
-      );
-    }
-
-    return () => {
-      mounted = false;
-      if (cleanupConfigListener) cleanupConfigListener();
-    };
-  }, [item]);
-
-  if (!visible) return null;
+  const { label, disabled } = item;
 
   if (item.type === "separator") {
     return <div className="support-separator" />;
@@ -87,18 +32,15 @@ const SupportLinkItemRenderer: React.FC<{
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (disabled) return;
-
-    if (dynamicHandler) {
-      dynamicHandler();
-    } else if (item.onClick) {
-      item.onClick();
-    }
+    if (!disabled) item.onClick?.();
   };
 
   return (
-    <div
+    <button
+      type="button"
+      disabled={disabled}
       onClick={handleClick}
+      aria-disabled={disabled || undefined}
       className={`support-link ${disabled ? "disabled" : ""}`}
       style={
         disabled
@@ -107,7 +49,8 @@ const SupportLinkItemRenderer: React.FC<{
       }
     >
       {item.icon && (
-        <div
+        <span
+          aria-hidden="true"
           className="support-link-icon-wrapper"
           style={{
             width: "20px",
@@ -118,7 +61,9 @@ const SupportLinkItemRenderer: React.FC<{
             justifyContent: "center",
           }}
         >
-          {item.icon.includes("<svg") ? (
+          {item.website ? (
+            <WebShortcutIcon icon={item.siteIcon} />
+          ) : item.icon.includes("<svg") ? (
             <span
               className="support-link-icon"
               style={{
@@ -139,124 +84,56 @@ const SupportLinkItemRenderer: React.FC<{
               {item.icon}
             </span>
           )}
-        </div>
+        </span>
       )}
-      {label}
-    </div>
+      {item.website ? (
+        <span className="web-link-name" title={label}>
+          {label}
+        </span>
+      ) : (
+        label
+      )}
+    </button>
   );
 };
 
 interface SupportLinksProps {
-  remoteVersions?: RemoteVersions | null;
-  onForcedRepairRequest?: (versionInfo: {
-    version: string;
-    webRoot: string;
-    timestamp: string | number;
-  }) => void;
-  onPatchReservationRequest?: () => void;
-  onFontManagerSettingsRequest?: () => void;
+  repair: { label: string; disabled: boolean };
+  tools: QuickTool[];
+  onOpenSetting: (id: string) => void;
+  onEdit: () => void;
+  editDisabled?: boolean;
 }
 
 const SupportLinks: React.FC<SupportLinksProps> = ({
-  remoteVersions,
-  onForcedRepairRequest,
-  onPatchReservationRequest,
-  onFontManagerSettingsRequest,
+  repair,
+  tools,
+  onOpenSetting,
+  onEdit,
+  editDisabled,
 }) => {
-  // Define Links Configuration
   const linkDefinitions = useMemo<SupportLinkItemDef[]>(
     () => [
-      {
-        id: "patch_reservation",
-        type: "link",
-        icon: "schedule",
-        defaultLabel: "게임 패치 예약",
+      ...tools.map((tool) => ({
+        id: tool.id,
+        type: "link" as const,
+        icon: tool.icon,
+        website: tool.kind === "web",
+        siteIcon: tool.kind === "web" ? tool.siteIcon : undefined,
+        label: tool.id === GAME_TOOLS.repair.id ? repair.label : tool.menuLabel,
+        disabled: tool.id === GAME_TOOLS.repair.id && repair.disabled,
         onClick: () => {
-          if (onPatchReservationRequest) {
-            onPatchReservationRequest();
-          }
+          if (tool.kind !== "web") return onOpenSetting(tool.id);
+          const url = webUrl(tool.url);
+          if (url) window.open(url, "_blank", "noopener,noreferrer");
         },
-      },
-      {
-        id: "font_manager",
-        type: "link",
-        icon: "font_download",
-        defaultLabel: "커스텀 폰트 설정",
-        onClick: () => {
-          if (onFontManagerSettingsRequest) {
-            onFontManagerSettingsRequest();
-          }
-        },
-      },
-      {
-        id: "force_restore",
-        type: "link",
-        icon: "build",
-        defaultLabel: "실행 파일 강제 복구 ( 확인 중... )",
-        defaultDisabled: true,
-        refreshOn: ["activeGame", "serviceChannel", "knownGameVersions"],
-        onInit: async ({ setLabel, setDisabled, setOnClick }) => {
-          const config = (await window.electronAPI.getConfig()) as AppConfig;
-          const gameId = config.activeGame;
-          const serviceId = config.serviceChannel;
-          const key = `${gameId}_${serviceId}`;
-
-          // Priority 1: Local Version (knownGameVersions)
-          const localInfo = config.knownGameVersions?.[key];
-          // Priority 2: Remote Version (latest-versions.json)
-          const remoteInfo = VersionService.getRemoteVersionForGame(
-            remoteVersions || null,
-            gameId,
-          );
-
-          // Decision logic: Which one is "Best"?
-          let activeInfo = localInfo || remoteInfo;
-          if (localInfo && remoteInfo) {
-            const cmp = VersionService.compareVersions(
-              remoteInfo.version,
-              localInfo.version,
-            );
-            // If remote is newer or equal, use remote. Otherwise use local.
-            activeInfo = cmp >= 0 ? remoteInfo : localInfo;
-          }
-
-          if (activeInfo && activeInfo.webRoot) {
-            setLabel(
-              `실행 파일 강제 복구 ( ${activeInfo.version || "Unknown"} )`,
-            );
-            setDisabled(false);
-            setOnClick(() => {
-              if (onForcedRepairRequest) {
-                onForcedRepairRequest({
-                  version: activeInfo.version,
-                  webRoot: activeInfo.webRoot,
-                  timestamp: activeInfo.timestamp,
-                });
-              }
-            });
-          } else {
-            setLabel("실행 파일 강제 복구 ( 알 수 없음 )");
-            setDisabled(false);
-            setOnClick(() => {
-              if (onForcedRepairRequest) {
-                // Open modal even if info is missing
-                onForcedRepairRequest({
-                  version: "",
-                  webRoot: "",
-                  timestamp: 0,
-                });
-              }
-            });
-          }
-        },
-      },
+      })),
       { id: "sep_1", type: "separator" },
       {
         id: "patch_notes",
         type: "link",
-        defaultLabel: "패치 노트",
+        label: "패치 노트",
         icon: "history",
-        // Helper to keep logic self-contained or use prop
         onClick: () => {
           window.electronAPI.getAllChangelogs().then((logs) => {
             const event = new CustomEvent("SHOW_CHANGELOGS", {
@@ -269,7 +146,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "bug_report",
         type: "link",
-        defaultLabel: "버그 제보",
+        label: "버그 제보",
         icon: "bug_report",
         onClick: async () => {
           try {
@@ -292,12 +169,13 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "suggestion",
         type: "link",
-        defaultLabel: "기능 건의",
-        icon: "rate_review", // or lightbulb
+        label: "기능 건의",
+        icon: "rate_review",
         onClick: () => {
           const event = new CustomEvent("SHOW_REPORT_MODAL", {
             detail: {
               errorDetails: "",
+              errorSummary: "",
               type: "suggestion",
             },
           });
@@ -308,7 +186,7 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "discord_invite",
         type: "link",
-        defaultLabel: "공식 디스코드",
+        label: "공식 디스코드",
         icon: iconDiscord,
         onClick: () => {
           window.open(SUPPORT_URLS.DISCORD_INVITE, "_blank");
@@ -318,23 +196,32 @@ const SupportLinks: React.FC<SupportLinksProps> = ({
       {
         id: "donation",
         type: "link",
-        defaultLabel: "후원하기",
+        label: "후원하기",
         icon: "local_cafe",
         onClick: () => {
           window.open(SUPPORT_URLS.DONATION, "_blank");
         },
       },
     ],
-    [
-      onFontManagerSettingsRequest,
-      onForcedRepairRequest,
-      onPatchReservationRequest,
-      remoteVersions,
-    ],
+    [tools, onOpenSetting, repair.label, repair.disabled],
   );
 
   return (
-    <div className="support-links-wrapper">
+    <div className="support-links-wrapper custom-scrollbar">
+      <div className="quick-tools-menu-heading">
+        <span>빠른 도구</span>
+        <button
+          type="button"
+          disabled={editDisabled}
+          onClick={onEdit}
+          aria-label="빠른 도구 목록 편집"
+          title="빠른 도구 목록 편집"
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            edit
+          </span>
+        </button>
+      </div>
       {linkDefinitions.map((def) => (
         <SupportLinkItemRenderer key={def.id} item={def} />
       ))}

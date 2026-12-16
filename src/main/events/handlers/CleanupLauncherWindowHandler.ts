@@ -1,8 +1,10 @@
 import { BrowserWindow } from "electron";
 
 import { DEBUG_APP_CONFIG } from "../../../shared/config";
+import { isShutdownRequested } from "../../app-shutdown";
 import { logger } from "../../utils/logger";
 import { AppContext, EventHandler, EventType, ProcessEvent } from "../types";
+import { getGameStartCloseWindow } from "./GameProcessStatusHandler";
 
 export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
   id: "CleanupLauncherWindowHandler",
@@ -15,6 +17,14 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
   },
 
   handle: async (event, context) => {
+    // This handler may run before the game-start handler reaches mainWindow.close().
+    if (
+      isShutdownRequested() ||
+      (getGameStartCloseWindow(context) &&
+        context.getConfig("closeAction") === "close")
+    )
+      return;
+
     logger.log(
       `[CleanupHandler] Launcher Detected (${event.payload.name})! Cleaning up windows...`,
     );
@@ -22,6 +32,7 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
     // Force cleanup all windows except mainWindow
     const allWindows = BrowserWindow.getAllWindows();
     for (const win of allWindows) {
+      if (isShutdownRequested()) return;
       // 1. Skip Main Window
       if (win === context.mainWindow) continue;
 
@@ -31,12 +42,15 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
           try {
             await win.loadURL("about:blank");
           } catch (error) {
-            logger.error(
-              `[CleanupHandler] Failed to unload URL: ${win.webContents.getURL()}`,
-              error,
-            );
+            if (!isShutdownRequested()) {
+              logger.error(
+                `[CleanupHandler] Failed to reset window ${win.id}:`,
+                error,
+              );
+            }
           }
-          win.hide();
+          if (isShutdownRequested()) return;
+          if (!win.isDestroyed()) win.hide();
         }
         continue;
       }
@@ -63,9 +77,7 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
           continue;
         }
 
-        logger.log(
-          `[CleanupHandler] Closing auxiliary window: ${win.title} (ID: ${win.id}, URL: ${url})`,
-        );
+        logger.log(`[CleanupHandler] Closing auxiliary window ${win.id}.`);
         win.close();
       }
     }

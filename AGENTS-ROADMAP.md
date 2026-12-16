@@ -8,7 +8,19 @@
 
 ## 백로그
 
-- [ ] husky pre-commit: WSL 감지 시 lint-staged를 Windows pwsh로 위임
-      — DoD: WSL에서 `git commit`이 `--no-verify` 없이 통과 / 검증: WSL 실커밋
-      1회 `[WSL]` + Windows 커밋 회귀 없음 `[Windows-pwsh]`.
-      의사코드: `docs/archive/2026-05-20-residual-work.md` §2.5.
+- [x] ~~husky pre-commit: WSL 감지 시 lint-staged를 Windows pwsh로 위임~~
+      → **완료 (#241, 2026-07-08).** `.husky/pre-commit`가 WSL 감지 시 pwsh에 위임
+      (`wslpath` 동적 경로, fail-closed). 검증: WSL 커밋 `--no-verify` 없이 통과
+      `[WSL]` + Windows pwsh 회귀 없음 `[Windows-pwsh]`. 근거:
+      `docs/archive/2026-05-20-residual-work.md` §2.5.
+- [x] ~~opentype.js v2 정리: `@types/opentype.js` 제거 검토~~ → **유지 결정 (2026-07-08).**
+      opentype.js@2.0.0은 자체 타입 미번들(package.json `types`/`typings` 필드 없음,
+      패키지 내 `.d.ts` 0개) → 제거 시 opentype.js가 완전 untyped(implicit any). v1
+      타입이 v2 API를 유효해 보이게 하는 오인 위험은 opentype-v2-contract 테스트 +
+      ESM 로드 가드(#237/#238)로 보완됨. 소스 변경 없음, `build:check` 이미 green.
+- [x] ~~FontManager 폰트명 추출(`pickFontName`)을 순수 함수로 추출 + 우선순위 엣지
+      단위 테스트~~ → **완료 (#239, 2026-07-08).** `src/main/services/pickFontName.ts`로
+      분리, `pickFontName.test.ts` 엣지 10건(우선순위·폴스루·부재·플랫폼-바깥 판별). 동작 무변경.
+- [x] ~~FontManager `generateFontThumbnail`의 `replace('fill="black"', …)` dead code
+      정리~~ → **완료 (#239, 2026-07-08).** v2 `toSVG`는 fill 생략(`0196b3a`·v1부터 dead)
+      → 제거 + 소비처 보정 계약 주석화 + opentype-v2-contract에 fill 생략 계약 고정.

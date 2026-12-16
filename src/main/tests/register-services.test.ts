@@ -47,6 +47,24 @@ vi.mock("../services/UpdateSchedulerService", () => ({
   },
 }));
 
+vi.mock("../services/EventNotificationService", () => ({
+  EventNotificationService: class MockEventNotificationService {
+    readonly id = "EventNotificationService";
+  },
+}));
+
+vi.mock("../services/NewsScheduleService", () => ({
+  NewsScheduleService: class MockNewsScheduleService {
+    readonly id = "NewsScheduleService";
+  },
+}));
+
+vi.mock("../services/TwitchRewardService", () => ({
+  TwitchRewardService: class {
+    readonly id = "TwitchRewardService";
+  },
+}));
+
 describe("initializeCoreServices", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -69,6 +87,10 @@ describe("initializeCoreServices", () => {
       "LogWatcher",
       "PatchReservationService",
       "UpdateSchedulerService",
+      "EventNotificationService",
+      "ScheduledTasksService",
+      "NewsScheduleService",
+      "TwitchRewardService",
     ]);
     expect(serviceManager.initAll).toHaveBeenCalledOnce();
     expect(result.processWatcher).toBe(processWatcher);

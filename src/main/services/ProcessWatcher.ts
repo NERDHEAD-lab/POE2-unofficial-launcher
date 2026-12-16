@@ -53,40 +53,53 @@ export class ProcessWatcher implements IService {
   private launchIntentHandlerId: string | null = null;
   private suspendTimer: NodeJS.Timeout | null = null;
   private isChecking = false;
+  private stopped = false;
   private titleWatchTimer: NodeJS.Timeout | null = null;
 
-  constructor(private context: AppContext) {}
+  constructor(
+    private context: AppContext,
+    private isShutdownRequested: () => boolean = () => false,
+  ) {}
+
+  private isQuiescing(): boolean {
+    return this.stopped || this.isShutdownRequested();
+  }
 
   public async init(): Promise<void> {
+    if (this.stopped) return;
     this.registerLaunchIntentListener();
     this.startWatching(DEFAULT_WATCH_INTERVAL_MS, false);
     await this.checkNow();
   }
 
-  public async stop(): Promise<void> {
+  public stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    clearTimeout(this.suspendTimer ?? undefined);
+    this.suspendTimer = null;
+    this.ensureTitleMonitoring(false);
+    this.stopWatching();
     if (this.launchIntentHandlerId) {
       eventBus.off(EventType.UI_GAME_START_CLICK, this.launchIntentHandlerId);
       this.launchIntentHandlerId = null;
     }
-    this.stopWatching();
   }
 
   public startWatching(
     intervalMs: number = DEFAULT_WATCH_INTERVAL_MS,
     runInitialCheck = true,
   ) {
-    if (this.timer) {
+    if (this.isQuiescing() || this.timer) {
       // Already running (Idempotent)
       return;
     }
     this.logger.log("Starting Watcher Service (PID-based)...");
-    if (runInitialCheck) {
-      void this.checkNow();
-    }
-
     this.timer = setInterval(() => {
       void this.checkNow();
     }, intervalMs);
+    if (runInitialCheck) {
+      void this.checkNow();
+    }
   }
 
   public stopWatching() {
@@ -154,6 +167,7 @@ export class ProcessWatcher implements IService {
   }
 
   private queueSuspensionCheck() {
+    if (this.isQuiescing()) return;
     if (this.suspendTimer) clearTimeout(this.suspendTimer);
     this.suspendTimer = setTimeout(() => {
       void this.trySuspendAfterInactivity();
@@ -162,6 +176,7 @@ export class ProcessWatcher implements IService {
 
   private async trySuspendAfterInactivity() {
     this.suspendTimer = null;
+    if (this.isQuiescing()) return;
 
     if (this.isChecking) {
       this.logger.log(
@@ -172,6 +187,7 @@ export class ProcessWatcher implements IService {
     }
 
     await this.runCheck();
+    if (this.isQuiescing()) return;
 
     if (this.hasActiveSession()) {
       this.logger.log(
@@ -187,7 +203,7 @@ export class ProcessWatcher implements IService {
 
   public scheduleSuspension() {
     // If optimization is disabled, we never suspend the watcher.
-    if (!this.isOptimizationEnabled()) {
+    if (this.isQuiescing() || !this.isOptimizationEnabled()) {
       return;
     }
 
@@ -197,7 +213,7 @@ export class ProcessWatcher implements IService {
 
   public cancelSuspension() {
     // If optimization is disabled, we are already running and never suspended.
-    if (!this.isOptimizationEnabled()) {
+    if (this.isQuiescing() || !this.isOptimizationEnabled()) {
       return;
     }
 
@@ -213,6 +229,7 @@ export class ProcessWatcher implements IService {
   }
 
   public wakeUp(reason: string) {
+    if (this.isQuiescing()) return;
     // 1. If optimization is disabled, we should already be running.
     if (!this.isOptimizationEnabled()) {
       if (!this.timer) this.startWatching();
@@ -241,13 +258,14 @@ export class ProcessWatcher implements IService {
   }
 
   private async runCheck() {
-    if (this.isChecking) return;
+    if (this.isQuiescing() || this.isChecking) return;
     this.isChecking = true;
 
     try {
       // 1. Fetch current target processes in a single call
       const currentProcesses =
         await processUtils.getProcessesInfo(TARGET_PROCESSES);
+      if (this.isQuiescing()) return;
       const currentPidSet = new Set(currentProcesses.map((p) => p.pid));
 
       // 2. Identify NEW processes (PID not in cache)
@@ -277,6 +295,7 @@ export class ProcessWatcher implements IService {
               serviceId: identity.serviceId,
             },
           );
+          if (this.isQuiescing()) return;
         }
       }
 
@@ -304,14 +323,16 @@ export class ProcessWatcher implements IService {
               serviceId: info.serviceId,
             },
           );
+          if (this.stopped) return;
 
           this.activePids.delete(pid);
+          if (this.isShutdownRequested()) return;
         }
       }
 
       await this.reconcileStaleActiveStatuses();
     } catch (e) {
-      this.logger.error(`Error during runCheck:`, e);
+      if (!this.isQuiescing()) this.logger.error(`Error during runCheck:`, e);
     } finally {
       this.isChecking = false;
     }
@@ -349,6 +370,7 @@ export class ProcessWatcher implements IService {
         this.context,
         payload,
       );
+      if (this.isQuiescing()) return;
     }
   }
 
@@ -379,7 +401,7 @@ export class ProcessWatcher implements IService {
     this.launchIntentHandlerId = eventBus.on<UIEvent>(
       EventType.UI_GAME_START_CLICK,
       (event) => {
-        if (event.payload?.serviceId !== "Kakao Games") {
+        if (this.isQuiescing() || event.payload?.serviceId !== "Kakao Games") {
           return;
         }
 
@@ -393,7 +415,7 @@ export class ProcessWatcher implements IService {
   }
 
   private ensureTitleMonitoring(shouldRun: boolean) {
-    if (shouldRun && !this.titleWatchTimer) {
+    if (shouldRun && !this.isQuiescing() && !this.titleWatchTimer) {
       this.logger.log("Starting Real-time Title Monitoring (10s interval)...");
       this.titleWatchTimer = setInterval(() => this.tickTitleTitle(), 10000);
     } else if (!shouldRun && this.titleWatchTimer) {
@@ -404,7 +426,7 @@ export class ProcessWatcher implements IService {
   }
 
   private async tickTitleTitle() {
-    if (this.activePids.size === 0) return;
+    if (this.isQuiescing() || this.activePids.size === 0) return;
 
     try {
       const pids = Array.from(this.activePids.keys());
@@ -414,12 +436,14 @@ export class ProcessWatcher implements IService {
         false,
         true,
       );
+      if (this.isQuiescing()) return;
 
       if (stdout && stdout.trim()) {
         const result = JSON.parse(stdout);
         const processes = Array.isArray(result) ? result : [result];
 
         for (const p of processes) {
+          if (this.isQuiescing()) return;
           const title = p.MainWindowTitle || "";
           if (title) {
             const info = this.activePids.get(p.Id);

@@ -1,0 +1,204 @@
+.setting-item.news-keyword-settings {
+  display: block;
+  color-scheme: dark;
+}
+
+.news-keyword-help,
+.news-keyword-feedback {
+  margin: 4px 0 0;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.news-keyword-feedback {
+  font-size: 13px;
+  color: var(--theme-accent);
+}
+
+.news-keyword-form,
+.news-keyword-mode-options,
+.news-keyword-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.news-keyword-form .setting-input {
+  box-sizing: border-box;
+  flex: 1 1 10ch;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--theme-accent) 25%, #444);
+}
+.news-keyword-form .setting-input:focus {
+  border-color: var(--theme-accent);
+}
+.news-keyword-form .setting-btn {
+  align-self: stretch;
+}
+
+.news-keyword-tags {
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+.news-keyword-tags li {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--theme-accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.news-keyword-tags button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.news-keyword-tags button:enabled:hover {
+  background: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+}
+
+.news-keyword-modes {
+  min-inline-size: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.news-keyword-mode-options {
+  gap: 4px 18px;
+  margin-top: 2px;
+}
+.news-keyword-mode-options .radio-option {
+  align-items: center;
+  gap: 6px;
+}
+.news-keyword-mode-options .radio-content,
+.news-keyword-mode-options input {
+  margin: 0;
+}
+.news-keyword-mode-options :checked + .radio-content .radio-label {
+  color: var(--theme-accent);
+}
+
+.news-keyword-pin,
+.news-keyword-preview,
+.news-keyword-os {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #444;
+}
+.news-keyword-pin .checkbox-wrapper {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: fit-content;
+}
+.news-keyword-pin .checkbox-input {
+  display: block;
+  position: absolute;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  cursor: pointer;
+}
+.news-keyword-pin .checkbox-visual {
+  box-sizing: border-box;
+}
+.news-keyword-pin .checkbox-wrapper:hover,
+.news-keyword-pin .checkbox-wrapper:hover .checkbox-visual {
+  border-color: var(--theme-accent);
+}
+.news-keyword-period {
+  margin: 9px 0 0 9px;
+  padding-left: 17px;
+  border-left: 2px solid #444;
+}
+.news-keyword-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--theme-text);
+  font-size: 14px;
+}
+.news-keyword-days label {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.news-keyword-days .setting-number {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  border-color: color-mix(in srgb, var(--theme-accent) 25%, #444);
+}
+.news-keyword-days .setting-number:is(:hover, :focus) {
+  border-color: var(--theme-accent);
+}
+.news-keyword-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+  color: var(--theme-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.news-keyword-preview .setting-description {
+  margin: 0;
+  font-weight: 400;
+}
+.news-keyword-os-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.news-keyword-os-label .toggle-switch-wrapper {
+  flex-shrink: 0;
+}
+.news-keyword-os-label .toggle-switch-input {
+  display: block;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.news-keyword-pin .checkbox-input:focus-visible + .checkbox-visual,
+.news-keyword-settings
+  :is(
+    button,
+    .setting-input,
+    .setting-number,
+    input[type="radio"]
+  ):focus-visible,
+.news-keyword-os-label input:focus-visible + .toggle-switch-track {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+.news-keyword-settings :is(button, .setting-input):disabled,
+.news-keyword-modes:disabled .radio-option {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -4,6 +4,7 @@ import {
   findKakaoAccountValidationElements,
   getElementText,
 } from "./account-validation-dom";
+import { AutomationClock } from "./automation-clock";
 import {
   hasVisibleKakaoLoginForm,
   hasVisibleKakaoQrLoginPrompt,
@@ -11,6 +12,7 @@ import {
   isDaumGameLoginRedirect,
   type PageVisibilityMode,
   DAUM_GAME_LOGIN_REDIRECT_GRACE_MS,
+  SECURITY_CENTER_HIDDEN_TIMEOUT_MS,
   SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS,
   shouldRequestVisibilityOnHandlerMatch,
   shouldRevealUnhandledAutomatedPage,
@@ -18,6 +20,11 @@ import {
   UNHANDLED_PAGE_REVEAL_DELAY_MS,
   USER_REQUIRED_PAGE_REVEAL_DELAY_MS,
 } from "./visibility-policy";
+import {
+  formatKakaoDiagnostic,
+  KakaoDiagnosticLimiter,
+  type KakaoDiagnosticFields,
+} from "../../shared/kakao-diagnostics";
 import {
   isKakaoGamesAgreementUrl,
   isKakaoGamesMemberLoginUrl,
@@ -65,11 +72,10 @@ interface PageHandler {
 
 const SELECTORS = {
   POE2: {
-    MODAL_CONTAINER: ".modal__container",
-    INTRO_MODAL_ID: "kgIntroModalContents",
-    BTN_TODAY_CLOSE: ".modal__button-block",
-    BTN_CLOSE_X: ".modal__button-x",
-    BTN_GAME_START: ".main-start__link",
+    INTRO_MODAL: "#layerIntro.on",
+    BTN_TODAY_CLOSE: ".btn_today",
+    BTN_CLOSE_X: ".btn_close",
+    BTN_GAME_START: ".btn_start",
   },
   POE1: {
     // Daum POE1 Main Start Button - Updated from domSelectors.ts
@@ -124,6 +130,46 @@ const SELECTORS = {
 
 // --- Global State ---
 let isValidationMode = false;
+let automationDocumentId: number | null = null;
+let pageDeferred = false;
+let pageStarted = false;
+const automationClock = new AutomationClock();
+const diagnosticLimiter = new KakaoDiagnosticLimiter();
+let diagnosticHandler: string | undefined;
+
+function diagnosePage(event: string, fields: KakaoDiagnosticFields = {}) {
+  try {
+    const data = {
+      documentId: automationDocumentId,
+      handler: diagnosticHandler,
+      url: window.location.href,
+      paused: automationClock.paused,
+      validation: isValidationMode,
+      ...fields,
+    };
+    const occurrences = diagnosticLimiter.include(event, data);
+    if (occurrences)
+      logger.log(formatKakaoDiagnostic(event, { ...data, occurrences }));
+  } catch {
+    /* Diagnostic failures must not affect page automation. */
+  }
+}
+
+function sendPageMessage(channel: string, ...args: unknown[]) {
+  const fields = {
+    channel,
+    requestedVisible:
+      channel === "window-visibility-request" ? args[0] : undefined,
+    status: channel === "game-status-update" ? args[0] : undefined,
+    timeoutMs: channel.endsWith(":update-timeout") ? args[0] : undefined,
+  };
+  if (automationClock.paused) {
+    diagnosePage("ipc.suppressed", { ...fields, reason: "paused" });
+    return;
+  }
+  diagnosePage("ipc.sent", fields);
+  ipcRenderer.send(channel, ...args, automationDocumentId);
+}
 
 /**
  * Helper to request visibility with automatic sizing
@@ -131,20 +177,30 @@ let isValidationMode = false;
 function requestWindowVisibility(visible: boolean) {
   // Suppress visibility requests if in validation mode and window is not already shown
   if (isValidationMode && visible) {
+    diagnosePage("visibility.suppressed", {
+      requestedVisible: visible,
+      reason: "validation",
+    });
     logger.log(
       "[Game Window] Background validation mode, auto-show suppressed.",
     );
     return;
   }
 
-  ipcRenderer.send("window-visibility-request", visible);
+  sendPageMessage("window-visibility-request", visible);
 }
 
 function createVisibilityRequest(context: HandlerContext, description: string) {
   let didRequest = false;
 
   return (reason: string) => {
-    if (didRequest) return;
+    if (didRequest) {
+      diagnosePage("visibility.suppressed", {
+        reason: "already-requested",
+        requestedVisible: true,
+      });
+      return;
+    }
     didRequest = true;
 
     logger.log(
@@ -172,7 +228,7 @@ function serializeAutomationError(error: unknown) {
 
 function reportAutomationFailure(handlerName: string, error: unknown) {
   const serialized = serializeAutomationError(error);
-  ipcRenderer.send("kakao:automation-failure", {
+  sendPageMessage("kakao:automation-failure", {
     errorCode: "KAKAO_AUTOMATION_HANDLER_FAILURE",
     handlerName,
     url: window.location.href,
@@ -183,7 +239,7 @@ function reportAutomationFailure(handlerName: string, error: unknown) {
 
 function reportStartButtonTimeout(handlerName: string) {
   const message = `${handlerName} timed out while waiting for the Kakao game start button.`;
-  ipcRenderer.send("kakao:automation-failure", {
+  sendPageMessage("kakao:automation-failure", {
     errorCode: "KAKAO_START_BUTTON_TIMEOUT",
     handlerName,
     url: window.location.href,
@@ -204,7 +260,7 @@ function scheduleStableVisibilityReveal(options: {
   const initialUrl = window.location.href;
   const delayMs = options.delayMs ?? USER_REQUIRED_PAGE_REVEAL_DELAY_MS;
 
-  const timeoutId = window.setTimeout(() => {
+  const timeoutId = automationClock.setTimeout(() => {
     if (window.location.href !== initialUrl) {
       logger.log(
         `[Visibility] ${options.description} reveal skipped: URL changed before ${delayMs}ms.`,
@@ -227,14 +283,14 @@ function scheduleStableVisibilityReveal(options: {
     );
   }, delayMs);
 
-  return () => window.clearTimeout(timeoutId);
+  return () => automationClock.clearTimeout(timeoutId);
 }
 
 function safeClick(
   element: HTMLElement | null,
   description: string = "element",
 ) {
-  if (!element) return false;
+  if (!element || automationClock.paused) return false;
 
   const identity = element.id
     ? `#${element.id}`
@@ -289,25 +345,51 @@ function observeAndInteract(
   timeoutMs: number = 10000,
   onTimeout?: () => void,
 ) {
-  if (checkFn()) return;
+  if (!automationClock.paused && checkFn()) return;
+
+  const startedAt = Date.now();
+  const handler = diagnosticHandler;
+  diagnosePage("observer.started", { handler, timeoutMs });
 
   logger.log(
     "[Game Window] Target not found immediately. Starting observer...",
   );
 
   let completed = false;
-  const observer = new MutationObserver((_mutations, obs) => {
-    if (checkFn(obs)) {
+  let timeoutId: number | undefined;
+  const check = () => {
+    if (automationClock.paused) return;
+    if (checkFn(observer)) {
       completed = true;
+      if (timeoutId !== undefined) automationClock.clearTimeout(timeoutId);
     }
-  });
+  };
+  const observer = new MutationObserver(check);
+  const unsubscribe = automationClock.onResume(check);
+  const disconnect = observer.disconnect.bind(observer);
+  let stopReason = "disconnected";
+  // Some login handlers keep observing after a successful match for dynamic UI.
+  // Preserve the handler's explicit disconnect decision while cleaning up our clock.
+  observer.disconnect = () => {
+    diagnosePage("observer.stopped", {
+      handler,
+      reason: stopReason,
+      elapsedMs: Date.now() - startedAt,
+      timeoutMs,
+    });
+    disconnect();
+    unsubscribe();
+    if (timeoutId !== undefined) automationClock.clearTimeout(timeoutId);
+  };
 
   observer.observe(document.body, { childList: true, subtree: true });
 
   if (timeoutMs > 0) {
-    setTimeout(() => {
+    timeoutId = automationClock.setTimeout(() => {
       if (completed) return;
+      stopReason = "timeout";
       observer.disconnect();
+      unsubscribe();
       logger.log("[Game Window] Observer timed out.");
       onTimeout?.();
     }, timeoutMs);
@@ -393,7 +475,7 @@ const AccountValidationHandler: PageHandler = {
         logger.log(
           `[AccountValidationHandler] Tier 2 Success: Found POE Account ID: ${accountId}`,
         );
-        ipcRenderer.send("kakao:account-id-fetched", accountId);
+        sendPageMessage("kakao:account-id-fetched", accountId);
         if (obs) obs.disconnect();
         return true;
       }
@@ -427,7 +509,7 @@ const DaumGameLoginValidationHandler: PageHandler = {
 
     ctx.setVisible(false);
 
-    window.setTimeout(() => {
+    automationClock.setTimeout(() => {
       if (
         !shouldSignalDaumGameLoginRequired(initialHref, window.location.href)
       ) {
@@ -437,7 +519,7 @@ const DaumGameLoginValidationHandler: PageHandler = {
         return;
       }
 
-      ipcRenderer.send("kakao:login-required", { url: initialHref });
+      sendPageMessage("kakao:login-required", { url: initialHref });
       logger.log("[Validator] Validation stopped at Daum login redirect.");
     }, DAUM_GAME_LOGIN_REDIRECT_GRACE_MS);
   },
@@ -457,41 +539,18 @@ const Poe2MainHandler: PageHandler = {
   execute: async () => {
     logger.log(`[Handler] Executing ${Poe2MainHandler.name}`);
 
-    // 1. Modal Logic (Immediate check, then Observer fallback via runSequence)
-    const handleIntroModal = async () => {
-      const cookies = document.cookie.split(";").reduce(
-        (acc, cookie) => {
-          const [name, value] = cookie.trim().split("=");
-          acc[name] = value;
-          return acc;
-        },
-        {} as Record<string, string>,
-      );
+    const handleIntroModal = () => {
+      const introModal = document.querySelector(SELECTORS.POE2.INTRO_MODAL);
+      if (!introModal) return;
 
-      if (cookies["POE2_INTRO_MODAL"] === "1") {
-        logger.log("[Poe2MainHandler] Intro Modal cookie present, skipping.");
-        return;
-      }
+      const todayBtn = introModal.querySelector(SELECTORS.POE2.BTN_TODAY_CLOSE);
+      const closeBtn = introModal.querySelector(SELECTORS.POE2.BTN_CLOSE_X);
 
-      const introContent = document.getElementById(
-        SELECTORS.POE2.INTRO_MODAL_ID,
-      );
-      if (introContent) {
-        const container = introContent.closest(SELECTORS.POE2.MODAL_CONTAINER);
-        if (container && (container as HTMLElement).offsetParent !== null) {
-          const closeBtn = container.querySelector(SELECTORS.POE2.BTN_CLOSE_X);
-          const todayBtn = container.querySelector(
-            SELECTORS.POE2.BTN_TODAY_CLOSE,
-          );
-
-          // Priority: Today Close -> Close X
-          if (todayBtn && safeClick(todayBtn as HTMLElement)) {
-            logger.log('[Poe2MainHandler] Clicked "Today Close"');
-          } else if (closeBtn && safeClick(closeBtn as HTMLElement)) {
-            logger.log('[Poe2MainHandler] Clicked "Close X"');
-          }
-          await new Promise((r) => setTimeout(r, 500)); // Small delay after close
-        }
+      // The homepage saves its own daily-dismissal cookie when this is clicked.
+      if (safeClick(todayBtn as HTMLElement)) {
+        logger.log('[Poe2MainHandler] Clicked "Today Close"');
+      } else if (safeClick(closeBtn as HTMLElement)) {
+        logger.log('[Poe2MainHandler] Clicked "Close X"');
       }
     };
 
@@ -499,7 +558,7 @@ const Poe2MainHandler: PageHandler = {
     observeAndInteract(
       (obs) => {
         // Try handling modal first in every mutation cycle if it exists
-        handleIntroModal().catch(logger.error);
+        handleIntroModal();
 
         const startBtn = document.querySelector(SELECTORS.POE2.BTN_GAME_START);
         if (safeClick(startBtn as HTMLElement)) {
@@ -820,7 +879,7 @@ const KakaoQRLoginHandler: PageHandler = {
           // Also listen for clicks on label since that's how it's often toggled
           checkboxLabel.addEventListener("click", () => {
             // Delay to let the input state update
-            setTimeout(() => {
+            automationClock.setTimeout(() => {
               warningMsg.style.display = checkboxInput.checked
                 ? "none"
                 : "block";
@@ -935,35 +994,43 @@ const KakaoAuthHandler: PageHandler = {
   },
 };
 
-// 해당 페이지는 동일한 URL에서 다른 페이지를 표시 하는 경우가 있음 (문자 인증, MOTP 등)
-// 따라서 timeoutMs를 -1로 설정하고 observeAndInteract에서 일정 시간이 지나면 오류 없이 화면을 보여주도록 한다.
+// Main owns the hidden deadline and suspends it only after confirming visibility.
 const SecurityCenterHandler: PageHandler = {
   name: "SecurityCenterHandler",
   description: "Security Center / Designated PC",
-  match: (url) => isKakaoSecurityCenterUrl(url),
-  timeoutMs: -1,
+  match: (url) =>
+    isKakaoSecurityCenterUrl(url) && !isKakaoStarterInstallPopupUrl(url),
+  timeoutMs: SECURITY_CENTER_HIDDEN_TIMEOUT_MS,
   triggeredBy: ["GAME_START_POE1", "GAME_START_POE2"],
   execute: (context) => {
     logger.log(`[Handler] Executing ${SecurityCenterHandler.name}`);
-    ipcRenderer.send("game-status-update", "authenticating", activeGameContext);
+    sendPageMessage("game-status-update", "authenticating", activeGameContext);
 
     const reveal = createVisibilityRequest(context, "Security Center");
     let delayTimeoutId: number | null = null;
 
     const clearDelayedReveal = () => {
       if (delayTimeoutId === null) return;
-      window.clearTimeout(delayTimeoutId);
+      diagnosePage("security.reveal-cancelled");
+      automationClock.clearTimeout(delayTimeoutId);
       delayTimeoutId = null;
     };
 
     const scheduleUnresolvedReveal = () => {
       if (delayTimeoutId !== null) return;
+      diagnosePage("security.reveal-scheduled", {
+        timeoutMs: SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS,
+      });
 
       const initialUrl = window.location.href;
-      delayTimeoutId = window.setTimeout(() => {
+      delayTimeoutId = automationClock.setTimeout(() => {
         delayTimeoutId = null;
+        diagnosePage("security.reveal-fired", {
+          state: getSecurityCenterVisibilityState(document),
+        });
 
         if (window.location.href !== initialUrl) {
+          diagnosePage("security.reveal-cancelled", { reason: "url-changed" });
           logger.log(
             `[SecurityCenter] Delayed reveal skipped: URL changed before ${SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS}ms.`,
           );
@@ -972,6 +1039,10 @@ const SecurityCenterHandler: PageHandler = {
 
         const state = getSecurityCenterVisibilityState(document);
         if (state === "auto-progress") {
+          diagnosePage("visibility.suppressed", {
+            reason: "auto-progress",
+            requestedVisible: true,
+          });
           logger.log(
             "[SecurityCenter] Delayed reveal skipped: auto-progress UI is still active.",
           );
@@ -990,8 +1061,13 @@ const SecurityCenterHandler: PageHandler = {
       }, SECURITY_CENTER_UNRESOLVED_REVEAL_DELAY_MS);
     };
 
+    let lastDiagnosticState: string | undefined;
     observeAndInteract((obs) => {
       const state = getSecurityCenterVisibilityState(document);
+      if (state !== lastDiagnosticState) {
+        lastDiagnosticState = state;
+        diagnosePage("security.state", { state });
+      }
 
       if (state === "user-required") {
         clearDelayedReveal();
@@ -1016,6 +1092,7 @@ const SecurityCenterHandler: PageHandler = {
           ));
 
       if (clickedPcInfoButton) {
+        diagnosePage("security.pc-info-click", { clicked: true, state });
         logger.log("[SecurityCenter] Clicked PC Info Button");
         clearDelayedReveal();
         context.setVisible(false);
@@ -1064,7 +1141,7 @@ const LauncherCompletionHandler: PageHandler = {
   triggeredBy: ["GAME_START_POE1", "GAME_START_POE2"],
   execute: () => {
     logger.log(`[Handler] Executing ${LauncherCompletionHandler.name}`);
-    ipcRenderer.send("game-status-update", "ready", activeGameContext);
+    sendPageMessage("game-status-update", "ready", activeGameContext);
 
     observeAndInteract((obs) => {
       for (const sel of SELECTORS.LAUNCHER.GAME_START_BUTTONS) {
@@ -1151,7 +1228,7 @@ const KakaoLoginValidationHandler: PageHandler = {
     ctx.setVisible(false);
 
     // Notify main process: Login is required, here is the context URL to resume later
-    ipcRenderer.send("kakao:login-required", { url: window.location.href });
+    sendPageMessage("kakao:login-required", { url: window.location.href });
 
     // Stop validation since user interaction is needed
     logger.log("[Validator] Validation stuck at Login. Signalling failure.");
@@ -1174,9 +1251,9 @@ const KakaoManualValidationHandler: PageHandler = {
     // 1. Hide Window
     ctx.setVisible(false);
     // 2. Clear Context so we don't accidentally match this again
-    ipcRenderer.send("account:clear-trigger");
+    sendPageMessage("account:clear-trigger");
     // 3. Trigger immediate re-validation to refresh Account ID in UI
-    ipcRenderer.send("account:trigger-validation", "Kakao Games");
+    sendPageMessage("account:trigger-validation", "Kakao Games");
   },
 };
 
@@ -1206,6 +1283,20 @@ const HANDLERS: PageHandler[] = [
 // --- Core Dispatcher ---
 
 async function dispatchPageLogic(triggerContext?: string) {
+  if (pageStarted) return;
+  const page = await ipcRenderer.invoke("kakao:get-page-state");
+  if (page.blocked) {
+    diagnosePage("page.deferred", { documentId: page.documentId });
+    pageDeferred = true;
+    logger.log(
+      "[Cloudflare] Page automation deferred until verification finishes.",
+    );
+    return;
+  }
+  if (pageStarted) return;
+  pageStarted = true;
+  pageDeferred = false;
+  automationDocumentId = page.documentId;
   const currentUrl = new URL(window.location.href);
   logger.log(`[Game Window] Logic Dispatcher: ${currentUrl.href}`);
 
@@ -1235,6 +1326,8 @@ async function dispatchPageLogic(triggerContext?: string) {
       // Note: If handler.triggeredBy is undefined, it's global.
 
       logger.log(`[Game Window] Matched Handler: ${handler.name}`);
+      diagnosticHandler = handler.name;
+      diagnosePage("page.dispatch", { trigger: triggerContext });
 
       // 1. Check Visibility Requirement
       const shouldShowOnMatch = shouldRequestVisibilityOnHandlerMatch(
@@ -1252,6 +1345,15 @@ async function dispatchPageLogic(triggerContext?: string) {
         requestWindowVisibility(false);
       }
 
+      // Apply the new document's policy before a handler can navigate or await input.
+      const timeout = handler.timeoutMs ?? 10000;
+      sendPageMessage(
+        isValidationMode
+          ? "account:update-timeout"
+          : "automation:update-timeout",
+        timeout,
+      );
+
       // 2. Execute Handler with Context
       try {
         const context: HandlerContext = {
@@ -1266,15 +1368,6 @@ async function dispatchPageLogic(triggerContext?: string) {
         return;
       }
 
-      // 3. Update Timeout in Main Process
-      const timeout =
-        handler.timeoutMs !== undefined ? handler.timeoutMs : 10000;
-
-      if (isValidationMode) {
-        ipcRenderer.send("account:update-timeout", timeout);
-      } else {
-        ipcRenderer.send("automation:update-timeout", timeout);
-      }
       return;
     }
   }
@@ -1288,7 +1381,7 @@ async function dispatchPageLogic(triggerContext?: string) {
       `[Game Window] Unhandled page candidate during automated flow: ${initialHref}. Waiting ${UNHANDLED_PAGE_REVEAL_DELAY_MS}ms before showing.`,
     );
 
-    window.setTimeout(() => {
+    automationClock.setTimeout(() => {
       if (window.location.href !== initialHref) {
         logger.log(
           `[Game Window] Unhandled page reveal skipped: URL changed from ${initialHref} to ${window.location.href}.`,
@@ -1300,7 +1393,7 @@ async function dispatchPageLogic(triggerContext?: string) {
         `[Game Window] UNHANDLED PAGE DETECTED during automated flow: ${initialHref}`,
       );
       // Explicitly bypass local visibility helpers and force main process to show
-      ipcRenderer.send("window-visibility-request", true);
+      sendPageMessage("window-visibility-request", true);
     }, UNHANDLED_PAGE_REVEAL_DELAY_MS);
   }
 }
@@ -1328,6 +1421,17 @@ try {
 }
 
 // --- IPC Listeners ---
+
+ipcRenderer.on("kakao:page-resumed", () => {
+  automationClock.resume();
+  diagnosePage("page.resumed");
+  if (pageDeferred) void dispatchPageLogic();
+});
+
+ipcRenderer.on("kakao:page-paused", () => {
+  automationClock.pause();
+  diagnosePage("page.paused");
+});
 
 ipcRenderer.on("execute-game-start", (_event, context: GameSessionContext) => {
   logger.log('[Game Window] IPC "execute-game-start" RECEIVED!', context);
@@ -1363,7 +1467,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     logger.log("[Game Window] Background validation mode ACTIVE.");
   }
 
-  dispatchPageLogic(triggerContext);
+  await dispatchPageLogic(triggerContext);
 });
 
 logger.log("[Game Window] Preload Loaded");

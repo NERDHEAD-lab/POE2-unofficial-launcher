@@ -6,6 +6,7 @@ import {
   formatRelativeDebugLogTime,
   getDebugLogNotificationId,
   getDebugLogNotificationTitle,
+  getDebugLogPreview,
   getRecentErrorLogs,
   isExceptionDebugLog,
 } from "../../shared/debug-log-policy";
@@ -109,6 +110,25 @@ describe("debug log policy", () => {
     expect(report.errorSummary).toContain(
       "진단 덤프 파일: D:\\Launcher\\debug-dumps\\kakao-start.zip",
     );
+    expect(report.occurredAt).toBe(selectedLog.timestamp);
+  });
+
+  it("uses the newest recent error timestamp for manual reports", () => {
+    const report = buildErrorReportData([
+      log({ isError: true, content: "first", timestamp: 10 }),
+      log({ content: "normal", timestamp: 30 }),
+      log({ isError: true, content: "latest", timestamp: 20 }),
+    ]);
+
+    expect(report.occurredAt).toBe(20);
+  });
+
+  it("does not invent an occurrence timestamp without an error", () => {
+    const report = buildErrorReportData([
+      log({ content: "normal", timestamp: 30 }),
+    ]);
+
+    expect(report.occurredAt).toBeUndefined();
   });
 
   it("uses concise notification labels and relative time", () => {
@@ -122,6 +142,39 @@ describe("debug log policy", () => {
       "카카오 게임 실행 중 오류가 발생했습니다.",
     );
     expect(formatRelativeDebugLogTime(60_000, 180_000)).toBe("2분 전");
+  });
+
+  it("uses the board failure title and full reasons for a Kakao news refresh alert", () => {
+    const newsRefresh = log({
+      type: "NEWS_REFRESH",
+      isError: true,
+      timestamp: 10,
+      content:
+        "POE2 카카오게임즈 공지사항: 접근이 거부되었습니다 (HTTP 403)\n개발자 공지사항: 네트워크 연결에 실패했습니다.",
+    });
+    const olderLaunchError = log({
+      content: "[KakaoStartFailure] 로그인 중 오류가 발생했습니다.",
+      isError: true,
+      timestamp: 5,
+    });
+
+    expect(isExceptionDebugLog(newsRefresh)).toBe(true);
+    expect(getDebugLogNotificationTitle(newsRefresh)).toBe(
+      "게시판 소식을 갱신하지 못했습니다.",
+    );
+    expect(getDebugLogPreview(newsRefresh)).toBe(newsRefresh.content);
+    expect(
+      buildErrorReportData([olderLaunchError, newsRefresh], newsRefresh)
+        .errorSummary,
+    ).toBe(`게시판 소식을 갱신하지 못했습니다.\n${newsRefresh.content}`);
+    const laterError = log({
+      isError: true,
+      content: "Unexpected error",
+      timestamp: 20,
+    });
+    expect(
+      buildErrorReportData([newsRefresh, laterError], laterError).errorSummary,
+    ).toContain("런처 사용 중 오류");
   });
 
   it("creates a stable compact notification id", () => {
