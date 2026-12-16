@@ -27,6 +27,8 @@ export const getNewsTypeLabel = (item: NewsItem) => {
       return "개발자 공지사항";
     case "patch-notes":
       return "패치노트";
+    case "events":
+      return "이벤트";
     case "news":
       return "소식";
     case "notice":

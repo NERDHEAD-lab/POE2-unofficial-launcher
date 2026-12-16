@@ -2,9 +2,11 @@ import { eventBus } from "./EventBus";
 import { AutoLaunchHandler } from "./handlers/AutoLaunchHandler";
 import {
   AutoPatchProcessStopHandler,
+  AutoPatchProcessStartHandler,
   LogErrorHandler,
   LogSessionHandler,
   LogWebRootHandler,
+  GameVersionCompletionHandler,
   PatchProgressHandler,
   ProcessWillTerminateHandler,
 } from "./handlers/AutoPatchHandler";
@@ -17,6 +19,12 @@ import {
 } from "./handlers/ConfigSyncHandler";
 import { DebugLogHandler } from "./handlers/DebugLogHandler";
 import { DevToolsVisibilityHandler } from "./handlers/DevToolsVisibilityHandler";
+import {
+  EventNotificationDismissHandler,
+  EventNotificationSettingsHandler,
+  EventNotificationSettingsDeleteHandler,
+  EventNotificationUISyncHandler,
+} from "./handlers/EventNotificationHandler";
 import { GameInstallCheckHandler } from "./handlers/GameInstallCheckHandler";
 import {
   GameProcessStartHandler,
@@ -25,10 +33,23 @@ import {
 import { GameStatusSyncHandler } from "./handlers/GameStatusSyncHandler";
 import { InactiveWindowVisibilityHandler } from "./handlers/InactiveWindowVisibilityHandler";
 import { KakaoMaintenanceUISyncHandler } from "./handlers/KakaoMaintenanceUISyncHandler";
+import {
+  NewsSelectionHandler,
+  NewsSettingsDeleteHandler,
+} from "./handlers/NewsSelectionHandler";
+import {
+  RenewedPatchReservationCreateHandler,
+  RenewedPatchReservationDeleteHandler,
+} from "./handlers/RenewedPatchReservationHandler";
 import { StartPoe1KakaoHandler } from "./handlers/StartPoe1KakaoHandler";
 import { StartPoe2KakaoHandler } from "./handlers/StartPoe2KakaoHandler";
 import { StartPoeGggHandler } from "./handlers/StartPoeGggHandler";
 import { SystemWakeUpHandler } from "./handlers/SystemWakeUpHandler";
+import {
+  TwitchRewardGameStartHandler,
+  TwitchRewardSettingsDeleteHandler,
+  TwitchRewardSettingsHandler,
+} from "./handlers/TwitchRewardHandler";
 import { UacHandler } from "./handlers/UacHandler";
 import {
   UpdateCheckHandler,
@@ -41,6 +62,8 @@ import type { AppEvent, EventHandler } from "./types";
 export const CORE_EVENT_HANDLERS = [
   DebugLogHandler,
   ConfigChangeSyncHandler,
+  NewsSelectionHandler,
+  NewsSettingsDeleteHandler,
   ConfigDeleteSyncHandler,
   StartPoe1KakaoHandler,
   StartPoe2KakaoHandler,
@@ -54,8 +77,10 @@ export const CORE_EVENT_HANDLERS = [
   UpdateCheckHandler,
   UpdateDownloadHandler,
   UpdateInstallHandler,
+  AutoPatchProcessStartHandler,
   LogSessionHandler,
   LogWebRootHandler,
+  GameVersionCompletionHandler,
   LogErrorHandler,
   AutoPatchProcessStopHandler,
   PatchProgressHandler,
@@ -67,6 +92,15 @@ export const CORE_EVENT_HANDLERS = [
   UacHandler,
   InactiveWindowVisibilityHandler,
   KakaoMaintenanceUISyncHandler,
+  RenewedPatchReservationCreateHandler,
+  RenewedPatchReservationDeleteHandler,
+  EventNotificationSettingsHandler,
+  EventNotificationSettingsDeleteHandler,
+  EventNotificationUISyncHandler,
+  EventNotificationDismissHandler,
+  TwitchRewardSettingsHandler,
+  TwitchRewardSettingsDeleteHandler,
+  TwitchRewardGameStartHandler,
 ] as const;
 
 export function registerCoreEventHandlers() {

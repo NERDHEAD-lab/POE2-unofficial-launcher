@@ -307,6 +307,15 @@ const isTargetProcess = (name: string) => {
   );
 };
 
+export function getGameStartCloseWindow(context: AppContext) {
+  const window = context.mainWindow;
+  return context.getConfig("quitOnGameStart") === true &&
+    window &&
+    !window.isDestroyed()
+    ? window
+    : null;
+}
+
 // --- Handlers ---
 
 export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
@@ -325,14 +334,8 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
       await strategy.onStart(event, context);
     }
 
-    // Close/Minimize launcher on game start if configured
-    // Retrieve 'quitOnGameStart' directly as it is a root-level config key
-    const quitOnGameStart = context.getConfig("quitOnGameStart") === true;
-    if (
-      quitOnGameStart &&
-      context.mainWindow &&
-      !context.mainWindow.isDestroyed()
-    ) {
+    const window = getGameStartCloseWindow(context);
+    if (window) {
       if (isWineEnvironment()) {
         // [SteamDeck] 스팀은 런처 프로세스를 "게임"으로 취급해서, 런처가
         // 종료되면 세션이 끝나 게임까지 같이 죽고 스팀 메인으로 튕긴다.
@@ -341,12 +344,12 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
         logger.log(
           "[GameProcess] quitOnGameStart on Wine/Proton: hiding launcher instead of quitting (quitting would end the Steam game session).",
         );
-        context.mainWindow.hide();
+        window.hide();
       } else {
         logger.log(
           "[GameProcess] quitOnGameStart is enabled. Closing main window.",
         );
-        context.mainWindow.close();
+        window.close();
       }
     }
   },

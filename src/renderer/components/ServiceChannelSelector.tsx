@@ -1,19 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { AppConfig } from "../../shared/types";
+import GameFolderButton from "./GameFolderButton";
+import { AppConfig, GameStatusState } from "../../shared/types";
+import { shouldOpenGamePathDiagnostic } from "../utils/game-start-label";
 import { SERVICE_CHANNEL_ASSETS } from "../utils/service-channel-assets";
 import "./ServiceChannelSelector.css";
 
 type ServiceChannel = AppConfig["serviceChannel"];
 
 interface ServiceChannelSelectorProps {
-  channel: ServiceChannel;
+  gameStatus: GameStatusState;
   onChannelChange: (channel: ServiceChannel) => void;
   onSettingsClick: () => void;
 }
 
 const ServiceChannelSelector: React.FC<ServiceChannelSelectorProps> = ({
-  channel,
+  gameStatus,
   onChannelChange,
   onSettingsClick,
 }) => {
@@ -37,7 +39,13 @@ const ServiceChannelSelector: React.FC<ServiceChannelSelectorProps> = ({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen]);
 
+  const { gameId, serviceId: channel, installPathHealth } = gameStatus;
   const activeInfo = SERVICE_CHANNEL_ASSETS[channel];
+  const folder =
+    installPathHealth?.installationStatus === "installed" &&
+    !shouldOpenGamePathDiagnostic(gameStatus.status)
+      ? installPathHealth.verifiedPath
+      : undefined;
 
   return (
     <div className="service-channel-container" ref={containerRef}>
@@ -87,7 +95,12 @@ const ServiceChannelSelector: React.FC<ServiceChannelSelectorProps> = ({
           )}
         </div>
 
-        {/* Settings Button */}
+        <GameFolderButton
+          key={`${gameId}:${channel}:${folder}`}
+          gameStatus={gameStatus}
+          path={folder}
+        />
+
         <button
           className="settings-button"
           onClick={onSettingsClick}

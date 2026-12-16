@@ -1,3 +1,10 @@
+.logo-container.single-game .logo-item {
+  position: static;
+  max-width: 100%;
+  cursor: default;
+  pointer-events: none;
+}
+
 .logo-container {
   display: flex;
   justify-content: center; /* Centered in the panel */

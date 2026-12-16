@@ -4,6 +4,7 @@ import { eventBus } from "../events/EventBus";
 import { EventType } from "../events/types";
 /* eslint-disable no-restricted-imports */
 import {
+  setConfigGroup,
   setConfig as storeSetConfig,
   deleteConfig as storeDeleteConfig,
 } from "../store";
@@ -31,6 +32,27 @@ export function setConfigWithEvent(key: string, value: unknown) {
       oldValue,
       newValue: value,
     });
+  }
+}
+
+// Commit related fields before observers see any of the changes.
+export function setConfigGroupWithEvents(
+  values:
+    | Pick<AppConfig, "visibleGames" | "activeGame">
+    | Pick<AppConfig, "webShortcuts" | "quickToolIds">,
+) {
+  const context = ContextProvider.get();
+  const before = context?.getConfig() as AppConfig | undefined;
+  setConfigGroup(values);
+  if (!context || !before) return;
+  for (const [key, newValue] of Object.entries(values)) {
+    const oldValue = before[key];
+    if (JSON.stringify(oldValue) !== JSON.stringify(newValue))
+      void eventBus.emit(EventType.CONFIG_CHANGE, context, {
+        key,
+        oldValue,
+        newValue,
+      });
   }
 }
 

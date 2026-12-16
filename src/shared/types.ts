@@ -1,3 +1,13 @@
+import type { GameVisibility } from "./game-visibility";
+import type { NewsKeywordPreferences } from "./news-keywords";
+import type {
+  EventNotificationPreferences,
+  PromotionDismissRequest,
+  PromotionDismissResult,
+  PromotionSnapshot,
+} from "./promotions";
+import type { WebShortcut, ShortcutCheck } from "./web-shortcuts";
+
 export const CONFIG_CATEGORIES = [
   "Info",
   "General",
@@ -66,6 +76,15 @@ export interface AppConfig {
   quitOnGameStart: boolean;
   showOnboarding: boolean;
   newsOpenMode: NewsOpenMode;
+  newsInitialCount: number;
+  newsLoadMoreCount: number;
+  newsKeywordPreferences: NewsKeywordPreferences;
+  visibleGames: GameVisibility;
+  webShortcuts: WebShortcut[];
+  quickToolIds: string[];
+  eventNotifications: EventNotificationPreferences;
+  twitchRewardCheckEnabled: boolean;
+  twitchRewardCheckMode: "periodic" | "game-start";
   /**
    * - "resource-saving": Optimization Mode (Background Scan OFF)
    * - "always-on": High Performance Mode (Background Scan ON)
@@ -89,7 +108,7 @@ export interface AppConfig {
   // Version Tracking
   knownGameVersions: Record<
     string, // Key: "${gameId}_${serviceId}"
-    { version: string; webRoot: string; timestamp: number }
+    LocalGameVersion
   >;
 
   // Game installation paths cached by service/game after registry discovery.
@@ -104,6 +123,7 @@ export interface AppConfig {
     lastModified?: string; // For themes.json caching
   };
   patchReservations: PatchReservation[];
+  renewedPatchReservations: RenewedPatchReservation[];
   silentPatchNotification: boolean;
   terminateAfterPatch: boolean;
   /**
@@ -124,6 +144,8 @@ export interface AppConfig {
    * 미설정이면 구버전(1)으로 간주. 설치된 폰트가 없으면 의미 없음.
    */
   fontMutationSchema?: number;
+  /** 마지막으로 확인한 실행 파일별 Windows 폰트 정책. 명령의 입력/원본이 아닌 표시 캐시. */
+  fontForceApplyState: FontForceApplyState;
 }
 
 export interface GameLaunchContext {
@@ -139,6 +161,174 @@ export type GameInstallPathRegistryState =
 
 export type GameInstallPathConfigState =
   "found" | "empty" | "context-unavailable";
+
+export type GameInstallPathTargetId =
+  "registry-primary" | "registry-compatibility" | "config";
+
+export type GameInstallPathRegistryTargetId = Exclude<
+  GameInstallPathTargetId,
+  "config"
+>;
+
+export type GameInstallPathTargetSnapshot =
+  | {
+      readonly targetId: GameInstallPathRegistryTargetId;
+      readonly currentPath: string | null;
+      readonly registryState: GameInstallPathRegistryState;
+    }
+  | {
+      readonly targetId: "config";
+      readonly currentPath: string | null;
+    };
+
+export type GameInstallPathTargetApplyStatus =
+  "applied" | "unchanged" | "failed";
+
+export type GameInstallPathTargetApplyFailureCode =
+  | "target-not-allowed"
+  | "invalid-snapshot"
+  | "install-path-empty"
+  | "install-path-invalid"
+  | "install-path-check-failed"
+  | "target-read-failed"
+  | "target-changed"
+  | "selection-invalidated"
+  | "context-unavailable"
+  | "mutation-failed"
+  | "readback-failed";
+
+export type GameInstallPathTargetApplyResult =
+  | {
+      readonly targetId: GameInstallPathTargetId;
+      readonly status: Exclude<GameInstallPathTargetApplyStatus, "failed">;
+      readonly path: string;
+    }
+  | {
+      readonly targetId: GameInstallPathTargetId;
+      readonly status: "failed";
+      readonly code: GameInstallPathTargetApplyFailureCode;
+      readonly retryable: boolean;
+    };
+
+export type GameInstallPathSelectionTargetDisabledReason =
+  "target-read-failed" | "target-completed";
+
+export interface GameInstallPathSelectionTargetDescriptor {
+  readonly targetId: GameInstallPathTargetId;
+  readonly currentPath: string | null;
+  readonly selectedByDefault: boolean;
+  readonly completed: boolean;
+  readonly disabled: boolean;
+  readonly disabledReason?: GameInstallPathSelectionTargetDisabledReason;
+  readonly registryPath?: string;
+  readonly registryValueName?: string;
+}
+
+export interface GameInstallPathSelectionDescriptor {
+  readonly selectionId: string;
+  readonly serviceId: AppConfig["serviceChannel"];
+  readonly gameId: AppConfig["activeGame"];
+  readonly path: string;
+  readonly targets: readonly GameInstallPathSelectionTargetDescriptor[];
+}
+
+export type GameInstallPathSelectionResult =
+  | {
+      readonly ok: true;
+      readonly status: "selected";
+      readonly selection: GameInstallPathSelectionDescriptor;
+    }
+  | {
+      readonly ok: false;
+      readonly status: "canceled";
+    }
+  | {
+      readonly ok: false;
+      readonly status: "invalid";
+      readonly code:
+        | "install-path-empty"
+        | "install-path-invalid"
+        | "install-path-check-failed";
+      readonly verification: "missing" | "unknown";
+    }
+  | {
+      readonly ok: false;
+      readonly status: "unavailable";
+      readonly code: "selection-id-unavailable";
+    };
+
+export interface GameInstallPathSelectionApplyRequest {
+  readonly selectionId: string;
+  readonly targetIds: readonly GameInstallPathTargetId[];
+}
+
+export type GameInstallPathSelectionBatchFailureCode =
+  | "selection-not-found"
+  | "selection-expired"
+  | "selection-owner-mismatch"
+  | "selection-busy"
+  | "selection-invalidated"
+  | "invalid-target-ids"
+  | "duplicate-target-ids"
+  | "target-not-allowed"
+  | "target-completed";
+
+export type GameInstallPathSelectionBatchResult =
+  | {
+      readonly ok: false;
+      readonly overall: "failed";
+      readonly failureCode: GameInstallPathSelectionBatchFailureCode;
+      readonly results: readonly [];
+      readonly retryableTargetIds: readonly [];
+    }
+  | {
+      readonly ok: boolean;
+      readonly overall: "partial" | "failed";
+      readonly failureCode: "selection-invalidated";
+      readonly results: readonly GameInstallPathTargetApplyResult[];
+      readonly retryableTargetIds: readonly [];
+    }
+  | {
+      readonly ok: boolean;
+      readonly overall: "success" | "partial" | "failed";
+      readonly results: readonly GameInstallPathTargetApplyResult[];
+      readonly retryableTargetIds: readonly GameInstallPathTargetId[];
+      readonly diagnostics: GameInstallPathDiagnostics;
+      readonly selection: GameInstallPathSelectionDescriptor;
+    };
+
+export interface GameInstallPathRegistryTargetDeleteRequest {
+  readonly targetId: GameInstallPathRegistryTargetId;
+  readonly expectedPath: string;
+}
+
+export type GameInstallPathRegistryTargetDeleteFailureCode =
+  | "target-not-allowed"
+  | "expected-path-empty"
+  | "target-changed"
+  | "target-missing"
+  | "target-read-failed"
+  | "mutation-failed"
+  | "readback-failed";
+
+export type GameInstallPathRegistryTargetDeleteResult =
+  | {
+      readonly targetId: GameInstallPathRegistryTargetId;
+      readonly status: "deleted" | "unchanged";
+    }
+  | {
+      readonly targetId: GameInstallPathRegistryTargetId;
+      readonly status: "failed";
+      readonly code: GameInstallPathRegistryTargetDeleteFailureCode;
+      readonly retryable: boolean;
+    };
+
+export interface GameInstallPathRegistryTargetDeleteActionResult {
+  readonly ok: boolean;
+  readonly source: "registry";
+  readonly result: GameInstallPathRegistryTargetDeleteResult;
+  readonly diagnostics: GameInstallPathDiagnostics;
+}
 
 export interface GameInstallPathConfigDiagnostic {
   source: "config";
@@ -158,6 +348,23 @@ export interface GameInstallPathRegistryDiagnostic {
   error?: string;
   registryPath: string;
   registryValueName: string;
+  aggregateState: GameInstallPathRegistryAggregateState;
+  candidates: GameInstallPathRegistryCandidateDiagnostic[];
+}
+
+export type GameInstallPathRegistryAggregateState =
+  "valid" | "absent" | "invalid" | "unknown";
+
+export interface GameInstallPathRegistryCandidateDiagnostic {
+  readonly targetId: GameInstallPathRegistryTargetId;
+  path: string | null;
+  state: GameInstallPathRegistryState;
+  verification: GameInstallPathVerificationStatus;
+  executablePath?: string;
+  error?: string;
+  registryPath: string;
+  registryValueName: string;
+  isActive: boolean;
 }
 
 export interface GameInstallPathDiagnostics {
@@ -175,6 +382,22 @@ export type GameInstallPathConflictAction =
   "launcher-config-only" | "sync-registry";
 
 export type GameInstallPathClearSource = "config" | "registry";
+
+export interface GameInstallPathRegistryTarget {
+  registryPath: string;
+  registryValueName: string;
+  expectedPath: string;
+}
+
+export interface GameInstallPathConflictTarget {
+  readonly targetId: GameInstallPathRegistryTargetId;
+  readonly expectedPath: string;
+  readonly expectedConfigPath: string;
+}
+
+export interface GameInstallPathRegisterRequest {
+  expectedConfigPath: string;
+}
 
 export type GameInstallPathSaveResult =
   | {
@@ -220,6 +443,34 @@ export type GameInstallPathConflictResolveResult =
       diagnostics?: GameInstallPathDiagnostics;
     };
 
+export type GameInstallPathRegisterResult =
+  | {
+      ok: true;
+      path: string;
+      registryPath: string;
+      registryValueName: string;
+      diagnostics: GameInstallPathDiagnostics;
+    }
+  | {
+      ok: false;
+      path?: string;
+      verification: GameInstallPathVerificationStatus;
+      error?: string;
+      diagnostics?: GameInstallPathDiagnostics;
+    };
+
+export interface OperationalNotification {
+  id: string;
+  contextKey: string;
+  level: "warn";
+  tone: "amber";
+  title: string;
+  message: string;
+  serviceId: AppConfig["serviceChannel"];
+  gameId: AppConfig["activeGame"];
+  action: "open-game-path-diagnostic";
+}
+
 export interface PatchReservation {
   id: string; // 고유 ID (UUID 또는 timestamp)
   gameId: AppConfig["activeGame"];
@@ -228,6 +479,56 @@ export interface PatchReservation {
   createdAt: string; // 생성일시
   retryCount?: number; // [v45] 패치 시도 횟수 추적용
 }
+
+export interface RenewedPatchReservationBase {
+  id: string;
+  gameId: AppConfig["activeGame"];
+  serviceId: AppConfig["serviceChannel"];
+  createdAt: string;
+  lastNotifiedVersion?: string;
+  /** Failed checks remain visible across restarts; older reservations need no migration. */
+  lastCheckFailure?: {
+    scheduleFingerprint: string;
+    checkedAt: number;
+    message: string;
+  };
+}
+
+export type RenewedPatchReservation =
+  | (RenewedPatchReservationBase & {
+      schedule:
+        | { kind: "once-at"; at: string }
+        | {
+            kind: "once-range";
+            startsAt: string;
+            endsAt: string;
+            intervalMinutes: number;
+          };
+      action:
+        | { kind: "notify" }
+        | { kind: "auto-update"; launchAfterUpdate: boolean };
+    })
+  | (RenewedPatchReservationBase & {
+      schedule:
+        | { kind: "daily"; localTime: string }
+        | { kind: "weekly"; weekday: number; localTime: string };
+      action:
+        { kind: "notify"; onlyNewVersion: boolean } | { kind: "auto-update" };
+    });
+
+type WithoutRenewedRuntimeFields<T> = T extends unknown
+  ? Omit<T, "id" | "createdAt" | "lastNotifiedVersion">
+  : never;
+
+export type RenewedPatchReservationInput =
+  WithoutRenewedRuntimeFields<RenewedPatchReservation>;
+
+export type RenewedPatchReservationCommandResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "invalid" | "duplicate" | "not-found" | "service-unavailable";
+    };
 
 export interface ThemeAssets {
   background: string;
@@ -266,8 +567,23 @@ export interface GameStatusState {
   gameId: AppConfig["activeGame"];
   serviceId: AppConfig["serviceChannel"];
   status: RunStatus;
+  authWindowVisible?: boolean;
   errorCode?: string;
   timestamp?: number;
+  installPathHealth?: GameInstallPathHealth;
+}
+
+export type GameInstallationStatus = "installed" | "uninstalled" | "unknown";
+
+export interface GameInstallPathRegistryAdvisory {
+  state: Exclude<GameInstallPathRegistryAggregateState, "valid">;
+}
+
+export interface GameInstallPathHealth {
+  installationStatus: GameInstallationStatus;
+  checkedAt: number;
+  verifiedPath?: string;
+  registryAdvisory?: GameInstallPathRegistryAdvisory;
 }
 
 export interface FileProgress {
@@ -305,6 +621,27 @@ export interface DebugLogPayload {
   textColor?: string; // Hex color for the content text
   priority?: number;
 }
+
+export interface FatalErrorPayload {
+  errorDetails: string;
+  occurredAt: number;
+}
+
+export type LauncherLogAvailability =
+  | {
+      status: "available";
+      dateKey: string;
+      segmentCount: number;
+      totalBytes: number;
+    }
+  | { status: "missing"; dateKey: string }
+  | { status: "invalid" | "unavailable" };
+
+export type LauncherLogSaveResult =
+  | { status: "saved" }
+  | { status: "canceled" }
+  | { status: "missing" }
+  | { status: "failed" };
 
 export interface ChangelogItem {
   version: string;
@@ -381,7 +718,22 @@ export interface FontMetadata {
   isKrSupported: boolean;
 }
 
+export type FontForceApplyTarget = "PathOfExile_KG.exe" | "PathOfExile.exe";
+export type FontForceApplyState = Record<FontForceApplyTarget, boolean | null>;
+export interface FontForceApplyPolicy {
+  state: FontForceApplyState;
+  errors: Partial<Record<FontForceApplyTarget, string>>;
+}
+export interface FontForceApplyUpdateResult extends FontForceApplyPolicy {
+  error?: string;
+  cancelled?: boolean;
+}
+
 export interface FontAPI {
+  getForceApplyPolicy: () => Promise<FontForceApplyPolicy>;
+  setForceApplyPolicy: (
+    enabled: boolean,
+  ) => Promise<FontForceApplyUpdateResult>;
   getFonts: () => Promise<CustomFontData[]>;
   getUnifiedFonts: () => Promise<UnifiedFontData[]>;
   pickFontFile: () => Promise<string | null>;
@@ -423,6 +775,13 @@ export interface RevalidateThemeColorsEventDetail {
 }
 
 export interface ElectronAPI {
+  dismissPromotion: (
+    request: PromotionDismissRequest,
+  ) => Promise<PromotionDismissResult>;
+  getPromotions: () => Promise<PromotionSnapshot>;
+  onPromotionsUpdated: (
+    callback: (snapshot: PromotionSnapshot) => void,
+  ) => () => void;
   getAllChangelogs: () => Promise<ChangelogItem[]>;
   onShowChangelog?: (
     callback: (
@@ -451,20 +810,34 @@ export interface ElectronAPI {
     gameId: AppConfig["activeGame"],
     installPath: string,
   ) => Promise<GameInstallPathSaveResult>;
-  pickGameInstallPath: (
+  pickGameInstallPathTargets: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
-  ) => Promise<GameInstallPathSaveResult>;
+  ) => Promise<GameInstallPathSelectionResult>;
+  applyGameInstallPathTargets: (
+    selectionId: string,
+    targetIds: readonly GameInstallPathTargetId[],
+  ) => Promise<GameInstallPathSelectionBatchResult>;
   resolveGameInstallPathConflict: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     action: GameInstallPathConflictAction,
+    registryTarget: GameInstallPathConflictTarget,
   ) => Promise<GameInstallPathConflictResolveResult>;
   clearGameInstallPath: (
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
-    source: GameInstallPathClearSource,
   ) => Promise<GameInstallPathClearResult>;
+  deleteGameInstallPathRegistryTarget: (
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+    request: GameInstallPathRegistryTargetDeleteRequest,
+  ) => Promise<GameInstallPathRegistryTargetDeleteActionResult>;
+  registerGameInstallPath: (
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+    request: GameInstallPathRegisterRequest,
+  ) => Promise<GameInstallPathRegisterResult>;
   minimizeWindow: () => void;
   closeWindow: () => void;
   getConfig: (
@@ -473,13 +846,17 @@ export interface ElectronAPI {
     includeForced?: boolean,
   ) => Promise<unknown>;
   isConfigForced: (key: string) => Promise<boolean>;
+  checkWebShortcut: (url: string) => Promise<ShortcutCheck>;
+  saveQuickTools: (ids: string[], webShortcuts: WebShortcut[]) => Promise<void>;
   setConfig: (key: string, value: unknown) => Promise<void>;
   getFileHash: (path: string) => Promise<string>;
   onConfigChange: (
     callback: (key: string, value: unknown) => void,
   ) => () => void;
   onProgressMessage?: (callback: (text: string) => void) => void; // Deprecated
-  onGameStatusUpdate?: (callback: (status: GameStatusState) => void) => void;
+  onGameStatusUpdate?: (
+    callback: (status: GameStatusState) => void,
+  ) => () => void;
   onDebugLog?: (callback: (log: DebugLogPayload) => void) => () => void;
   onExceptionLog?: (callback: (log: DebugLogPayload) => void) => () => void;
   onPatchProgress?: (callback: (progress: PatchProgress) => void) => () => void; // New
@@ -497,6 +874,12 @@ export interface ElectronAPI {
   onShowPatchReservationModal?: (callback: () => void) => () => void; // New
   triggerPatchReservation: (reservation: PatchReservation) => void; // New
   deletePatchReservation: (id: string) => void; // New
+  triggerRenewedPatchReservation: (
+    reservation: RenewedPatchReservation,
+  ) => Promise<RenewedPatchReservationCommandResult>;
+  deleteRenewedPatchReservation: (
+    id: string,
+  ) => Promise<RenewedPatchReservationCommandResult>;
   triggerManualPatchFix: (
     serviceId?: AppConfig["serviceChannel"],
     gameId?: AppConfig["activeGame"],
@@ -510,7 +893,7 @@ export interface ElectronAPI {
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
     manualVersion?: string,
-    remoteWebRoot?: string, // [Hotfix] 원격/수동 웹 루트 전달용
+    target?: RemoteWebRootPayload,
   ) => Promise<boolean>; // New
   checkBackupAvailability?: (
     serviceId: AppConfig["serviceChannel"],
@@ -518,26 +901,26 @@ export interface ElectronAPI {
   ) => Promise<boolean | BackupMetadata>; // New
   getDebugHistory: () => Promise<DebugLogPayload[]>;
   saveReport: (files: { name: string; content: string }[]) => Promise<boolean>;
-  getNews: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<NewsItem[]>;
-  getNewsCache: (
-    game: AppConfig["activeGame"],
-    service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<NewsItem[]>;
-  getNewsContent: (id: string, link: string) => Promise<string>;
-  getNewsContentCache: (id: string) => Promise<string | null>;
+  getLauncherLogAvailability: (
+    timestamp: number,
+  ) => Promise<LauncherLogAvailability>;
+  saveLauncherLogsForTimestamp: (
+    timestamp: number,
+  ) => Promise<LauncherLogSaveResult>;
+  getNewsContent: (source: NewsSource, id: string) => Promise<string>;
+  getNewsContentCache: (
+    source: NewsSource,
+    id: string,
+  ) => Promise<string | null>;
+  loadMoreNews: (request: NewsLoadMoreRequest) => Promise<boolean>;
   refreshAllNews: () => Promise<boolean>;
-  getNewsLastUpdatedAt: (
+  getNewsLastUpdatedAt: () => Promise<number | null>;
+  markNewsAsRead: (id: string, source: NewsSource) => Promise<void>;
+  getNewsView: (
     game: AppConfig["activeGame"],
     service: AppConfig["serviceChannel"],
-    category: NewsCategory,
-  ) => Promise<number | null>;
-  markNewsAsRead: (id: string) => Promise<void>;
-  markMultipleNewsAsRead: (ids: string[]) => Promise<void>;
+  ) => Promise<NewsViewSnapshot>;
+  reportNewsDisplayed: (report: NewsDisplayReport) => Promise<boolean>;
   onNewsUpdated: (callback: () => void) => () => void;
   onWindowShow: (callback: () => void) => () => void;
   sendDebugLog: (log: DebugLogPayload) => void;
@@ -575,7 +958,7 @@ export interface ElectronAPI {
   deleteConfig: (key: string) => Promise<void>;
   onScalingModeChange?: (callback: (enabled: boolean) => void) => () => void;
   getPath: (name: string) => Promise<string>;
-  openPath: (path: string) => Promise<void>;
+  openPath: (path: string) => Promise<string>;
   setWindowTitle: (title: string) => void;
   onTitleUpdated: (callback: (title: string) => void) => () => void;
   onTopCenterTitlebarHover: (
@@ -612,7 +995,7 @@ export interface ElectronAPI {
   dismissKakaoStarterMigrationPrompt: () => Promise<boolean>;
 
   // [Fatal Error Handling]
-  onFatalError: (callback: (errorDetails: string) => void) => () => void;
+  onFatalError: (callback: (payload: FatalErrorPayload) => void) => () => void;
   reportFatalReady: () => void;
 
   // [Font Management]
@@ -622,9 +1005,12 @@ export interface ElectronAPI {
   remoteVersion: {
     resolve: (
       gameId: AppConfig["activeGame"],
+      serviceId: AppConfig["serviceChannel"],
+      fresh?: boolean,
     ) => Promise<RemoteWebRootPayload | null>;
     peek: (
       gameId: AppConfig["activeGame"],
+      serviceId: AppConfig["serviceChannel"],
     ) => Promise<RemoteWebRootPayload | null>;
     onUpdated: (
       callback: (payload: RemoteWebRootPayload) => void,
@@ -632,13 +1018,44 @@ export interface ElectronAPI {
   };
 }
 
-export interface RemoteWebRootPayload {
+export interface GameVersionContext {
   gameId: AppConfig["activeGame"];
+  serviceId: AppConfig["serviceChannel"];
+  installPath: string;
+}
+
+/** Legacy entries without a path remain observations, never installation proof. */
+export interface LocalGameVersion {
+  version: string;
+  webRoot: string;
+  timestamp: number;
+  installPath?: string;
+  observationSource?: "live-log" | "log-scan";
+  sourceTimestamp?: number;
+  completed?: {
+    version: string;
+    webRoot: string;
+    installPath: string;
+    timestamp: number;
+    runId: string;
+    evidence: "patch-done" | "game-startup";
+    invalidatedAt?: number;
+  };
+}
+
+export interface RemoteWebRootPayload extends GameVersionContext {
   webRoot: string;
   version: string;
-  source: "master-socket" | "gh-pages";
+  source: "master-socket" | "gh-pages" | null;
+  status: "ok" | "unavailable" | "unknown" | "mismatch";
+  /** Time this lookup completed, distinct from the fallback document's timestamp. */
   fetchedAt: number;
+  sourceTimestamp: number | null;
+  revision: number;
 }
+
+export const UPDATE_DOWNLOAD_FAILURE_MESSAGE =
+  "다운로드를 시작하지 못했습니다. 다시 시도해주세요.";
 
 export type UpdateStatus =
   | { state: "idle" }
@@ -650,7 +1067,18 @@ export type UpdateStatus =
       changelogs?: ChangelogItem[];
     }
   | { state: "not-available"; isSilent?: boolean }
-  | { state: "error"; message?: string; isSilent?: boolean }
+  | {
+      state: "requesting";
+      progress: 0;
+      version?: string;
+      isSilent?: boolean;
+    }
+  | {
+      state: "error";
+      message?: string;
+      version?: string;
+      isSilent?: boolean;
+    }
   | {
       state: "downloading";
       progress: number;
@@ -667,9 +1095,12 @@ export interface NewsItem {
   type: NewsCategory;
   isNew?: boolean;
   isSticky?: boolean;
+  publishedAt?: number;
+  feedId?: string;
 }
 
-export type NewsCategory = "notice" | "news" | "patch-notes" | "dev-notice";
+export type NewsBoardCategory = "notice" | "patch-notes" | "events";
+export type NewsCategory = NewsBoardCategory | "news" | "dev-notice";
 
 export interface KakaoMaintenanceInfo {
   url: string;
@@ -698,7 +1129,46 @@ export interface NewsServiceState {
   items: Record<string, NewsItem[]>; // Key: "game-service-category"
   contents: Record<string, NewsContent>; // Key: threadId
   lastReadIds: string[]; // For 'N' marker logic
+  readKeys: string[]; // Scoped game/service/board identities; legacy lastReadIds remain readable.
   lastUpdatedAt: Record<string, number>; // Key: "game-service-category" or "dev-notice"
+}
+
+export interface NewsSource {
+  game: AppConfig["activeGame"];
+  service: AppConfig["serviceChannel"];
+  category: NewsBoardCategory;
+}
+
+export interface NewsBoardStatus {
+  revision: number;
+  hasMore: boolean;
+  failed: boolean;
+}
+
+export interface NewsLoadMoreRequest extends NewsSource {
+  generation: number;
+  selectionRevision: number;
+  boardRevision: number;
+  target: number;
+}
+
+export interface NewsViewSnapshot {
+  game: AppConfig["activeGame"];
+  service: AppConfig["serviceChannel"];
+  generation: number;
+  selectionRevision: number;
+  revision: number;
+  active: boolean;
+  notices: NewsItem[];
+  patchNotes: NewsItem[];
+  events: NewsItem[];
+  boards: Record<NewsBoardCategory, NewsBoardStatus>;
+}
+
+export interface NewsDisplayReport extends NewsSource {
+  generation: number;
+  selectionRevision: number;
+  ids: string[];
 }
 
 declare global {

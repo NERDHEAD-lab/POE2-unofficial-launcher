@@ -27,8 +27,8 @@
 }
 
 :root {
-  --launcher-font-family: "Noto Sans KR", "Malgun Gothic", "Segoe UI",
-    sans-serif;
+  --launcher-font-family:
+    "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
   --theme-text: #c8c8c8;
   --text-secondary: #888888;
   --theme-accent: #dfcf99;
@@ -57,6 +57,27 @@ body {
   height: 100%;
   position: relative;
   background-color: #000;
+}
+
+#app-container
+  > :is(
+    .update-modal-overlay,
+    .changelog-overlay,
+    .forced-repair-overlay,
+    .notice-overlay,
+    .onboarding-modal-overlay,
+    .patch-fix-modal-overlay,
+    .patch-reservation-modal-overlay,
+    .tool-dialog-overlay,
+    .settings-overlay,
+    .confirm-modal-overlay,
+    .game-path-modal-overlay,
+    .font-modal-overlay,
+    .font-catalog-overlay
+  ) {
+  top: var(--app-modal-overlay-top, 0px);
+  bottom: 0;
+  height: auto;
 }
 
 /* Dedicated Background Layer */
@@ -227,10 +248,11 @@ img {
   gap: 6px;
   padding: 0;
   box-sizing: border-box;
-  z-index: 5;
+  z-index: 110;
 }
 
 .news-open-mode-panel,
+.news-keyword-shortcut,
 .news-refresh-status-panel {
   height: 32px;
   display: inline-flex;
@@ -252,6 +274,26 @@ img {
   line-height: 1;
   white-space: nowrap;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.news-keyword-shortcut {
+  gap: 5px;
+  padding: 0 9px;
+  color: #dfcf99;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.news-keyword-shortcut:is(:hover, :focus-visible) {
+  border-color: #8f8265;
+  color: #f0dfaa;
+}
+
+.news-keyword-shortcut .material-symbols-outlined {
+  font-size: 16px;
+  font-feature-settings: "liga";
 }
 
 .news-refresh-toolbar-time {
@@ -342,7 +384,7 @@ img {
   }
 }
 
-.dev-notice-container {
+.event-news-container {
   width: auto;
   margin: 100px 60px 0 20px;
   flex: 4 1 0%; /* Explicitly set basis to 0 to force ratio */

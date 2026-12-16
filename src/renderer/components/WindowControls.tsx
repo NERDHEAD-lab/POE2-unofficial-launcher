@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
+import PromotionDismissModal from "./modals/PromotionDismissModal";
+import { PromotionRow } from "./PromotionRow";
 import {
   buildErrorReportData,
   getDebugLogNotificationId,
@@ -7,30 +10,57 @@ import {
   getDebugLogNotificationTitle,
   getDebugLogPreview,
   getExceptionDebugLogs,
+  isNewsRefreshLog,
 } from "../../shared/debug-log-policy";
-import { DebugLogPayload } from "../../shared/types";
+import {
+  promotionNotificationKey,
+  type PromotionNotification,
+} from "../../shared/promotions";
+import { DebugLogPayload, OperationalNotification } from "../../shared/types";
+import { usePromotions } from "../hooks/usePromotions";
+import { useReadNotifications } from "../hooks/useReadNotifications";
+import { dedupeOperationalNotifications } from "../utils/game-path-registry-warning";
+
+import "./WindowControls.css";
 
 interface WindowControlsProps {
   devMode: boolean;
   debugConsole: boolean;
+  operationalNotifications?: readonly OperationalNotification[];
+  onOperationalNotificationClick?: (
+    notification: OperationalNotification,
+  ) => void;
 }
 
 const DISMISSED_NOTIFICATION_STORAGE_KEY =
   "poe-launcher:dismissed-error-notifications";
 const MAX_DISMISSED_NOTIFICATION_IDS = 100;
-const MAX_VISIBLE_NOTIFICATION_ITEMS = 4;
 
 const WindowControls: React.FC<WindowControlsProps> = ({
   devMode,
   debugConsole,
+  operationalNotifications = [],
+  onOperationalNotificationClick,
 }) => {
   const [exceptionLogs, setExceptionLogs] = useState<DebugLogPayload[]>([]);
+  const promotions = usePromotions();
+  const { readIds, markRead } = useReadNotifications();
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [dismissTarget, setDismissTarget] =
+    useState<PromotionNotification | null>(null);
+  const currentDismissTarget =
+    dismissTarget &&
+    promotions.find(
+      (event) =>
+        promotionNotificationKey(event) ===
+        promotionNotificationKey(dismissTarget),
+    );
+  // Drop an expired selection during reconciliation; never retarget a new phase.
+  if (dismissTarget && !currentDismissTarget) setDismissTarget(null);
   const [dismissedNotificationIds, setDismissedNotificationIds] = useState<
     Set<string>
   >(loadDismissedNotificationIds);
   const controlsRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     let isMounted = true;
     let unsubscribe: (() => void) | undefined;
@@ -88,9 +118,29 @@ const WindowControls: React.FC<WindowControlsProps> = ({
         .reverse(),
     [dismissedNotificationIds, exceptionLogs],
   );
-  const notificationCount = notificationLogs.length;
-  const shouldScrollNotifications =
-    notificationCount >= MAX_VISIBLE_NOTIFICATION_ITEMS;
+  const operationalNotificationItems = useMemo(
+    () => dedupeOperationalNotifications(operationalNotifications),
+    [operationalNotifications],
+  );
+  const notificationCount =
+    notificationLogs.length +
+    operationalNotificationItems.length +
+    promotions.length;
+  const unreadWarningCount =
+    notificationLogs.filter(
+      (log) => !readIds.has(`error:${getDebugLogNotificationId(log)}`),
+    ).length +
+    operationalNotificationItems.filter(
+      (item) => !readIds.has(`operational:${item.id}`),
+    ).length;
+  const unreadCount =
+    unreadWarningCount +
+    promotions.filter(
+      (event) => !readIds.has(`promotion:${promotionNotificationKey(event)}`),
+    ).length;
+  const hasWarnings = unreadWarningCount > 0;
+  const notificationColor =
+    unreadCount === 0 ? "#888888" : hasWarnings ? "#ffb74d" : "#90bcee";
 
   const handleToggleDebug = async () => {
     if (window.electronAPI) {
@@ -112,10 +162,22 @@ const WindowControls: React.FC<WindowControlsProps> = ({
     const event = new CustomEvent("SHOW_REPORT_MODAL", {
       detail: {
         ...report,
+        occurredAt: selectedLog.timestamp,
         type: "bug",
       },
     });
     window.dispatchEvent(event);
+    markRead(`error:${getDebugLogNotificationId(selectedLog)}`);
+    setIsNotificationOpen(false);
+  };
+
+  const handleOpenOperationalNotification = (
+    notification: OperationalNotification,
+  ) => {
+    if (onOperationalNotificationClick) {
+      onOperationalNotificationClick(notification);
+      markRead(`operational:${notification.id}`);
+    }
     setIsNotificationOpen(false);
   };
 
@@ -172,6 +234,15 @@ const WindowControls: React.FC<WindowControlsProps> = ({
   return (
     <div
       ref={controlsRef}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && isNotificationOpen) {
+          event.preventDefault();
+          setIsNotificationOpen(false);
+          controlsRef.current
+            ?.querySelector<HTMLButtonElement>("[data-notification-toggle]")
+            ?.focus();
+        }
+      }}
       style={
         {
           display: "flex",
@@ -208,54 +279,63 @@ const WindowControls: React.FC<WindowControlsProps> = ({
       )}
       {notificationCount > 0 && (
         <button
+          data-notification-toggle
+          aria-expanded={isNotificationOpen}
           onClick={() => setIsNotificationOpen((prev) => !prev)}
           style={{
             ...buttonStyle,
-            color: "#ffb74d",
-            textShadow: "0 0 8px rgba(255, 183, 77, 0.55)",
+            color: notificationColor,
+            textShadow:
+              unreadCount > 0 ? `0 0 8px ${notificationColor}80` : "none",
             position: "relative",
           }}
-          title={`오류 로그 ${notificationCount}건 확인 및 제보`}
+          title={unreadCount > 0 ? `알림 ${unreadCount}건 확인` : "알림 확인"}
           onMouseEnter={(e) => {
             e.currentTarget.style.background = "rgba(255,183,77,0.12)";
             e.currentTarget.style.color = "#fff";
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = "transparent";
-            e.currentTarget.style.color = "#ffb74d";
+            e.currentTarget.style.color = notificationColor;
           }}
         >
           <span
             className="material-symbols-outlined"
             style={{ fontSize: "17px" }}
           >
-            warning
+            {hasWarnings ? "warning" : "notifications"}
           </span>
-          <span
-            style={{
-              position: "absolute",
-              top: "3px",
-              right: "4px",
-              minWidth: "15px",
-              height: "15px",
-              padding: "0 4px",
-              borderRadius: "999px",
-              background: "#ff4444",
-              color: "#fff",
-              fontSize: "10px",
-              fontWeight: 700,
-              lineHeight: "15px",
-              textAlign: "center",
-              boxSizing: "border-box",
-              boxShadow: "0 0 6px rgba(255, 68, 68, 0.9)",
-            }}
-          >
-            {notificationCount > 9 ? "9+" : notificationCount}
-          </span>
+          {unreadCount > 0 && (
+            <span
+              data-notification-badge
+              style={{
+                position: "absolute",
+                top: "3px",
+                right: "4px",
+                minWidth: "15px",
+                height: "15px",
+                padding: "0 4px",
+                borderRadius: "999px",
+                background: hasWarnings ? "#ff4444" : "#487caf",
+                color: "#fff",
+                fontSize: "10px",
+                fontWeight: 700,
+                lineHeight: "15px",
+                textAlign: "center",
+                boxSizing: "border-box",
+                boxShadow: hasWarnings
+                  ? "0 0 6px rgba(255, 68, 68, 0.9)"
+                  : "none",
+              }}
+            >
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </span>
+          )}
         </button>
       )}
       {isNotificationOpen && notificationCount > 0 && (
         <div
+          data-notification-panel
           style={
             {
               position: "absolute",
@@ -264,7 +344,7 @@ const WindowControls: React.FC<WindowControlsProps> = ({
               width: "380px",
               maxHeight: "460px",
               background: "rgba(17, 17, 17, 0.98)",
-              border: "1px solid rgba(255, 183, 77, 0.35)",
+              border: `1px solid ${notificationColor}59`,
               borderRadius: "8px",
               boxShadow: "0 18px 48px rgba(0, 0, 0, 0.65)",
               zIndex: 10002,
@@ -285,22 +365,100 @@ const WindowControls: React.FC<WindowControlsProps> = ({
               fontWeight: 700,
             }}
           >
-            <span>오류 알림</span>
-            <span style={{ color: "#ffb74d", fontSize: "12px" }}>
-              {notificationCount}건
+            <span>알림</span>
+            <span style={{ color: notificationColor, fontSize: "12px" }}>
+              {unreadCount > 0 ? `안 읽음 ${unreadCount}건` : "모두 읽음"}
             </span>
           </div>
           <div
             className="custom-scrollbar"
             style={{
-              maxHeight: shouldScrollNotifications ? "328px" : "none",
-              overflowY: shouldScrollNotifications ? "auto" : "visible",
+              maxHeight: "min(328px, calc(100vh - 96px))",
+              overflowY: "auto",
               padding: "6px",
             }}
           >
+            {operationalNotificationItems.map((notification) => (
+              <button
+                key={notification.id}
+                type="button"
+                data-notification-id={notification.id}
+                className={
+                  readIds.has(`operational:${notification.id}`)
+                    ? "notification-read"
+                    : undefined
+                }
+                onClick={() => handleOpenOperationalNotification(notification)}
+                style={{
+                  width: "100%",
+                  minHeight: "76px",
+                  display: "grid",
+                  gridTemplateColumns: "28px 1fr",
+                  gap: "8px",
+                  padding: "10px 8px",
+                  border: "none",
+                  borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
+                  borderRadius: "6px",
+                  background: "transparent",
+                  color: "#ddd",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  transition: "background 0.15s ease",
+                }}
+                onMouseEnter={(event) => {
+                  event.currentTarget.style.background =
+                    "rgba(255, 183, 77, 0.1)";
+                }}
+                onMouseLeave={(event) => {
+                  event.currentTarget.style.background = "transparent";
+                }}
+              >
+                <span
+                  className="material-symbols-outlined"
+                  style={{
+                    color: "#ffb74d",
+                    fontSize: "18px",
+                    lineHeight: "20px",
+                    marginTop: "1px",
+                  }}
+                >
+                  warning
+                </span>
+                <span style={{ minWidth: 0 }}>
+                  <span
+                    style={{
+                      display: "block",
+                      color: "#f0d8a8",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      lineHeight: "1.35",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    {notification.title}
+                  </span>
+                  <span
+                    style={{
+                      display: "block",
+                      color: "#aaa",
+                      fontSize: "11px",
+                      lineHeight: "1.45",
+                    }}
+                  >
+                    {notification.message}
+                  </span>
+                </span>
+              </button>
+            ))}
             {notificationLogs.map((log) => (
               <div
                 key={getDebugLogNotificationId(log)}
+                data-error-notification
+                className={
+                  readIds.has(`error:${getDebugLogNotificationId(log)}`)
+                    ? "notification-read"
+                    : undefined
+                }
                 style={{
                   width: "100%",
                   display: "grid",
@@ -368,7 +526,9 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                         lineHeight: "1.45",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
+                        whiteSpace: isNewsRefreshLog(log)
+                          ? "pre-line"
+                          : "nowrap",
                       }}
                     >
                       {getDebugLogPreview(log)}
@@ -435,11 +595,36 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                 </button>
               </div>
             ))}
+            {promotions.map((event) => (
+              <PromotionRow
+                key={promotionNotificationKey(event)}
+                event={event}
+                isRead={readIds.has(
+                  `promotion:${promotionNotificationKey(event)}`,
+                )}
+                onRead={() =>
+                  markRead(`promotion:${promotionNotificationKey(event)}`)
+                }
+                onDismiss={() => {
+                  setIsNotificationOpen(false);
+                  setDismissTarget(event);
+                }}
+              />
+            ))}
           </div>
         </div>
       )}
+      {currentDismissTarget &&
+        createPortal(
+          <PromotionDismissModal
+            event={currentDismissTarget}
+            onClose={() => setDismissTarget(null)}
+          />,
+          document.getElementById("app-container") ?? document.body,
+        )}
       <button
         onClick={handleMinimize}
+        aria-label="창 최소화"
         style={buttonStyle}
         onMouseEnter={(e) => {
           e.currentTarget.style.background = "rgba(255,255,255,0.1)";

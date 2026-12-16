@@ -43,6 +43,8 @@ vi.mock("electron-updater", () => ({
 const CORE_HANDLER_IDS = [
   "DebugLogHandler",
   "ConfigChangeSyncHandler",
+  "NewsSelectionHandler",
+  "NewsSettingsDeleteHandler",
   "ConfigDeleteSyncHandler",
   "StartPoe1KakaoHandler",
   "StartPoe2KakaoHandler",
@@ -56,8 +58,10 @@ const CORE_HANDLER_IDS = [
   "UpdateCheckHandler",
   "UpdateDownloadHandler",
   "UpdateInstallHandler",
+  "AutoPatchProcessStartHandler",
   "LogSessionHandler",
   "LogWebRootHandler",
+  "GameVersionCompletionHandler",
   "LogErrorHandler",
   "AutoPatchProcessStopHandler",
   "PatchProgressHandler",
@@ -69,6 +73,15 @@ const CORE_HANDLER_IDS = [
   "UacHandler",
   "InactiveWindowVisibilityHandler",
   "KakaoMaintenanceUISyncHandler",
+  "RenewedPatchReservationCreateHandler",
+  "RenewedPatchReservationDeleteHandler",
+  "EventNotificationSettingsHandler",
+  "EventNotificationSettingsDeleteHandler",
+  "EventNotificationUISyncHandler",
+  "EventNotificationDismissHandler",
+  "TwitchRewardSettingsHandler",
+  "TwitchRewardSettingsDeleteHandler",
+  "TwitchRewardGameStartHandler",
 ] as const;
 
 describe("CORE_EVENT_HANDLERS", () => {

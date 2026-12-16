@@ -3,49 +3,47 @@ import React, { useState, useEffect, useCallback } from "react";
 import "../../settings/Settings.css";
 import SettingsContent from "./SettingsContent";
 import SettingsSidebar from "./SettingsSidebar";
+import { SettingScrollSuspended } from "./useScrollToSetting";
+import { settingsTargets } from "../../settings/quick-tools";
 import { SETTINGS_CONFIG } from "../../settings/settings-config";
 import { Toast } from "../ui/Toast";
+import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   initialSettingId?: string;
+  covered?: boolean;
 }
 
 const SettingsModal: React.FC<Props> = ({
   isOpen,
   onClose,
   initialSettingId,
+  covered = false,
 }) => {
-  const [activeCatId, setActiveCatId] = useState(() => {
-    if (initialSettingId) {
-      for (const cat of SETTINGS_CONFIG) {
-        const hasItem = cat.sections.some((s) =>
-          s.items.some((i) => i.id === initialSettingId),
-        );
-        if (hasItem) return cat.id;
-      }
-    }
-    return SETTINGS_CONFIG[0].id;
+  const dialogFocus = useCoveredDialogFocus(isOpen, covered);
+  const target = initialSettingId
+    ? settingsTargets.get(initialSettingId)
+    : undefined;
+  const targetCategoryId = target?.pageId;
+  const [navigation, setNavigation] = useState({
+    categoryId: targetCategoryId ?? SETTINGS_CONFIG[0].id,
+    settingId: initialSettingId,
   });
 
-  // Sync active category when initialSettingId changes (e.g., from external navigation)
   useEffect(() => {
-    if (isOpen && initialSettingId) {
-      for (const cat of SETTINGS_CONFIG) {
-        const hasItem = cat.sections.some((s) =>
-          s.items.some((i) => i.id === initialSettingId),
-        );
-        if (hasItem) {
-          // Use setTimeout to avoid synchronous setState inside effect (cascading render)
-          const timer = setTimeout(() => {
-            setActiveCatId(cat.id);
-          }, 0);
-          return () => clearTimeout(timer);
-        }
-      }
-    }
-  }, [isOpen, initialSettingId]);
+    if (!isOpen || !targetCategoryId) return;
+    const timer = setTimeout(
+      () =>
+        setNavigation({
+          categoryId: targetCategoryId,
+          settingId: initialSettingId,
+        }),
+      0,
+    );
+    return () => clearTimeout(timer);
+  }, [isOpen, initialSettingId, targetCategoryId]);
 
   const [isVisible, setIsVisible] = useState(false);
   const [isRestartNeeded, setIsRestartNeeded] = useState(false);
@@ -68,11 +66,7 @@ const SettingsModal: React.FC<Props> = ({
     (
       msg: string,
       variant:
-        | "default"
-        | "success"
-        | "warning"
-        | "error"
-        | "white" = "default",
+        "default" | "success" | "warning" | "error" | "white" = "default",
     ) => {
       setToastMsg(msg);
       setToastVariant(variant);
@@ -111,7 +105,8 @@ const SettingsModal: React.FC<Props> = ({
   if (!isVisible && !isOpen) return null;
 
   const activeCategory =
-    SETTINGS_CONFIG.find((c) => c.id === activeCatId) || SETTINGS_CONFIG[0];
+    SETTINGS_CONFIG.find((c) => c.id === navigation.categoryId) ||
+    SETTINGS_CONFIG[0];
 
   const handleRelaunch = () => {
     if (window.electronAPI) {
@@ -121,9 +116,15 @@ const SettingsModal: React.FC<Props> = ({
 
   return (
     <div
+      {...dialogFocus}
       className="settings-overlay"
+      inert={!isOpen || covered}
       onClick={handleCloseAttempt}
-      style={{ opacity: isOpen ? 1 : 0, transition: "opacity 0.2s" }}
+      style={{
+        display: covered ? "none" : undefined,
+        opacity: isOpen ? 1 : 0,
+        transition: "opacity 0.2s",
+      }}
     >
       <div
         className="settings-modal"
@@ -141,19 +142,36 @@ const SettingsModal: React.FC<Props> = ({
         {/* Left Sidebar */}
         <SettingsSidebar
           categories={SETTINGS_CONFIG}
-          activeCategoryId={activeCatId}
-          onSelectCategory={setActiveCatId}
+          activeCategoryId={navigation.categoryId}
+          onSelectCategory={(categoryId) =>
+            setNavigation({ categoryId, settingId: undefined })
+          }
         />
 
         {/* Right Content */}
-        <SettingsContent
-          key={activeCategory.id} // Force remount on category change to reset internal state
-          category={activeCategory}
-          onClose={handleCloseAttempt}
-          onShowToast={showToast}
-          onRestartRequired={() => setIsRestartNeeded(true)}
-          highlightSettingId={initialSettingId}
-        />
+        <SettingScrollSuspended.Provider value={covered}>
+          <SettingsContent
+            key={activeCategory.id} // Force remount on category change to reset internal state
+            category={activeCategory}
+            onClose={handleCloseAttempt}
+            onShowToast={showToast}
+            onRestartRequired={() => setIsRestartNeeded(true)}
+            highlightSectionId={
+              isOpen && navigation.settingId === initialSettingId
+                ? target?.kind === "section"
+                  ? target.sectionId
+                  : target?.kind === "page"
+                    ? activeCategory.sections[0]?.id
+                    : undefined
+                : undefined
+            }
+            highlightSettingId={
+              isOpen && navigation.settingId === initialSettingId
+                ? initialSettingId
+                : undefined
+            }
+          />
+        </SettingScrollSuspended.Provider>
 
         {/* Restart Confirmation Popup */}
         {showRestartConfirm && (

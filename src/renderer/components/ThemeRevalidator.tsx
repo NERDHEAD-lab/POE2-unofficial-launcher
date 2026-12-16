@@ -12,26 +12,40 @@ import { extractThemeColors } from "../utils/theme";
  * Silent component that listens for theme revalidation events
  * and handles background extraction and caching.
  */
-const ThemeRevalidator: React.FC = () => {
+const ThemeRevalidator: React.FC<{
+  onSource?: (
+    game: AppConfig["activeGame"],
+    source: string,
+    hash: string,
+  ) => void;
+}> = ({ onSource }) => {
   useEffect(() => {
+    const latest = new Map<string, symbol>();
+    let writes = Promise.resolve();
+    const readCache = async () =>
+      ((await window.electronAPI.getConfig(
+        CONFIG_KEYS.THEME_CACHE,
+      )) as AppConfig["themeCache"]) ?? {};
     const handleRevalidate = async (event: Event) => {
       const customEvent =
         event as CustomEvent<RevalidateThemeColorsEventDetail>;
       const { game, assetPath } = customEvent.detail;
 
       if (!window.electronAPI) return;
+      const request = Symbol();
+      latest.set(game, request);
 
       try {
-        // 1. Get current hash from main process
-        const fsHash = await window.electronAPI.getFileHash(assetPath);
-
-        // 2. Get current config to check cache
-        const currentConfig =
-          (await window.electronAPI.getConfig()) as AppConfig;
-        const themeCache = currentConfig.themeCache || {};
-        const cached = themeCache[game];
-
-        // 3. Skip if hash and assetPath match (Optional: match assetPath for debug clarity)
+        const fsHash = await window.electronAPI
+          .getFileHash(assetPath)
+          .catch((error) => {
+            if (latest.get(game) === request) onSource?.(game, assetPath, "");
+            throw error;
+          });
+        if (latest.get(game) !== request) return;
+        onSource?.(game, assetPath, fsHash);
+        const cached = (await readCache())[game];
+        if (latest.get(game) !== request) return;
         if (
           cached &&
           cached.hash === fsHash &&
@@ -41,28 +55,23 @@ const ThemeRevalidator: React.FC = () => {
           return;
         }
 
-        // 4. Extract new colors
         logger.log(
           `[Theme] Extracting colors (Revalidate) for ${game} from: ${assetPath}`,
         );
         const colors = await extractThemeColors(assetPath);
 
-        // 5. Update global config cache
-        // Fetch the latest config again to minimize race condition window
-        const latestConfig =
-          (await window.electronAPI.getConfig()) as AppConfig;
-        const currentCache = latestConfig.themeCache || {};
-
-        const updatedCache = {
-          ...currentCache,
-          [game]: { ...colors, hash: fsHash, assetPath },
+        // Both games share one config key. Only serialize the read/merge/write.
+        const save = async () => {
+          if (latest.get(game) !== request) return;
+          const cache = await readCache();
+          if (latest.get(game) !== request) return;
+          await window.electronAPI.setConfig(CONFIG_KEYS.THEME_CACHE, {
+            ...cache,
+            [game]: { ...colors, hash: fsHash, assetPath },
+          });
         };
-
-        await window.electronAPI.setConfig(
-          CONFIG_KEYS.THEME_CACHE,
-          updatedCache,
-        );
-        logger.log(`[Theme] ${game} theme cache re-validated and updated.`);
+        writes = writes.then(save, save);
+        await writes;
       } catch (err) {
         logger.error(`[Theme] Failed to revalidate ${game} theme:`, err);
       }
@@ -70,9 +79,10 @@ const ThemeRevalidator: React.FC = () => {
 
     window.addEventListener("REVALIDATE_THEME_COLORS", handleRevalidate);
     return () => {
+      latest.clear();
       window.removeEventListener("REVALIDATE_THEME_COLORS", handleRevalidate);
     };
-  }, []);
+  }, [onSource]);
 
   return null;
 };

@@ -31,7 +31,6 @@ export class GameSessionTracker {
 
   public handleStatusChange(statusState: GameStatusState) {
     const { status, gameId, serviceId } = statusState;
-    this.currentSystemStatus = status;
 
     if (
       status === "preparing" ||
@@ -48,12 +47,14 @@ export class GameSessionTracker {
       (this.currentActiveContext.gameId === gameId &&
         this.currentActiveContext.serviceId === serviceId);
 
+    // Cancelling an older login can emit idle after the next game started preparing.
+    if (!isCurrentContext) return;
+    this.currentSystemStatus = status;
     if (
-      isCurrentContext &&
-      (status === "idle" ||
-        status === "error" ||
-        status === "uninstalled" ||
-        status === "install_check_blocked")
+      status === "idle" ||
+      status === "error" ||
+      status === "uninstalled" ||
+      status === "install_check_blocked"
     ) {
       this.clear();
     }

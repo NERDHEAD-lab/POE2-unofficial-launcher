@@ -1,5 +1,196 @@
 # Changelog
 
+## [1.10.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.9.0...1.10.0) (2026-12-14)
+
+
+### Features
+
+* 메인 화면 게시판의 전반적인 개편 ([c5e953c](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c5e953ce4027bb36dafbc0088cd24189210fec84))
+* 메인 화면 게시판의 전반적인 개편 2 ([eb6175a](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/eb6175a77e59e7e970a55a0f39c97843d9aa7982))
+* 메인 화면 게시판의 전반적인 개편 3 ([6c6985d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/6c6985d3324642589a8e81826bb90837940d82a9))
+* 메인 화면에 표시할 게임을 선택할 수 있도록 개선 ([ae4c785](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ae4c785ead824bf3f53f1cf586506937cd4c41d7))
+* 메인 화면에서 게임 설치 폴더 바로 열기 ([dca7f94](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/dca7f94546892dca754bbedf8c70b365268271df))
+* 메인 화면에서 빠른 도구 목록을 편집하고 설정으로 이동하도록 개선 ([1f8cd7f](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/1f8cd7f4a71fa25dd5cea4ce41d8467ed61ac0f5))
+* 메인 화면에서 빠른 도구 목록을 편집하고 설정으로 이동하도록 개선 2 ([4e157ed](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/4e157edac50f3a92666c55974836b75da0519101))
+* 빠른 도구에 게임별 웹 바로가기 추가 ([f70cb20](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/f70cb20afffe03f66de4b8ae5d7ba60f2cb0d86b))
+* 트위치 드롭스 보상 자동 수령 기능 추가 ([ccb4251](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ccb4251eef861d623fe63ce828842d77ab136bdd))
+
+
+### Bug Fixes
+
+* 게시판 새로고침 실패 시 오류 알림이 과도하게 표시되는 문제 개선 ([5fd6610](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/5fd6610749459d075c0803423d2abe206f0e97c9))
+* 게시판 성능 및 기능 개선 ([a4e69f9](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/a4e69f934901b114765198e7985719e6acc64921))
+* 게임이 설치되지 않아도 복구 메뉴에 서버 버전 표시 ([b4de31b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/b4de31b009fdacccce6da3813a6e26ead04ade85))
+* 설정 입력과 선택 표시를 런처 테마에 맞게 통일 ([ebff442](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ebff44271f9eaea1da1cdb6dbaa1a0cd73007487))
+* 설치 폴더 아이콘에 마우스를 올릴 때만 테마색이 표시되도록 개선 ([3895215](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/38952158454889239f71db605cf37e4895dabf80))
+* 카카오게임즈 게임 실행 시 인증 과정에서 무한 대기하는 문제 수정 ([4ba0cfe](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/4ba0cfe15cf4c278fb881f1e0167dc42331c42a4))
+
+
+### Code Refactoring
+
+* 게임별 설치 상태에 확인된 설치 경로를 함께 보관하도록 개선 ([5e8ce5a](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/5e8ce5a95d7f721ae32c88f851ea0bb646aa383c))
+
+
+### Performance Improvements
+
+* 런처 메인 화면 반응 속도 및 메모리 최적화 ([1b757a0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/1b757a0cf12b861bc391971cb73518071e4aca06))
+
+## [1.9.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.8.0...1.9.0) (2026-12-01)
+
+
+### Features
+
+* 다른 게임의 트위치 드롭스도 이달의 주요 소식에 표시하는 옵션 추가 ([#340](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/340)) ([035b8ba](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/035b8bac8cd1be02cbad5ed4cfe1fba32cd6045c))
+
+
+### Bug Fixes
+
+* 게임 실행 후 런처가 간혹 종료되지 않는 문제 개선 ([c35004b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c35004bb96172b059024c7af3c573b29205a0a61)), closes [#344](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/344)
+* 로그인 유지 안정성 개선 ([#337](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/337)) ([296a60a](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/296a60a9feeeb787f4c170d902c2073cd0dede29))
+
+## [1.8.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.5...1.8.0) (2026-11-06)
+
+
+### Features
+
+* ExileCon 드롭스 일정과 시청 주소 제공 ([c0fe5af](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c0fe5af547b2db5000c28a58b74e35c88299cb6e))
+* 드롭스 게임 판정 규칙과 최신 공지 정보 제공 ([a955a92](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/a955a92a86ae103454f63fbc8efd56e599fee701))
+* 이벤트 미리 알림과 드롭스 행사 안내 개선 ([adc61df](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/adc61dfb5acf7318e8726e633532e4076098904c))
+* 트위치 드롭스 알림에서 행사별 시청 페이지 열기 ([95bb5fe](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/95bb5fe70d129e0a48d1855800448df3b96e5d5e))
+
+
+### Bug Fixes
+
+* 이벤트 피드에서 드롭스 행사명 제공 ([f4552b0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/f4552b06902f59581175249d8bbbae32d2bbbb1f))
+
+## [1.7.5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.4...1.7.5) (2026-11-05)
+
+
+### Bug Fixes
+
+* 카카오 홈페이지 개편 후 POE2가 시작되지 않는 문제 수정 ([#326](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/326)) ([317178d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/317178d2234f7c2cf94ee5aea97a3464bbd13b1c))
+
+## [1.7.4](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.3...1.7.4) (2026-10-22)
+
+
+### Bug Fixes
+
+* 게임 업데이트 대상과 패치 완료 판정 오류 수정 ([38786ba](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/38786ba348e5247810d7475051b98e6323600524))
+  * 게임사의 버전 표기 규칙이 바뀌었지만 버전 숫자의 대소 비교를 계속 사용해 업데이트가 필요한 상황을 잘못 판단하던 문제입니다. 게임 서버가 제공한 버전과 패치 주소를 기준으로 처리하도록 수정했습니다.
+* 새 게시물 표시가 제거되는 타이밍 개선 ([36edb1d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/36edb1de7047e9689f6e10544e774c8e21744603))
+
+## [1.7.3](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.2...1.7.3) (2026-09-08)
+
+
+### Bug Fixes
+
+* 폰트 강제 적용을 해제할 수 없는 문제 수정 ([#305](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/305)) ([0806a2a](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/0806a2a017358f05ded598cbc8edf7b3df94b294))
+
+## [1.7.2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.1...1.7.2) (2026-09-05)
+
+
+### Bug Fixes
+
+* 특정 상황에서 게임이 실행되지 않을 때 진단 로그 보강 ([#297](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/297)) ([3656b46](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/3656b467068e47a4202e3e2ac8d463a7eb975563))
+
+## [1.7.1](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.7.0...1.7.1) (2026-09-04)
+
+
+### Bug Fixes
+
+* 카카오 보안 확인이 자동 완료될 때 창이 잠깐 뜨는 문제 개선 ([#295](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/295)) ([64cc707](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/64cc70732188457b8746c1ba72d6a81edb3cf131))
+
+## [1.7.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.5...1.7.0) (2026-09-04)
+
+
+### Features
+
+* 트위치 드롭스와 보관함 할인 일정·알림을 확인할 수 있도록 추가 ([#290](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/290)) ([3296f00](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/3296f00b97ca1a3d3048303b7329b451c9f14e4b))
+
+
+### Bug Fixes
+
+* Electron 44에서 자동 시작 설정과 링크 복사 오류 처리를 개선 ([#281](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/281)) ([219237d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/219237dce5ab4fc4a1b08e6e1ec097a3ac8542f3))
+* 업데이트 후 카카오 로그인이 풀리는 문제 개선 ([#292](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/292)) ([320f88b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/320f88be222d4b57978bbd86ef25f3b2127782f9))
+* 이벤트 알림 관리의 아이콘을 주요 소식과 통일 ([#294](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/294)) ([35cb50d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/35cb50de323a0bf67a98064417bb4bdd2b64f522))
+* 카카오 게임 실행과 계정 확인 중 보안 확인 창을 표시하도록 개선 ([#293](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/293)) ([e375084](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/e375084b8e4dcc498ba6f572dd788540453b2835))
+
+## [1.6.5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.4...1.6.5) (2026-09-04)
+
+
+### Bug Fixes
+
+* 커스텀 폰트 관리 모달에서 폰트를 강제 적용할 수 있도록 개선 ([#286](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/286)) ([2e38ed0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/2e38ed03d2552ab8a977959b1822670fa1b7ad72))
+
+## [1.6.4](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.3...1.6.4) (2026-09-01)
+
+
+### Bug Fixes
+
+* 게시판 제목의 특수문자가 올바르게 표시되도록 수정 ([#284](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/284)) ([ffe1a04](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ffe1a04a2071061c6aad0827f7f1121fa8b10496))
+
+## [1.6.3](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.2...1.6.3) (2026-09-01)
+
+
+### Bug Fixes
+
+* 모달 오버레이가 앱 타이틀바를 가리는 문제 수정 ([#279](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/279)) ([4b6c961](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/4b6c9618de0be641436ef981c82f1ce2ec9e7cba))
+
+## [1.6.2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.1...1.6.2) (2026-08-28)
+
+
+### Bug Fixes
+
+* 업데이트 다운로드 요청 직후 진행 상태를 표시하도록 개선 ([#263](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/263)) ([0a03bda](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/0a03bda38cc8af96ec1950584ac72e13a499d935))
+
+## [1.6.1](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.6.0...1.6.1) (2026-08-28)
+
+
+### Bug Fixes
+
+* 카카오게임즈로 설치된 게임의 경로 유효성 검토 강화 ([#275](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/275)) ([c2d50de](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c2d50dee2790f07856f1cdd67db958331edb84b3))
+
+## [1.6.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.5.0...1.6.0) (2026-07-30)
+
+
+### Features
+
+* 패치 예약 기능 개선 및 UI/UX 리뉴얼 ([#261](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/261)) ([ab115a2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ab115a2dd36ec4a8ade95c497fa3a68456796b9f))
+
+## [1.5.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.4.5...1.5.0) (2026-07-24)
+
+
+### Features
+
+* 오류 진단 로그를 보관하고 다운로드할 수 있도록 개선 ([bfc20fb](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/bfc20fb65ab25c2ff80e6403fe1bf2002017520a))
+
+
+### Bug Fixes
+
+* 카카오 로그인 전환 오류 보고와 런처 버전 표시 문제 수정 ([2eddb90](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/2eddb90717cda6738cdab997958b3db4d99180ba))
+
+## [1.4.5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.4.4...1.4.5) (2026-07-19)
+
+
+### Bug Fixes
+
+* 예약 패치 실행이 예상보다 오래 걸릴 때 실패 알림이 표시되는 문제 수정 ([#250](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/250)) ([9da626b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/9da626b392baa8b364b3b36595c9cf1aaf051862))
+
+## [1.4.4](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.4.3...1.4.4) (2026-07-19)
+
+
+### Bug Fixes
+
+* 외부 링크를 열 수 없을 때 치명적 오류가 표시되는 문제 수정 ([#248](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/248)) ([e54074d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/e54074df8bdbb6f57d6bfca282a28feba1525cae))
+
+## [1.4.3](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.4.2...1.4.3) (2026-07-08)
+
+
+### Bug Fixes
+
+* 런처 업데이트 안내 문구가 진행 상태와 맞지 않는 문제 개선 ([943221b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/943221b212112ad35f557061efdc3d751b7edcb2))
+* 폰트 목록 자동화 스크립트를 opentype.js v2로 마이그레이션 ([ff21510](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/ff21510fab052ce10514125175415cdd3fa6b96f))
+
 ## [1.4.2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.4.1...1.4.2) (2026-06-20)
 
 

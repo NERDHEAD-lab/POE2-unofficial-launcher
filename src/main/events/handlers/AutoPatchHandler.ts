@@ -1,9 +1,18 @@
-import { AppConfig } from "../../../shared/types";
+import { randomUUID } from "node:crypto";
+
+import {
+  normalizeInstallPath,
+  sameVersionContext,
+} from "../../../shared/game-version";
+import {
+  AppConfig,
+  GameVersionContext,
+  RemoteWebRootPayload,
+} from "../../../shared/types";
 import { PatchManager } from "../../services/PatchManager";
 import { setConfigWithEvent } from "../../utils/config-utils";
 import { LogParser } from "../../utils/LogParser";
 import { PowerShellManager } from "../../utils/powershell";
-import { getGameInstallPath } from "../../utils/registry";
 import { isWineEnvironment } from "../../utils/wine";
 import { eventBus } from "../EventBus";
 import {
@@ -15,6 +24,7 @@ import {
   LogSessionStartEvent,
   LogWebRootFoundEvent,
   LogBackupWebRootFoundEvent,
+  LogGameStartupEvent,
   ProcessEvent,
   DebugLogEvent,
   ProcessWillTerminateEvent,
@@ -51,6 +61,11 @@ interface SessionState {
   isAutoPatch: boolean;
   intentionalStop: boolean;
   retryCount: number;
+  runId?: string;
+  installPath?: string;
+  webRootIsHistorical?: boolean;
+  webRootPid?: number;
+  target?: RemoteWebRootPayload;
 }
 
 class AutoPatchStateManager {
@@ -59,7 +74,18 @@ class AutoPatchStateManager {
   // Key: serviceId (Pending manual confirmation)
   private pendingManualPatches = new Map<string, SessionState>();
   // Key: gameId_serviceId (Next session expectation)
-  private autoPatchExpectations = new Map<string, { retryCount: number }>();
+  private autoPatchExpectations = new Map<
+    string,
+    { retryCount: number; runId?: string; target?: RemoteWebRootPayload }
+  >();
+  private activeAutoPatchRuns = new Map<
+    string,
+    { retryCount: number; runId?: string; target?: RemoteWebRootPayload }
+  >();
+  private claimedAutoPatchRuns = new Map<
+    number,
+    { retryCount: number; runId?: string; target?: RemoteWebRootPayload }
+  >();
 
   private patchManager: PatchManager | null = null;
 
@@ -74,9 +100,9 @@ class AutoPatchStateManager {
     pid: number,
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
+    installPath?: string,
   ) {
-    const key = `${gameId}_${serviceId}`;
-    const expectation = this.autoPatchExpectations.get(key);
+    const run = this.claimedAutoPatchRuns.get(pid);
 
     this.sessions.set(pid, {
       serviceId,
@@ -84,14 +110,29 @@ class AutoPatchStateManager {
       errorCount: 0,
       startTime: Date.now(),
       alerted: false,
-      isAutoPatch: !!expectation,
+      isAutoPatch: !!run,
       intentionalStop: false,
-      retryCount: expectation?.retryCount || 0,
+      retryCount: run?.retryCount || 0,
+      runId: run?.runId,
+      installPath,
+      target: run?.target,
     });
+  }
 
-    // Clear expectation once session starts
+  public claimProcess(
+    pid: number,
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+  ) {
+    const key = `${gameId}_${serviceId}`;
+    const expectation = this.autoPatchExpectations.get(key);
+    const run = expectation ?? this.activeAutoPatchRuns.get(key);
+    if (!run) return;
+
+    this.claimedAutoPatchRuns.set(pid, run);
     if (expectation) {
       this.autoPatchExpectations.delete(key);
+      this.activeAutoPatchRuns.set(key, expectation);
     }
   }
 
@@ -106,14 +147,27 @@ class AutoPatchStateManager {
     gameId: string,
     serviceId: string,
     retryCount: number = 0,
+    runId?: string,
+    target?: RemoteWebRootPayload,
   ) {
-    this.autoPatchExpectations.set(`${gameId}_${serviceId}`, { retryCount });
+    this.autoPatchExpectations.set(`${gameId}_${serviceId}`, {
+      retryCount,
+      runId,
+      target,
+    });
   }
 
-  public setWebRoot(pid: number, webRoot: string) {
+  public setWebRoot(
+    pid: number,
+    webRoot: string,
+    isHistorical?: boolean,
+    sourcePid?: number,
+  ) {
     const session = this.sessions.get(pid);
     if (session) {
       session.webRoot = webRoot;
+      session.webRootIsHistorical = isHistorical !== false;
+      session.webRootPid = sourcePid;
     }
   }
 
@@ -137,6 +191,28 @@ class AutoPatchStateManager {
 
   public clearSession(pid: number) {
     this.sessions.delete(pid);
+    this.claimedAutoPatchRuns.delete(pid);
+  }
+
+  public getRunIdForPid(pid: number) {
+    return (
+      this.sessions.get(pid)?.runId ?? this.claimedAutoPatchRuns.get(pid)?.runId
+    );
+  }
+
+  public clearAutoPatchRun(runId: string) {
+    for (const [key, run] of this.autoPatchExpectations) {
+      if (run.runId === runId) this.autoPatchExpectations.delete(key);
+    }
+    for (const [key, run] of this.activeAutoPatchRuns) {
+      if (run.runId === runId) this.activeAutoPatchRuns.delete(key);
+    }
+    for (const [pid, run] of this.claimedAutoPatchRuns) {
+      if (run.runId === runId) this.claimedAutoPatchRuns.delete(pid);
+    }
+    for (const [pid, session] of this.sessions) {
+      if (session.runId === runId) this.sessions.delete(pid);
+    }
   }
 
   // --- Pending Manual Patch Management ---
@@ -167,7 +243,7 @@ export async function triggerPendingManualPatches(context: AppContext) {
 
   for (const session of patches) {
     const { serviceId, gameId, webRoot, backupWebRoot } = session;
-    const installPath = await getGameInstallPath(serviceId, gameId);
+    const installPath = session.installPath;
 
     if (installPath) {
       emitLog(
@@ -181,6 +257,7 @@ export async function triggerPendingManualPatches(context: AppContext) {
         .startSelfDiagnosis(installPath, serviceId, gameId, {
           webRoot,
           backupWebRoot,
+          target: session.target,
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
@@ -209,18 +286,38 @@ export function registerAutoPatchExpectation(
   gameId: string,
   serviceId: string,
   retryCount: number = 0,
+  runId?: string,
+  target?: RemoteWebRootPayload,
 ) {
-  stateManager.expectAutoPatch(gameId, serviceId, retryCount);
+  stateManager.expectAutoPatch(gameId, serviceId, retryCount, runId, target);
+}
+
+export function getAutoPatchRunIdForPid(pid: number) {
+  return stateManager.getRunIdForPid(pid);
+}
+
+export function clearAutoPatchRun(runId: string) {
+  stateManager.clearAutoPatchRun(runId);
 }
 
 // --- Handlers ---
+
+export const AutoPatchProcessStartHandler: EventHandler<ProcessEvent> = {
+  id: "AutoPatchProcessStartHandler",
+  targetEvent: EventType.PROCESS_START,
+  handle: async (event, _context) => {
+    const { pid, serviceId, gameId } = event.payload;
+    if (!serviceId || !gameId) return;
+    stateManager.claimProcess(pid, serviceId, gameId);
+  },
+};
 
 export const LogSessionHandler: EventHandler<LogSessionStartEvent> = {
   id: "LogSessionHandler",
   targetEvent: EventType.LOG_SESSION_START,
   handle: async (event, _context) => {
-    const { pid, serviceId, gameId } = event.payload;
-    stateManager.startSession(pid, serviceId, gameId);
+    const { pid, serviceId, gameId, installPath } = event.payload;
+    stateManager.startSession(pid, serviceId, gameId, installPath);
   },
 };
 
@@ -228,13 +325,27 @@ export const LogWebRootHandler: EventHandler<LogWebRootFoundEvent> = {
   id: "LogWebRootHandler",
   targetEvent: EventType.LOG_WEB_ROOT_FOUND,
   handle: async (event, context) => {
-    const { pid, webRoot } = event.payload;
-    stateManager.setWebRoot(pid, webRoot);
+    const { pid, webRoot, isHistorical, installPath, sourcePid } =
+      event.payload;
+    const owner = stateManager.getSession(pid);
+    if (
+      !owner ||
+      owner.gameId !== event.payload.gameId ||
+      owner.serviceId !== event.payload.serviceId ||
+      (owner.installPath &&
+        installPath &&
+        normalizeInstallPath(owner.installPath) !==
+          normalizeInstallPath(installPath))
+    )
+      return;
+    stateManager.setWebRoot(pid, webRoot, isHistorical, sourcePid);
 
     // [New] Persist Version Info
     const session = stateManager.getSession(pid);
     if (session) {
       const { gameId, serviceId } = session;
+      if (installPath && !session.installPath)
+        session.installPath = installPath;
       const key = `${gameId}_${serviceId}`;
 
       // Extract Version
@@ -247,7 +358,9 @@ export const LogWebRootHandler: EventHandler<LogWebRootFoundEvent> = {
       if (
         !knownVersions[key] ||
         knownVersions[key].webRoot !== webRoot ||
-        knownVersions[key].version !== version
+        knownVersions[key].version !== version ||
+        knownVersions[key].installPath !== session.installPath ||
+        isHistorical === false
       ) {
         emitLog(
           context,
@@ -256,9 +369,12 @@ export const LogWebRootHandler: EventHandler<LogWebRootFoundEvent> = {
         const updated = {
           ...knownVersions,
           [key]: {
+            ...knownVersions[key],
             version,
             webRoot,
             timestamp: Date.now(),
+            installPath: session.installPath,
+            observationSource: isHistorical ? "log-scan" : "live-log",
           },
         };
         // Use setConfigWithEvent to ensure UI updates
@@ -270,9 +386,114 @@ export const LogWebRootHandler: EventHandler<LogWebRootFoundEvent> = {
         eventBus.emit(EventType.PATCH_RESERVATION_SUCCESS, context, {
           gameId: session.gameId,
           serviceId: session.serviceId,
+          runId: session.runId,
         });
       }
     }
+  },
+};
+
+/** This result gates both persisted proof and the reservation terminal state. */
+export function confirmGameVersionForPid(
+  context: AppContext,
+  pid: number,
+  runId: string | undefined,
+  evidence: "patch-done" | "game-startup",
+  expected: GameVersionContext,
+  startup?: LogGameStartupEvent["payload"],
+): boolean {
+  const session = stateManager.getSession(pid);
+  if (
+    !session?.webRoot ||
+    !session.installPath ||
+    session.runId !== runId ||
+    !sameVersionContext(
+      {
+        gameId: session.gameId,
+        serviceId: session.serviceId,
+        installPath: session.installPath,
+      },
+      expected,
+    )
+  )
+    return false;
+  // Preserve explicit line provenance without changing LogWatcher's PID inference.
+  // An old line attributed only by the monitor cannot prove this run's target.
+  if (session.webRootPid !== undefined && session.webRootPid !== pid)
+    return false;
+  if (session.webRootIsHistorical && session.webRootPid !== pid) return false;
+  if (evidence === "game-startup") {
+    if (
+      !startup ||
+      startup.isHistorical !== false ||
+      !startup.installPath ||
+      !sameVersionContext(
+        {
+          gameId: startup.gameId,
+          serviceId: startup.serviceId,
+          installPath: startup.installPath,
+        },
+        expected,
+      ) ||
+      (startup.sourcePid !== undefined && startup.sourcePid !== pid) ||
+      (session.webRootIsHistorical && startup.sourcePid !== pid)
+    )
+      return false;
+  }
+  const { gameId, serviceId, installPath } = session;
+  if (
+    session.target &&
+    (!sameVersionContext(session.target, expected) ||
+      session.target.webRoot !== session.webRoot)
+  )
+    return false;
+  const config = context.getConfig() as AppConfig;
+  const key = `${gameId}_${serviceId}`;
+  const observed = config.knownGameVersions?.[key];
+  if (
+    !observed ||
+    observed.webRoot !== session.webRoot ||
+    !observed.installPath ||
+    normalizeInstallPath(observed.installPath) !==
+      normalizeInstallPath(installPath)
+  )
+    return false;
+  try {
+    setConfigWithEvent("knownGameVersions", {
+      ...config.knownGameVersions,
+      [key]: {
+        ...observed,
+        completed: {
+          version: observed.version,
+          webRoot: observed.webRoot,
+          installPath,
+          timestamp: Date.now(),
+          runId: runId ?? randomUUID(),
+          evidence,
+        },
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const GameVersionCompletionHandler: EventHandler<LogGameStartupEvent> = {
+  id: "GameVersionCompletionHandler",
+  targetEvent: EventType.LOG_GAME_STARTUP,
+  handle: async (event, context) => {
+    const { pid, gameId, serviceId, installPath } = event.payload;
+    const session = stateManager.getSession(pid);
+    if (!installPath || !session) return;
+    confirmGameVersionForPid(
+      context,
+      pid,
+      session.runId,
+      "game-startup",
+      { gameId, serviceId, installPath },
+      event.payload,
+    );
   },
 };
 
@@ -373,6 +594,7 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
             gameId: session.gameId,
             serviceId: session.serviceId,
             retryCount: session.retryCount + 1,
+            runId: session.runId,
           } as PatchRetryRequestedEvent["payload"]);
           stateManager.clearSession(pid);
           return;
@@ -386,6 +608,7 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
             gameId: session.gameId,
             serviceId: session.serviceId,
             reason: "Max retries reached without log response.",
+            runId: session.runId,
           } as PatchReservationFailedEvent["payload"]);
         }
       }
@@ -407,7 +630,7 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
 
         if (autoFix) {
           // Auto Fix
-          const installPath = await getGameInstallPath(serviceId, gameId);
+          const installPath = session.installPath;
           if (installPath) {
             // Ensure window is visible before showing modal and starting fix
             if (context.mainWindow) {
@@ -428,6 +651,7 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
               {
                 webRoot,
                 backupWebRoot,
+                target: session.target,
               },
             );
 

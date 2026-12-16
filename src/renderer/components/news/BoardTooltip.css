@@ -1,0 +1,47 @@
+.board-tooltip-trigger {
+  display: flex;
+}
+
+.board-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  transform: scale(var(--app-scale, 1));
+  transform-origin: top left;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(330px, calc((100vw - 16px) / var(--app-scale, 1)));
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #dfcf99) 30%, #333);
+  border-radius: 7px;
+  background: #151513;
+  box-shadow: 0 8px 24px #0009;
+  color: #aaa;
+  font: 12px/1.6 var(--launcher-font-family, sans-serif);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.board-tooltip:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 0.12s;
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.board-tooltip strong {
+  color: #e8e1c9;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-tooltip:popover-open {
+    transition: none;
+  }
+}

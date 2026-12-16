@@ -72,8 +72,9 @@ Routine fixes and edits inside an agreed task proceed without asking.
 
 **PR·머지** — PR 본문 = Summary + 배경/동기만, "Test plan" 류 섹션 금지.
 모든 gh 작업은 `github-cli-token` 스킬 절차. master 머지 = 자동 릴리스이므로
-반드시 사용자 승인 후 실행 (stop-and-ask #4와 동일). 커밋은 WSL husky 제약
-시 Windows에서 수행하거나 단건 승인으로 처리 (아래 WSL 규칙).
+반드시 사용자 승인 후 실행 (stop-and-ask #4와 동일). 커밋은 WSL·Windows
+어디서든 가능하다 — pre-commit이 WSL을 감지해 lint-staged를 Windows pwsh에
+위임한다(#241, 아래 WSL 규칙).
 
 **커밋 규약** — 커밋 제목은 release-please가 CHANGELOG(릴리스 노트)로
 사용자에게 그대로 노출한다(본문은 미노출). Conventional Commits
@@ -165,10 +166,46 @@ in its area:
   `docs/Roadmap.md` (CI-synced to Issue #7 + gh-pages notice, public
   wording gate); dev-internal (tooling/build/CI/refactor/tech debt/agent
   workflow) → root `AGENTS-ROADMAP.md` (not CI-coupled).
-- `windows-electron-debugging` — debugging/visually verifying the launcher
-  (pwsh `npm run dev`, CDP capture, page dumps, real Electron screenshots —
-  never WSL/mock-browser verification).
+- `windows-electron-debugging` — **mandatory single owner** for every
+  WSL→Windows command (tests/lint/build/dev), hidden process lifecycle, Electron
+  runtime/CDP/screenshots and cleanup. Read it before any Windows execution.
 - `github-cli-token` — see above.
+
+### 5단계 · 사용자 테스트용 개발 런처
+
+- 개발이 끝나고 사용자가 직접 확인할 항목이 있으면 **“기존 프로필로 `npm run dev`를 실행할까요?”**라고 한 번 묻는다. 사용자가 이미 실행을 지시했다면 그 승인을 사용한다.
+- 승인 후 작업한 체크아웃에서 Windows의 `npm run dev`를 그대로 실행하고 개발 런처 창을 열어 둔다. 기본 경로인 `%APPDATA%\POE2 Unofficial Launcher`의 기존 설정을 사용한다. `dev:test`와 `dev:wsl`은 별도 실행 모드다.
+- 이전 QA 환경을 상속한 경우 실행할 자식 프로세스에서만 `ELECTRON_QA_USER_DATA_DIR`, `ELECTRON_START_HIDDEN`, `ELECTRON_QA_RUN_ID`, `ELECTRON_REMOTE_DEBUGGING_PORT`, `VITE_SHOW_GAME_WINDOW` 재정의를 제거한다.
+- 실행을 제안하기 전에 기존 프로필을 쓰는 설치판이나 다른 개발 인스턴스가 열려 있는지 확인한다. 단일 인스턴스 잠금 때문에 교체가 필요하면 **“실행 중인 런처를 종료하고 기존 프로필로 `npm run dev`를 실행할까요?”**라고 한 번에 묻는다. 승인받은 인스턴스를 정상 종료하고 개발 창이 열렸는지 확인한다.
+
+### Windows Electron QA visibility
+
+아래의 숨김 실행 및 임시 프로필 규칙은 에이전트가 자동 검증을 수행할 때 적용한다.
+
+- Agent-driven Windows commands and Electron QA must follow the mandatory
+  `windows-electron-debugging` skill from first WSL interop through exact owned
+  cleanup. Do not substitute a second launcher or direct Windows interop.
+- Electron QA must remain hidden, use the real app, and use an isolated
+  temporary profile rather than the user's launcher profile.
+- Show or focus a QA window only when the behavior cannot be verified while
+  hidden. Explain why and obtain the user's confirmation before making it
+  visible.
+
+Project-specific recipes (after reading the skill):
+
+- Repository cwd: `/mnt/d/project_poe2/POE2-unofficial-launcher` ↔
+  `D:\project_poe2\POE2-unofficial-launcher`.
+- Hidden launcher variables: `ELECTRON_START_HIDDEN`, `ELECTRON_QA_RUN_ID`,
+  `ELECTRON_REMOTE_DEBUGGING_PORT`, `ELECTRON_QA_USER_DATA_DIR`.
+- Renderer target: `http://localhost:54321/`; project CDP capture script:
+  `scripts/qa/cdp-capture.cjs` (`CDP_PORT`, `CDP_TARGET_URL`, `CDP_OUTPUT`).
+- `dev:wsl` uses `scripts/qa/hidden-electron-launch.cjs`; it selects a unique CDP
+  port and succeeds only when its owned child exposes the run-marked exact
+  renderer target. Its default isolated profile is outside the repository under
+  `%TEMP%\poe2-unofficial-launcher-codex-qa\<runId>`; ready evidence records the
+  absolute profile path and matching run ownership marker.
+- Kakao dump source: `%TEMP%\poe2-unofficial-launcher\kakao-page-dumps`;
+  preserve selected evidence only under this repository's `.tmp` directory.
 
 ## WSL execution rules (detect at session start)
 
@@ -177,19 +214,19 @@ development primary (edit/git/inspection) and Windows is the build/run
 primary (Electron + actual POE/POE2 game test, which Linux cannot run).
 Both OSes share the same `node_modules` under `D:\project_poe2\POE2-unofficial-launcher\`.
 
-Split commands by where they belong:
+Split work by where it belongs:
 
 - WSL bash, direct: pure Node scripts only (e.g. `node -e ...` hypothesis
   checks). **eslint/vitest both require Linux-native binaries
   (`unrs-resolver`, `@rolldown/binding-linux-x64-gnu`) that are absent in
   this shared `node_modules` — they fail in WSL; do not try.**
-- Windows PowerShell, never WSL: `npm install`, `npm ci`, `npm run build`,
-  `npm run build:check`, `npm run dev`, `npm run lint`, `npm run lint:fix`, `npm test`.
-  - Prefer `pwsh.exe` (PowerShell 7); fall back to `powershell.exe` (5.1) if absent.
-  - Detect: `command -v pwsh.exe >/dev/null && PS=pwsh.exe || PS=powershell.exe`
-  - Invoke: `"$PS" -NoProfile -Command "cd 'D:\project_poe2\POE2-unofficial-launcher'; npm run <script>"`
-  - On failure (e.g. native module mismatch), fall back to asking the user
-    to run it on Windows.
+- Windows: `npm install`, `npm ci`, tests, lint, build, dev, Electron, CDP and
+  Windows-only probes. From WSL, read and follow
+  `.agents/skills/windows-electron-debugging/SKILL.md`; it owns the exact
+  hidden runner invocation, sync/detached modes, logs, timeouts and cleanup.
+- Do not improvise a second WSL→Windows launcher or bypass the runner after a
+  failure. Report the actionable runner failure or ask the user to execute the
+  command in an already-visible Windows terminal.
 
 Why `npm install`/`npm ci` must not run in WSL: WSL's npm writes only POSIX
 symlinks under `node_modules/.bin/` and does not create the Windows wrappers
@@ -199,14 +236,17 @@ dependencies need reinstalling (lock conflict, native binding error,
 pre-commit hook failing on unrs-resolver, etc.), ask the user to run
 `npm ci` from Windows pwsh — do not auto-repair from WSL.
 
-If a pre-commit hook fails in WSL due to native-binding mismatch, do not try
-to fix the environment. Either ask the user to commit from Windows, or get
-explicit approval for `--no-verify` for that single commit.
+The pre-commit hook is the sole direct-interop exception: `.husky/pre-commit`
+detects WSL and internally delegates
+lint-staged to Windows pwsh (path via `wslpath -w`), so `git commit` from WSL
+passes without `--no-verify` while still running eslint/prettier through the
+Windows `node_modules` (#241). If pwsh/`wslpath` are missing it fails closed
+(`exit 1`) — do not reach for `--no-verify`; fix the tooling or commit from
+Windows instead.
 
-The `commit-msg` hook (commitlint) is pure JS with no native bindings, so it
-runs fine in WSL — unlike the eslint/vitest binding issues above. Do not
-generalize the pre-commit WSL breakage to it or reach for `--no-verify` on its
-account.
+The `commit-msg` hook (commitlint) is pure JS with no native bindings and also
+runs fine in WSL. Both commit hooks are fine in WSL; only the `npm`
+install/build/lint/test commands above still require Windows.
 
 Tasks requiring in-game verification (e.g. font work, launcher boot): a
 passing build is not sufficient — always request the user's live check on

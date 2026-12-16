@@ -1,0 +1,133 @@
+.tool-dialog.web-shortcut-modal {
+  width: min(532px, 100%);
+  background: #1a1a1a;
+  color: var(--theme-text);
+  color-scheme: dark;
+  font-size: 14px;
+}
+.web-shortcut-modal form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.web-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 22px;
+  border: none;
+}
+.web-form-body > * {
+  flex: none;
+}
+.web-options,
+.web-field-title,
+.web-input-row,
+.web-site-icons,
+.web-site-icons > span,
+.web-shortcut-modal .radio-label,
+.web-shortcut-modal footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.web-options,
+.web-site-icons {
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.web-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.web-field-title {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.web-field-title .checkbox-wrapper {
+  font-size: 13px;
+}
+.web-input-row > span {
+  flex: none;
+  font-size: 13px;
+  min-width: 40px;
+}
+.web-input-row .setting-input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  color: var(--theme-text);
+  height: 36px;
+  box-sizing: border-box;
+  border-color: color-mix(in srgb, var(--theme-accent) 25%, #444);
+}
+.web-input-row .setting-input:is(:hover, :focus) {
+  border-color: var(--theme-accent);
+}
+.web-input-row button {
+  height: 36px;
+  padding: 6px 10px;
+  min-width: 80px;
+}
+.web-shortcut-modal button:disabled,
+.web-shortcut-modal .radio-option:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.web-shortcut-modal .radio-option {
+  align-items: center;
+  gap: 5px;
+}
+.web-shortcut-modal .radio-option input,
+.web-shortcut-modal .radio-content {
+  margin: 0;
+}
+.web-shortcut-modal .radio-label {
+  gap: 5px;
+  color: var(--theme-text);
+  font-size: 13px;
+}
+.web-shortcut-modal .radio-option:has(:checked) .radio-label {
+  color: var(--theme-accent);
+}
+.web-shortcut-modal .web-shortcut-icon {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+}
+.web-site-icons,
+.web-hint {
+  font-size: 12px;
+  color: #bcbcbc;
+  margin: 7px 0 0;
+  word-break: keep-all;
+}
+.web-shortcut-modal footer {
+  justify-content: flex-end;
+  padding: 14px 22px;
+  border-top: 1px solid #383838;
+}
+.web-shortcut-modal [role="alert"] {
+  color: #ffb9aa;
+  font-size: 13px;
+}
+@media (max-width: 440px) {
+  .web-form-body {
+    padding: 14px;
+  }
+  .web-input-row:has(> button) {
+    flex-wrap: wrap;
+  }
+  .web-input-row:has(> button) input {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .web-input-row button {
+    margin-left: auto;
+  }
+}
