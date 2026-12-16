@@ -42,6 +42,7 @@ import {
 import { ContextProvider } from "../context-provider";
 import { setConfigWithEvent } from "../utils/config-utils";
 import { logger } from "../utils/logger";
+import { scanSteamDeckGameInstallPath } from "../utils/steamdeck-scan";
 
 type RegistryReadResult =
   | {
@@ -692,6 +693,51 @@ export const readRegistryValue = async (
   return result.ok ? result.value : null;
 };
 
+const writeRegistryWithRegExe = async (
+  regPath: string,
+  key: string,
+  value: string,
+): Promise<boolean> => {
+  const addPath = toRegExePath(regPath);
+  if (!addPath) return false;
+
+  return new Promise<boolean>((resolve) => {
+    execFile(
+      "reg.exe",
+      ["add", addPath, "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
+      { windowsHide: true, timeout: 5000 },
+      (error) => resolve(!error),
+    );
+  });
+};
+
+const deleteRegistryWithRegExe = async (
+  regPath: string,
+  key: string,
+): Promise<boolean> => {
+  const deletePath = toRegExePath(regPath);
+  if (!deletePath) return false;
+
+  // 값이 없으면 reg.exe delete가 오류를 내므로, 없는 경우를 성공으로 간주
+  const current = await queryRegistryWithRegExe(regPath, key);
+  if (
+    current.ok &&
+    current.state !== "found" &&
+    current.state !== "value-empty"
+  ) {
+    return true;
+  }
+
+  return new Promise<boolean>((resolve) => {
+    execFile(
+      "reg.exe",
+      ["delete", deletePath, "/v", key, "/f"],
+      { windowsHide: true, timeout: 5000 },
+      (error) => resolve(!error),
+    );
+  });
+};
+
 /**
  * Writes a single registry value
  */
@@ -718,9 +764,12 @@ export const writeRegistryValue = async (
     `.trim();
 
     const { code } = await runPowerShell(psCommand, useAdmin);
-    return code === 0;
+    if (code === 0) return true;
+
+    // [SteamDeck] PowerShell이 없는 Wine 환경 폴백 (읽기 폴백과 대칭)
+    return await writeRegistryWithRegExe(regPath, key, value);
   } catch (_e) {
-    return false;
+    return writeRegistryWithRegExe(regPath, key, value).catch(() => false);
   }
 };
 
@@ -746,9 +795,12 @@ export const deleteRegistryValue = async (
     `.trim();
 
     const { code } = await runPowerShell(psCommand, useAdmin);
-    return code === 0;
+    if (code === 0) return true;
+
+    // [SteamDeck] PowerShell이 없는 Wine 환경 폴백 (읽기 폴백과 대칭)
+    return await deleteRegistryWithRegExe(regPath, key);
   } catch (_e) {
-    return false;
+    return deleteRegistryWithRegExe(regPath, key).catch(() => false);
   }
 };
 
@@ -1601,6 +1653,32 @@ const resolveGameInstallPath = async (
     diagnostics.push("config=empty");
   }
 
+  // [SteamDeck] 레지스트리 탐지가 실패했을 때, 모든 Proton 프리픽스를 스캔해
+  // 알려진 설치 폴더를 찾는 리눅스식 폴백. 찾으면 config에 저장해 다음부터는
+  // 스캔 없이 바로 쓴다.
+  const trySteamDeckScan = async (): Promise<InstallPathResolution | null> => {
+    const scannedPath = await scanSteamDeckGameInstallPath(serviceId, gameId);
+    if (!scannedPath) return null;
+
+    const scannedStatus = await verifyGameInstallPath(serviceId, scannedPath);
+    if (scannedStatus.status !== "valid") {
+      diagnostics.push(
+        formatPathCheckFailure(
+          serviceId,
+          "registry",
+          scannedPath,
+          scannedStatus.status,
+          scannedStatus.error,
+        ),
+      );
+      return null;
+    }
+
+    diagnostics.push(`deck-scan=found (${scannedPath})`);
+    await persistDiscoveredGameInstallPath(serviceId, gameId, scannedPath);
+    return { path: scannedPath, source: "config", diagnostics };
+  };
+
   const registryInspection = await inspectRegistryInstallPaths(
     serviceId,
     gameId,
@@ -1650,6 +1728,9 @@ const resolveGameInstallPath = async (
   const registryVerifyError = registryInspection.candidates.find(
     (candidate) => candidate.verification === "unknown",
   )?.error;
+
+  const deckResolution = await trySteamDeckScan();
+  if (deckResolution) return deckResolution;
 
   return {
     path: null,

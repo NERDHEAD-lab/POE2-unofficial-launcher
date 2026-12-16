@@ -2,6 +2,7 @@ import { AppConfig } from "../../../shared/types";
 import { updateGameStatusCache } from "../../state/GameStatusStore";
 import { processMatchesGameContext } from "../../utils/game-process-context";
 import { logger } from "../../utils/logger";
+import { isWineEnvironment } from "../../utils/wine";
 import { eventBus } from "../EventBus";
 import {
   AppContext,
@@ -212,6 +213,49 @@ const PROCESS_STRATEGIES: ProcessStrategy[] = [
     },
   },
 
+  // 3-1. Kakao x64 Client (PathOfExile_x64_KG.exe)
+  // 스팀덱 직접 실행 경로가 POE2에서 x64 클라이언트를 사용하므로 감시 대상에 포함
+  {
+    processName: "PathOfExile_x64_KG.exe",
+    onStart: (event, context) => {
+      const inferredGameId = getKakaoGameId(event);
+      lastDetectedKakaoLauncher = inferredGameId;
+
+      logger.log(
+        `[GameProcess] Detected PathOfExile_x64_KG.exe. Inferred Game: ${inferredGameId}`,
+      );
+
+      emitGameStatus(context, inferredGameId, "Kakao Games", "running");
+    },
+    onStop: (event, context) => {
+      const inferredGameId = getKakaoGameId(event);
+      const targetContext = {
+        gameId: inferredGameId,
+        serviceId: "Kakao Games" as const,
+      };
+
+      const stoppedPid = event.payload.pid;
+      const isGameRunning = isProcessRunningForContext(
+        context,
+        "PathOfExile_x64_KG.exe",
+        targetContext,
+        stoppedPid,
+      );
+
+      if (isGameRunning) {
+        logger.log(
+          `[GameProcess] PathOfExile_x64_KG.exe stopped, but another instance is running. Status maintained. (Inferred: ${inferredGameId})`,
+        );
+        return;
+      }
+
+      emitGameStatus(context, inferredGameId, "Kakao Games", "stopping");
+      setTimeout(() => {
+        emitGameStatus(context, inferredGameId, "Kakao Games", "idle");
+      }, 3000);
+    },
+  },
+
   // 4. GGG / Generic Client (PathOfExile.exe)
   {
     processName: "PathOfExile.exe",
@@ -292,10 +336,21 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
 
     const window = getGameStartCloseWindow(context);
     if (window) {
-      logger.log(
-        "[GameProcess] quitOnGameStart is enabled. Closing main window.",
-      );
-      window.close();
+      if (isWineEnvironment()) {
+        // [SteamDeck] 스팀은 런처 프로세스를 "게임"으로 취급해서, 런처가
+        // 종료되면 세션이 끝나 게임까지 같이 죽고 스팀 메인으로 튕긴다.
+        // 종료 대신 창을 숨기고, 게임 종료 시(GameProcessStopHandler)
+        // 다시 보여준다.
+        logger.log(
+          "[GameProcess] quitOnGameStart on Wine/Proton: hiding launcher instead of quitting (quitting would end the Steam game session).",
+        );
+        window.hide();
+      } else {
+        logger.log(
+          "[GameProcess] quitOnGameStart is enabled. Closing main window.",
+        );
+        window.close();
+      }
     }
   },
 };
@@ -314,6 +369,20 @@ export const GameProcessStopHandler: EventHandler<ProcessEvent> = {
 
     if (strategy?.onStop) {
       await strategy.onStop(event, context);
+    }
+
+    // [SteamDeck] 게임 실행 중 숨겨둔 런처 창을 게임 종료 시 복원한다
+    if (
+      isWineEnvironment() &&
+      context.getConfig("quitOnGameStart") === true &&
+      context.mainWindow &&
+      !context.mainWindow.isDestroyed() &&
+      !context.mainWindow.isVisible()
+    ) {
+      logger.log(
+        "[GameProcess] Game stopped: restoring hidden launcher window.",
+      );
+      context.mainWindow.show();
     }
   },
 };

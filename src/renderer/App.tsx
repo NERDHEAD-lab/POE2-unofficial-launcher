@@ -302,6 +302,15 @@ function App() {
   // Configuration State (Unified)
   const { config, setConfigState, isConfigLoaded, handleGameChange } =
     useLauncherConfig();
+
+  // [SteamDeck] 덱 전용 UI(lsfg 토글 등) 노출 여부
+  const [isSteamDeck, setIsSteamDeck] = useState(false);
+  useEffect(() => {
+    window.electronAPI
+      ?.isSteamDeck?.()
+      .then((value) => setIsSteamDeck(Boolean(value)))
+      .catch(() => setIsSteamDeck(false));
+  }, []);
   const currentNewsOpenMode: NewsOpenMode =
     config.newsOpenMode === "modal" ? "modal" : "inline";
 
@@ -337,16 +346,25 @@ function App() {
       config.serviceChannel,
     ],
   );
-  const menuTools = useMemo(
-    () =>
-      mainQuickTools(
-        quickTools,
-        webShortcuts,
-        config.activeGame,
-        config.serviceChannel,
-      ),
-    [quickTools, webShortcuts, config.activeGame, config.serviceChannel],
-  );
+  const menuTools = useMemo(() => {
+    const tools = mainQuickTools(
+      quickTools,
+      webShortcuts,
+      config.activeGame,
+      config.serviceChannel,
+    );
+    // [SteamDeck] 시스템 폰트 설치가 PowerShell/Win32 API 의존이라 덱에서는
+    // 동작하지 않으므로 메인 메뉴에서 폰트 도구를 숨긴다
+    return isSteamDeck
+      ? tools.filter((tool) => tool.id !== GAME_TOOLS.font.id)
+      : tools;
+  }, [
+    quickTools,
+    webShortcuts,
+    config.activeGame,
+    config.serviceChannel,
+    isSteamDeck,
+  ]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isFontModalOpen, setIsFontModalOpen] = useState(false);
   const [isFontCatalogOpen, setIsFontCatalogOpen] = useState(false);
@@ -1136,10 +1154,31 @@ function App() {
   };
 
   const openDownloadPage = useCallback(
-    (
+    async (
       serviceId: AppConfig["serviceChannel"],
       gameId: AppConfig["activeGame"],
     ) => {
+      // [SteamDeck] 웹 다운로드 페이지 대신 런처가 공식 설치 프로그램을 직접
+      // 받아 실행한다. 브라우저로 받으면 (특히 스팀덱에서) 런처가 접근할 수
+      // 없는 위치에 설치되기 쉽다. 실패하면 기존처럼 다운로드 페이지를 연다.
+      try {
+        const result = await window.electronAPI?.runGameSetupInstaller?.(
+          serviceId,
+          gameId,
+        );
+        if (result?.ok) {
+          logger.log(
+            `[App] Official setup launched in-launcher for ${gameId} / ${serviceId}`,
+          );
+          return;
+        }
+        if (result?.error) {
+          logger.warn(`[App] In-launcher setup failed: ${result.error}`);
+        }
+      } catch (error) {
+        logger.warn(`[App] In-launcher setup threw: ${String(error)}`);
+      }
+
       const downloadUrl = DOWNLOAD_URLS[serviceId][gameId];
       if (downloadUrl) {
         window.open(downloadUrl, "_blank");
@@ -2003,7 +2042,10 @@ function App() {
   const handleGamePathInstall = useCallback(() => {
     if (!gamePathModalState) return;
 
-    openDownloadPage(gamePathModalState.serviceId, gamePathModalState.gameId);
+    void openDownloadPage(
+      gamePathModalState.serviceId,
+      gamePathModalState.gameId,
+    );
     gamePathModalOperationTrackerRef.current.invalidate();
     setGamePathModalState(null);
   }, [gamePathModalState, openDownloadPage]);
@@ -2562,6 +2604,125 @@ function App() {
                   activeGame={config.activeGame}
                   serviceChannel={config.serviceChannel}
                 />
+
+                {/* [SteamDeck] lsfg-vk 프레임 생성 토글 (게임 재실행 시 적용) */}
+                {isSteamDeck && (
+                  <button
+                    onClick={() =>
+                      window.electronAPI?.setConfig(
+                        "lsfgEnabled",
+                        !(config.lsfgEnabled === true),
+                      )
+                    }
+                    title="Lossless Scaling(lsfg-vk) 프레임 생성 — 변경 후 게임을 다시 실행하면 적용됩니다"
+                    style={{
+                      width: "340px",
+                      margin: "4px 0",
+                      padding: "6px 12px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      background:
+                        config.lsfgEnabled === true
+                          ? "var(--theme-accent)"
+                          : "rgba(0, 0, 0, 0.45)",
+                      color: config.lsfgEnabled === true ? "#000" : "#ddd",
+                      border: "1px solid var(--theme-accent)",
+                      borderRadius: "6px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      <circle cx="8.2" cy="7.2" r="3.9" />
+                      <polygon points="4.6,6.4 0.8,7.6 4.7,8.9" />
+                      <path d="M4.4 12.6c1.6 1.1 3.7 1.7 6 1.7 2.8 0 5.9-.9 8.3-2.5l3.2-2.1c.6 1 .9 2.2.9 3.4 0 4.4-4.4 7.4-10.4 7.4-5 0-8.9-2.5-9.6-6.2z" />
+                      <circle
+                        cx="9.4"
+                        cy="6.4"
+                        r="0.9"
+                        fill="rgba(0,0,0,0.55)"
+                      />
+                    </svg>
+                    프레임 생성 {config.lsfgEnabled === true ? "ON" : "OFF"}
+                  </button>
+                )}
+
+                {/* [SteamDeck] PoE1 무음 모드 — 필터 알림음만 남기고 음향을
+                    꺼서 성능 향상 (production_Config.ini 편집, 재실행 시 적용) */}
+                {isSteamDeck && config.activeGame === "POE1" && (
+                  <button
+                    onClick={() =>
+                      window.electronAPI?.setConfig(
+                        "poe1QuietSoundEnabled",
+                        !(config.poe1QuietSoundEnabled === true),
+                      )
+                    }
+                    title="게임 음향을 꺼서 성능을 올립니다 (아이템 필터 알림음만 유지) — 변경 후 게임을 다시 실행하면 적용됩니다"
+                    style={{
+                      width: "340px",
+                      margin: "4px 0",
+                      padding: "6px 12px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      background:
+                        config.poe1QuietSoundEnabled === true
+                          ? "var(--theme-accent)"
+                          : "rgba(0, 0, 0, 0.45)",
+                      color:
+                        config.poe1QuietSoundEnabled === true ? "#000" : "#ddd",
+                      border: "1px solid var(--theme-accent)",
+                      borderRadius: "6px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      {/* 스피커 본체 */}
+                      <path d="M3 9v6h4l5 4.5v-15L7 9H3z" />
+                      {config.poe1QuietSoundEnabled === true ? (
+                        /* 음소거 X */
+                        <path
+                          d="M15.5 9.5l5 5m0-5l-5 5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      ) : (
+                        /* 음파 */
+                        <path
+                          d="M15.5 8.5a5 5 0 010 7M18 6a9 9 0 010 12"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      )}
+                    </svg>
+                    무음 모드(필터음만){" "}
+                    {config.poe1QuietSoundEnabled === true ? "ON" : "OFF"}
+                  </button>
+                )}
 
                 <GameStartButton
                   onClick={handleGameStart}

@@ -9,6 +9,7 @@ import { GameStateProvider } from "./contexts/GameStateContext";
 import { DEBUG_APP_CONFIG } from "../shared/config";
 import { removeLauncherSplashForGamePathDiagnosticQaFixture } from "./qa/game-path-diagnostic-qa-dom";
 import { GamePathDiagnosticQaFixture } from "./qa/GamePathDiagnosticQaFixture";
+import { initGamepadNav } from "./utils/gamepad-nav";
 import { logger } from "./utils/logger";
 import { parseGamePathDiagnosticQaSearch } from "../shared/qa/game-path-diagnostic";
 
@@ -16,6 +17,9 @@ import type { ErrorReportData } from "../shared/debug-log-policy";
 import type { FatalErrorPayload } from "../shared/types";
 
 import "./App.css";
+
+// [SteamDeck] 게임패드 연결 시 컨트롤러 포커스 내비게이션 활성화
+initGamepadNav();
 
 const isDebug = window.location.hash === DEBUG_APP_CONFIG.HASH;
 const gamePathDiagnosticQaFixture = parseGamePathDiagnosticQaSearch(

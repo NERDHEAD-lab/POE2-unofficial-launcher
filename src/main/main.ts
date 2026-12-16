@@ -81,6 +81,11 @@ import {
   runManualGameInstallPathAction,
 } from "./game/GameInstallStatusReconciler";
 import { GameSessionTracker, SessionContext } from "./game/GameSessionTracker";
+import { runGameSetupInstaller } from "./game/GameSetupInstaller";
+import {
+  isKakaoStarterUrl,
+  launchKakaoGameDirect,
+} from "./game/KakaoDirectLaunch";
 import { registerDiagnosticLogIpc } from "./ipc/diagnostic-log-ipc";
 import { registerEventNotificationIpc } from "./ipc/event-notifications";
 import { registerGameStatusIpc } from "./ipc/game-status-ipc";
@@ -164,7 +169,9 @@ import {
   setupDiagnosticLogSink,
 } from "./utils/logger";
 import { LogParser } from "./utils/LogParser";
+import { applyLsfgConfig } from "./utils/lsfg-config";
 import { openExternalSafely } from "./utils/open-external";
+import { applyPoe1QuietSound } from "./utils/poe-sound-config";
 import { PowerShellManager } from "./utils/powershell";
 import {
   getGameInstallPath,
@@ -189,6 +196,7 @@ import {
   applyResolutionRules,
   enforceConstraints,
 } from "./utils/window-resolution";
+import { isWineEnvironment } from "./utils/wine";
 
 import type { TwitchRewardService } from "./services/TwitchRewardService";
 import type {
@@ -809,6 +817,47 @@ registerGameStatusIpc({
     acceptsKakaoPage(event, documentId, "game-status-update"),
 });
 
+// [SteamDeck] Wine/Proton에서 Electron 40의 GPU 프로세스가 죽으면 창이
+// 안 뜨거나 프로세스가 좀비로 남는다 (이후 설치기가 "앱 실행 중"으로
+// 오인하는 원인이 됨). Wine에서는 하드웨어 가속을 끈다.
+if (isWineEnvironment()) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch("disable-gpu-compositing");
+}
+
+// [SteamDeck] Wine 프리픽스에는 KakaoGamesStarter가 설치되어 있지 않아
+// 웹페이지의 kakaogamesstarter:// 프로토콜 핸드오프가 조용히 실패하고
+// 자동화가 "지연 발생"으로 멈춘다. 모든 창(게임 창, 로그인 팝업 포함)에서
+// 스타터 프로토콜을 가로채 게임 실행 파일을 토큰과 함께 직접 실행한다.
+if (isWineEnvironment()) {
+  app.on("web-contents-created", (_event, contents) => {
+    const interceptStarterProtocol = (
+      event: { preventDefault: () => void },
+      url: string,
+    ): void => {
+      if (!isKakaoStarterUrl(url)) return;
+      event.preventDefault();
+      if (appContext) {
+        void launchKakaoGameDirect(appContext, url);
+      } else {
+        logger.error(
+          "[KakaoDirectLaunch] App context not ready; cannot launch game.",
+        );
+      }
+    };
+    contents.on("will-navigate", interceptStarterProtocol);
+    contents.on("will-redirect", interceptStarterProtocol);
+    // iframe 안에서 프로토콜을 쏘는 경우까지 커버
+    contents.on("will-frame-navigate", (event) => {
+      if (!isKakaoStarterUrl(event.url)) return;
+      event.preventDefault();
+      if (appContext) {
+        void launchKakaoGameDirect(appContext, event.url);
+      }
+    });
+  });
+}
+
 // --- Single Instance Lock ---
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -1219,6 +1268,21 @@ ipcMain.handle(
     }
 
     return getGameInstallPathDiagnostics(serviceId, gameId);
+  },
+);
+
+// [SteamDeck] 렌더러가 스팀덱(Wine) 여부를 조회해 UI를 조정할 수 있게 한다
+ipcMain.handle("env:is-steamdeck", () => isWineEnvironment());
+
+// [SteamDeck] 공식 설치 프로그램을 런처가 직접 받아 같은 프리픽스에서 실행
+ipcMain.handle(
+  "game-install:run-setup",
+  async (
+    _event,
+    serviceId: AppConfig["serviceChannel"],
+    gameId: AppConfig["activeGame"],
+  ) => {
+    return runGameSetupInstaller(serviceId, gameId);
   },
 );
 
@@ -2157,6 +2221,16 @@ const createHandleWindowOpen =
       `[Main] Window Open Request: ${details.url} (ParentWC: ${parentWebContentsId}, Partition: ${parentPartition || "default"})`,
     );
 
+    // [SteamDeck] 카카오 페이지가 스타터 프로토콜을 window.open()으로 쏘는
+    // 경우가 있다. will-navigate 가로채기는 이 경로를 못 잡으므로 여기서도
+    // 직접 실행으로 연결한다 (놓치면 페이지가 '스타터 설치' 안내를 띄움).
+    if (isWineEnvironment() && isKakaoStarterUrl(details.url)) {
+      if (appContext) {
+        void launchKakaoGameDirect(appContext, details.url);
+      }
+      return { action: "deny" as const };
+    }
+
     const isDebugEnv = process.env.VITE_SHOW_GAME_WINDOW === "true";
     const showInactive = getEffectiveConfig("show_inactive_windows") === true;
     const shouldShowAtInit = isDebugEnv || showInactive;
@@ -2478,6 +2552,48 @@ const mainEventHandlers = [
       }
     },
   },
+  {
+    // [SteamDeck] 런처 설정으로 lsfg-vk 프레임 생성을 게임 프로세스에만
+    // 등록/해제한다 (리눅스 쪽 conf.toml을 Z: 드라이브로 편집)
+    id: "LsfgSettingsHandler",
+    targetEvent: EventType.CONFIG_CHANGE,
+    condition: (event: ConfigChangeEvent) =>
+      event.payload.key === "lsfgEnabled" ||
+      event.payload.key === "lsfgMultiplier",
+    handle: async (_event: ConfigChangeEvent, _context: AppContext) => {
+      const config = getConfig() as AppConfig;
+      const enabled = config.lsfgEnabled === true;
+      const multiplier = Number(config.lsfgMultiplier) || 2;
+
+      const result = await applyLsfgConfig(enabled, multiplier);
+      if (!result.ok) {
+        logger.warn(`[Main] lsfg-vk config update failed: ${result.error}`);
+        return;
+      }
+      if (enabled && !result.installed) {
+        logger.warn(
+          "[Main] lsfg-vk config written, but lsfg-vk does not appear to be installed (Decky Lossless Scaling 필요).",
+        );
+      }
+    },
+  },
+  {
+    // [SteamDeck] PoE1 무음 모드 — production_Config.ini의 [SOUND] 채널을
+    // 꺼서(필터 알림음만 유지) 구형 사운드 엔진의 성능 비용을 없앤다
+    id: "Poe1QuietSoundHandler",
+    targetEvent: EventType.CONFIG_CHANGE,
+    condition: (event: ConfigChangeEvent) =>
+      event.payload.key === "poe1QuietSoundEnabled",
+    handle: async (_event: ConfigChangeEvent, _context: AppContext) => {
+      const config = getConfig() as AppConfig;
+      const result = await applyPoe1QuietSound(
+        config.poe1QuietSoundEnabled === true,
+      );
+      if (!result.ok) {
+        logger.warn(`[Main] PoE1 quiet-sound update failed: ${result.error}`);
+      }
+    },
+  },
 ];
 
 // --- Patch IPC ---
@@ -2683,7 +2799,7 @@ function broadcastTitleUpdate() {
   const version = app.getVersion();
   const activeGame = (getEffectiveConfig("activeGame") || "POE2") as string;
   const gameName = getGameName(activeGame);
-  const appName = getAppName(gameName);
+  const appName = getAppName(gameName, isWineEnvironment());
 
   // 1. Update Application Name (for Notifications, Taskbar/TaskManager)
   // This can be called even before the window is created
@@ -2695,7 +2811,12 @@ function broadcastTitleUpdate() {
     "1440x960") as string;
   const isLowRes = resolutionMode !== "1440x960";
 
-  const title = getLauncherTitle(gameName, version, isLowRes);
+  const title = getLauncherTitle(
+    gameName,
+    version,
+    isLowRes,
+    isWineEnvironment(),
+  );
 
   // 2. Update Window System Title
   mainWindow.setTitle(title);
@@ -2828,7 +2949,9 @@ async function createWindow() {
   mainWindow.on("close", (e) => {
     if (!isQuitting) {
       const config = getConfig() as AppConfig;
-      if (config.closeAction === "minimize") {
+      // [SteamDeck] 게임 모드에는 트레이가 없어서 '트레이로 최소화'가 유령
+      // 프로세스만 남긴다. 덱에서는 X 버튼이 항상 런처를 완전히 종료한다.
+      if (config.closeAction === "minimize" && !isWineEnvironment()) {
         e.preventDefault();
         mainWindow?.hide();
         logger.log("[Main] Window hidden due to 'minimize' closeAction.");

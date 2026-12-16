@@ -64,8 +64,10 @@ import {
 import { setConfigWithEvent } from "../utils/config-utils";
 import { logger } from "../utils/logger";
 import { PowerShellManager } from "../utils/powershell";
+import { getProcessesInfo, runTaskkillDirect } from "../utils/process";
 import { getGameInstallPath } from "../utils/registry";
 import { RemoteVersionResolver } from "../utils/RemoteVersionResolver";
+import { isWineEnvironment } from "../utils/wine";
 
 import type { RemoteWebRootPayload } from "../../shared/types";
 import type {
@@ -1255,22 +1257,47 @@ export class PatchReservationService implements IService {
       await eventBus.emit(EventType.PROCESS_WILL_TERMINATE, this.context, {
         pid,
       });
-      terminationTasks.push(
-        powerShell.execute(`taskkill /PID ${pid} /F /T`, useAdmin),
-      );
+      // [SteamDeck] Wine에서는 감시로 얻은 pid가 리눅스 pid라 taskkill /PID에
+      // 쓸 수 없다 (엉뚱한 Windows 프로세스를 죽일 수 있음). 이름 기반
+      // /IM 종료(아래)만 사용한다.
+      if (!isWineEnvironment()) {
+        terminationTasks.push(
+          powerShell.execute(`taskkill /PID ${pid} /F /T`, useAdmin),
+        );
+      }
     }
 
     if (profile) {
       for (const keyword of profile.processKeywords) {
-        terminationTasks.push(
-          powerShell.execute(`taskkill /IM "${keyword}" /F /T`, useAdmin),
-        );
+        if (isWineEnvironment()) {
+          // Wine에는 PowerShell이 없으므로 taskkill.exe를 직접 실행한다
+          terminationTasks.push(runTaskkillDirect(["/IM", keyword, "/F"]));
+        } else {
+          terminationTasks.push(
+            powerShell.execute(`taskkill /IM "${keyword}" /F /T`, useAdmin),
+          );
+        }
       }
     }
 
     await Promise.allSettled(terminationTasks);
 
     if (!pid && processNames.length === 0) return true;
+
+    if (isWineEnvironment()) {
+      // [SteamDeck] Wine에는 PowerShell(Get-Process)이 없어 아래 검증이 항상
+      // 실패한다. /proc 스캔으로 이름 기반 잔존 여부만 확인한다 (Wine pid는
+      // 리눅스 pid라 -Id 검증도 불가). 종료 반영이 늦을 수 있어 잠시 재확인한다.
+      const names = profile?.processKeywords ?? [];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if ((await getProcessesInfo(names)).length === 0) return true;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      logger.error(
+        `[PatchReservation] Process cleanup verification failed for ${gameId}/${serviceId}.`,
+      );
+      return false;
+    }
 
     const pidQuery = pid
       ? `$remaining += @(Get-Process -Id ${pid} -ErrorAction SilentlyContinue);`

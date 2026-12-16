@@ -2,115 +2,52 @@
   <img src="src/renderer/assets/layout/frame-top-center.gif" width="100%" />
 </p>
 
-<h1 align="center">POE Unofficial Launcher</h1>
+<h1 align="center">POE Unofficial Launcher SD — 스팀덱 버전</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/NERDHEAD-lab/POE2-unofficial-launcher?include_prereleases&style=flat-square" />
-  <img src="https://img.shields.io/github/license/NERDHEAD-lab/POE2-unofficial-launcher?style=flat-square" />
-  <img src="https://img.shields.io/github/downloads/NERDHEAD-lab/POE2-unofficial-launcher/total?style=flat-square" />
+  <img src="https://img.shields.io/github/v/release/psp3322/POE2-unofficial-launcher-for-steamdeck?include_prereleases&style=flat-square" />
+  <img src="https://img.shields.io/github/license/psp3322/POE2-unofficial-launcher-for-steamdeck?style=flat-square" />
+  <img src="https://img.shields.io/github/downloads/psp3322/POE2-unofficial-launcher-for-steamdeck/total?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="README.md"><b>EN</b></a> | <a href="docs/README_KR.md"><b>KR</b></a>
+  <a href="README.md"><b>한국어</b></a> | <a href="docs/README_EN.md"><b>English</b></a>
 </p>
 
-> **Disclaimer**: This is an **unofficial** launcher for **Path of Exile** & **Path of Exile 2**. It is not affiliated with Grinding Gear Games or Kakao Games. Use at your own risk.
+**Path of Exile 1·2 (카카오게임즈)** 를 **스팀덱**에서 실행하기 위한 비공식 런처입니다.
+[NERDHEAD-lab/POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)를 스팀덱(Proton/Wine)에서 동작하도록 수정한 포크입니다.
 
-A Windows desktop launcher that takes the friction out of starting **Path of Exile** and **Path of Exile 2**. It handles the launch process for both the Kakao Games (Korea) client and the Grinding Gear Games (GGG) standalone client, gets rid of the UAC pop-up, lets you swap in your own fonts and UI themes, watches for common patch errors, and shows official news right inside the launcher.
+> ⚠️ **비공식** 런처입니다. 카카오게임즈·Grinding Gear Games와 무관하며, 사용에 따른 책임은 본인에게 있습니다.
 
-> **Windows only.** The Steam version of PoE / PoE 2 is **not** supported — use the GGG standalone client.
+## 스팀덱에서 되는 것
 
-<p align="center">
-  <img src="docs/PoE%20Unofficial%20Launcher%20preview.gif" width="100%" />
-</p>
+- **카카오 로그인 자동화** — 지정 PC 확인, 로그인 팝업, 인트로를 자동 처리
+- **카카오 스타터 없이 게임 실행** — 스팀덱에는 KakaoGamesStarter가 없어 원본 방식이 동작하지 않는데, 이 포크는 런처가 실행 토큰을 직접 가로채 게임을 바로 실행합니다
+- **랜덤숫자(compatdata) 수작업 불필요** — 설치파일을 스팀에 등록한 그대로 계속 실행하면 됩니다. 재실행 시 설치된 런처가 자동으로 뜹니다
+- **게임 자동 탐지** — 다른 스팀 항목(프리픽스)이나 SD카드에 이미 설치된 POE1/POE2를 알아서 찾습니다. 없으면 런처 안에서 공식 설치 프로그램을 바로 실행합니다
+- **덱 맞춤 UI** — 1280×800 풀스크린, 게임패드 내비게이션(D패드/A/B), X 버튼 = 완전 종료
+- **🦆 Lossless Scaling(lsfg-vk) 프레임 생성 토글** — 메인 화면 오리 버튼으로 켜고 끄기 (게임에만 적용되어 런처 크래시 없음)
+- **자동 업데이트** — 이 저장소 Releases에서 새 버전을 받아 자동 적용
 
-## Key Features
+## 설치 방법
 
-### Game launching
+1. 스팀덱을 **데스크탑 모드**로 전환
+2. [Releases](https://github.com/psp3322/POE2-unofficial-launcher-for-steamdeck/releases)에서 최신 `POE2-Unofficial-Launcher-Setup-....exe` 다운로드
+3. 데스크탑 모드의 Steam에서 **"비 Steam 게임 추가"**로 다운받은 파일 추가
+4. 추가한 게임 속성 → 호환 → **Proton Experimental (권장)** 또는 Proton 9.0 이상 강제 지정
+5. 실행하면 설치가 자동으로 진행되고 런처가 뜹니다 — **여기서 끝!** 경로 수정 없이 이후에도 같은 바로가기만 실행하면 됩니다
+6. 게임 모드로 전환 → 런처에서 카카오 로그인 → 게임 시작
 
-- **One-click start for PoE 1 & PoE 2** on both **Kakao Games** and the **Grinding Gear Games standalone client**. (Steam is not supported.)
-- **Kakao automation**: confirms the "Designated PC" (지정 PC) prompt, the login pop-up, and the intro modal for you. The automation runs in a hidden, sandboxed browser window so you never see the web UI.
-- **No more UAC pop-ups**. The launcher uses Windows' `RUNASINVOKER` compatibility flag to start the Kakao Games starter (`KakaogamesStarter.exe` / `DaumGameStarter.exe`) without elevation, so launching no longer triggers the User Account Control prompt. (This replaces the older Task Scheduler / `proxy.vbs` workaround; the legacy setup is detected and cleaned up automatically.)
+자세한 사용법·문제 해결·추천 그래픽 설정은 **[스팀덱 가이드](docs/README_STEAMDECK.md)** 를 참고하세요.
 
-### Customization
+## 알아둘 것
 
-- **Custom in-game fonts**. Install your own fonts, browse a downloadable font catalog, and assign different fonts per game (PoE 1 / PoE 2 — per service channel). The launcher rewrites the font's internal metadata so the game accepts your font in place of the original without modifying any game files.
-- **Game UI themes**. Pick from a catalog of themes that syncs automatically from the official theme repository; assets are cached locally and served to the launcher UI through a sandboxed `asset://` protocol.
+- **Decky Lossless Scaling을 스팀 실행옵션으로 걸지 마세요** — 런처까지 후킹되어 게임이 실행 직후 꺼집니다. 대신 런처 메인 화면의 🦆 토글을 사용하세요
+- 폰트 교체(시스템 폰트 설치) 기능은 Windows API 의존이라 스팀덱에서는 비활성화됩니다
+- 버그 제보·기능 건의: [Issues](https://github.com/psp3322/POE2-unofficial-launcher-for-steamdeck/issues) (런처 안 "기능 건의" 버튼도 여기로 연결됩니다)
 
-### Patch tools
+## 크레딧
 
-- **Auto-fix patch errors**. Detects recurring patch failures such as `Transferred a partial file` and recovers them automatically.
-- **Patch reservation**. Schedule a patch to run later (e.g. overnight) instead of waiting around for it now.
-- **Forced repair**. Trigger a full repair on demand when something looks wrong.
-
-### Information & convenience
-
-- **In-launcher news**. Official PoE notices and patch notes are scraped and displayed in a side panel — no need to open a browser.
-- **Auto-update**. The launcher updates itself in the background (powered by `electron-updater`); you'll get a prompt when a new version is ready.
-- **Process awareness**. Detects when the game is running, pauses background work when the launcher loses focus, and recovers cleanly across sleep/wake.
-- **First-run wizard**. A short onboarding flow walks you through UAC bypass and patch options the first time you open the app.
-- **Built-in debug console**. A diagnostics view for inspecting logs and configuration when you need to report a problem.
-
-### Privacy & security
-
-- **No stored passwords**. Login is handled by the publisher's own web flow inside a sandboxed Electron session; the launcher only relies on session cookies.
-- **Locked-down browser session**. The hidden game window runs in an isolated Electron session partition with sensitive web permissions (camera, microphone, geolocation, WebAuthn / passkey, MIDI, pointer lock, etc.) explicitly blocked.
-
-## Installation
-
-1. Go to the [Releases](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/releases) page.
-2. Download the latest `Setup.exe`.
-3. Run the installer.
-
-## Development
-
-For end users, nothing here is required — just use the installer above. This section is only for contributors who want to run the launcher from source.
-
-### Prerequisites
-
-- **Node.js >= 24** (see `engines` in `package.json`)
-- npm
-- Windows (the launcher is Windows-only)
-
-### Setup
-
-```bash
-# Clone
-git clone https://github.com/NERDHEAD-lab/POE2-unofficial-launcher.git
-cd POE2-unofficial-launcher
-
-# Install dependencies (npm install also works)
-npm run setup
-```
-
-### Common scripts
-
-```bash
-npm run dev        # Run in development mode (Vite + Electron)
-npm run dev:test   # Same as dev, but shows the hidden game window and opens DevTools
-npm run build      # Type-check, bundle, and produce a Windows installer
-npm run lint       # ESLint
-npm test           # Vitest
-```
-
-Detailed architecture and internal design notes are maintained separately as project-internal documentation and are not part of this repo.
-
-## Contributing
-
-Contributions are welcome. Please feel free to open an issue or submit a Pull Request.
-
-## License
-
-This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
-
-## Repository
-
-[https://github.com/NERDHEAD-lab/POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)
-
-## Support
-
-If you find this project helpful, please consider supporting the developer. [More Info](./docs/SUPPORT.md)
-
-<p align="center">
-  <img src="src/renderer/assets/layout/banner-bottom.png" width="100%" />
-</p>
+- 원본 런처: [NERDHEAD-lab/POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher) — 카카오 자동화의 모든 기반
+- 직접 실행 방식의 원조: Dr.Sashimi님의 poe2-kakao-launcher, [psp3322/poe1-kakao-launcher](https://github.com/psp3322/poe1-kakao-launcher)
+- 라이선스: [AGPL-3.0](LICENSE) (원본과 동일)
