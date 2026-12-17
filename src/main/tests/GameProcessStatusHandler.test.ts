@@ -6,7 +6,10 @@ import {
   GameProcessStopHandler,
 } from "../events/handlers/GameProcessStatusHandler";
 import { EventType, type AppContext, type ProcessEvent } from "../events/types";
-import { resetGameStatusCacheForTests } from "../state/GameStatusStore";
+import {
+  resetGameStatusCacheForTests,
+  updateGameStatusCache,
+} from "../state/GameStatusStore";
 
 import type { AppConfig, GameStatusState } from "../../shared/types";
 
@@ -49,6 +52,85 @@ describe("GameProcessStatusHandler", () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it.each([
+    ["POE2", "POE2_Launcher.exe", "authenticating"],
+    ["POE1", "POE_Launcher.exe", "preparing"],
+    ["POE2", "PathOfExile_KG.exe", "processing"],
+  ] as const)(
+    "keeps a new %s launch when the previous %s stops",
+    async (gameId, name, status) => {
+      updateGameStatusCache({ gameId, serviceId: "Kakao Games", status });
+      await GameProcessStopHandler.handle(
+        createProcessEvent(EventType.PROCESS_STOP, {
+          gameId,
+          name,
+          pid: 77,
+          path: "",
+        }),
+        {} as AppContext,
+      );
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(emittedStatuses()).toEqual([]);
+    },
+  );
+
+  it("does not apply a pending Kakao idle transition to a new launch", async () => {
+    const game = { gameId: "POE2", serviceId: "Kakao Games" } as const;
+    await GameProcessStopHandler.handle(
+      createProcessEvent(EventType.PROCESS_STOP, {
+        ...game,
+        name: "PathOfExile_KG.exe",
+        pid: 2,
+        path: "",
+      }),
+      {} as AppContext,
+    );
+    updateGameStatusCache({ ...game, status: "processing" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(emittedStatuses().map((s) => s.status)).toEqual(["stopping"]);
+  });
+
+  it("keeps the replacement launcher detected before the old PID exits in one poll", async () => {
+    const launcher = {
+      gameId: "POE2",
+      serviceId: "Kakao Games",
+      name: "POE2_Launcher.exe",
+      path: "",
+    } as const;
+    const processes = [
+      { ...launcher, pid: 1 },
+      { ...launcher, pid: 2 },
+    ];
+    const context = {
+      getConfig: () => false,
+      processWatcher: {
+        isProcessRunning: (name: string, matches: WatcherCriteria) =>
+          processes.some((p) => p.name === name && matches(p)),
+      },
+    } as unknown as AppContext;
+    await GameProcessStartHandler.handle(
+      createProcessEvent(EventType.PROCESS_START, processes[1]),
+      context,
+    );
+    await GameProcessStopHandler.handle(
+      createProcessEvent(EventType.PROCESS_STOP, processes[0]),
+      context,
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(emittedStatuses().map((s) => s.status)).toEqual(["running"]);
+    processes.shift();
+    await GameProcessStopHandler.handle(
+      createProcessEvent(EventType.PROCESS_STOP, processes[0]),
+      context,
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(emittedStatuses().map((s) => s.status)).toEqual([
+      "running",
+      "stopping",
+      "idle",
+    ]);
   });
 
   it("uses explicit Kakao client context instead of the last launcher", async () => {

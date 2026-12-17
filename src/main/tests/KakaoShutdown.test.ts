@@ -80,6 +80,68 @@ describe("Kakao windows during launcher shutdown", () => {
     eventBus.register(GameStatusSyncHandler);
   });
 
+  it.each([
+    ["POE1", StartPoe1KakaoHandler, "https://poe.kakaogames.com/"],
+    ["POE2", StartPoe2KakaoHandler, "https://pathofexile2.kakaogames.com/main"],
+  ] as const)(
+    "loads a new %s document before retrying an existing home",
+    async (gameId, handler, home) => {
+      let url: string = home;
+      const win = {
+        isDestroyed: () => false,
+        webContents: { id: 93, getURL: () => url, send: vi.fn() },
+        loadURL: vi.fn(async (target: string) => {
+          url = new URL(target).href;
+        }),
+      };
+      const context = {
+        ensureGameWindow: () => win,
+        disableValidationMode: vi.fn(),
+      } as unknown as AppContext;
+      const payload = { gameId, serviceId: "Kakao Games" } as const;
+      await handler.handle(
+        { type: EventType.UI_GAME_START_CLICK, payload },
+        context,
+      );
+      expect(win.loadURL).toHaveBeenNthCalledWith(1, "about:blank");
+      expect(url).toBe(home + "#autoStart");
+      expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith(
+        "execute-game-start",
+        payload,
+      );
+    },
+  );
+
+  it("does not restart a timed-out launch when a slow homepage finishes loading", async () => {
+    let resolveLoad!: () => void;
+    const win = {
+      isDestroyed: () => false,
+      webContents: { id: 93, getURL: () => "", send: vi.fn() },
+      loadURL: () =>
+        new Promise<void>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    };
+    const context = {
+      ensureGameWindow: () => win,
+      disableValidationMode: vi.fn(),
+    } as unknown as AppContext;
+    const payload = { gameId: "POE2", serviceId: "Kakao Games" } as const;
+    const pending = StartPoe2KakaoHandler.handle(
+      { type: EventType.UI_GAME_START_CLICK, payload },
+      context,
+    );
+    await eventBus.emit<GameStatusChangeEvent>(
+      EventType.GAME_STATUS_CHANGE,
+      context,
+      { ...payload, status: "error" },
+    );
+    resolveLoad();
+    await pending;
+    expect(getGameStatus("POE2", "Kakao Games").status).toBe("error");
+    expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+
   it("skips navigation before the concurrent game-start handler requests quit", async () => {
     const { notify, mainWindow, gameWindow, auxiliaryWindow } =
       setupProcessStart("close");
@@ -140,7 +202,7 @@ describe("Kakao windows during launcher shutdown", () => {
             finishLoad = resolve;
           }),
         ),
-        webContents: { id: 4, send: vi.fn() },
+        webContents: { id: 4, getURL: () => "", send: vi.fn() },
       };
       const context = {
         ensureGameWindow: vi.fn(() => gameWindow),
@@ -200,7 +262,7 @@ describe("Kakao windows during launcher shutdown", () => {
           failLoad = reject;
         }),
       ),
-      webContents: { id: 5, send: vi.fn() },
+      webContents: { id: 5, getURL: () => "", send: vi.fn() },
     };
     const context = {
       ensureGameWindow: () => gameWindow,
