@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.10.0...1.10.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* 카카오게임즈에서 게임을 다시 실행할 때 간헐적으로 무한 대기하는 문제 수정 ([#371](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/371)) ([b1b429b](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/b1b429b01ddfd7788e13f7268075ba7f400d5815))
+
 ## [1.10.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.9.0...1.10.0) (2026-12-14)
 
 
