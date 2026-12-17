@@ -1,5 +1,9 @@
 import { AppConfig } from "../../../shared/types";
-import { updateGameStatusCache } from "../../state/GameStatusStore";
+import {
+  getGameStatus,
+  isAutomationWindowDependentStatus,
+  updateGameStatusCache,
+} from "../../state/GameStatusStore";
 import { processMatchesGameContext } from "../../utils/game-process-context";
 import { logger } from "../../utils/logger";
 import { eventBus } from "../EventBus";
@@ -40,7 +44,20 @@ const emitGameStatus = (
   );
 };
 
-// ...
+// The old launcher and client can exit several seconds apart. Neither exit
+// owns a subsequent web launch, even when the game and service are identical.
+function stopKakaoGame(context: AppContext, gameId: AppConfig["activeGame"]) {
+  const service = "Kakao Games";
+  const { status } = getGameStatus(gameId, service);
+  if (isAutomationWindowDependentStatus(status) || status === "ready") return;
+
+  emitGameStatus(context, gameId, service, "stopping");
+  const stopping = getGameStatus(gameId, service);
+  setTimeout(() => {
+    if (getGameStatus(gameId, service) === stopping)
+      emitGameStatus(context, gameId, service, "idle");
+  }, 3000);
+}
 
 // --- State for Inference ---
 let lastDetectedKakaoLauncher: "POE1" | "POE2" | null = null;
@@ -96,6 +113,31 @@ const isProcessRunningForContext = (
   );
 };
 
+function stopKakaoLauncher(
+  event: ProcessEvent,
+  context: AppContext,
+  gameId: AppConfig["activeGame"],
+) {
+  const target = { gameId, serviceId: "Kakao Games" } as const;
+  if (isProcessRunningForContext(context, "PathOfExile_KG.exe", target)) {
+    logger.log(
+      `[GameProcess] ${gameId} Launcher stopped, but Client is running. Status maintained.`,
+    );
+    return;
+  }
+  // ProcessWatcher registers new PIDs before reporting the previous PID's exit.
+  if (
+    isProcessRunningForContext(
+      context,
+      event.payload.name,
+      target,
+      event.payload.pid,
+    )
+  )
+    return;
+  stopKakaoGame(context, gameId);
+}
+
 const PROCESS_STRATEGIES: ProcessStrategy[] = [
   // 1. Kakao PoE2 Launcher
   {
@@ -107,27 +149,7 @@ const PROCESS_STRATEGIES: ProcessStrategy[] = [
       lastDetectedKakaoLauncher = "POE2";
       emitGameStatus(context, "POE2", "Kakao Games", "running");
     },
-    onStop: (event, context) => {
-      // If Game Client is running, ignore Launcher stop
-      const isGameRunning = isProcessRunningForContext(
-        context,
-        "PathOfExile_KG.exe",
-        { gameId: "POE2", serviceId: "Kakao Games" },
-      );
-
-      if (isGameRunning) {
-        logger.log(
-          "[GameProcess] POE2 Launcher stopped, but Client is running. Status maintained.",
-        );
-        return;
-      }
-
-      // Transition: running -> stopping -> (3s) -> idle
-      emitGameStatus(context, "POE2", "Kakao Games", "stopping");
-      setTimeout(() => {
-        emitGameStatus(context, "POE2", "Kakao Games", "idle");
-      }, 3000);
-    },
+    onStop: (event, context) => stopKakaoLauncher(event, context, "POE2"),
   },
 
   // 2. Kakao PoE1 Launcher
@@ -140,27 +162,7 @@ const PROCESS_STRATEGIES: ProcessStrategy[] = [
       lastDetectedKakaoLauncher = "POE1";
       emitGameStatus(context, "POE1", "Kakao Games", "running");
     },
-    onStop: (event, context) => {
-      // If Game Client is running, ignore Launcher stop
-      const isGameRunning = isProcessRunningForContext(
-        context,
-        "PathOfExile_KG.exe",
-        { gameId: "POE1", serviceId: "Kakao Games" },
-      );
-
-      if (isGameRunning) {
-        logger.log(
-          "[GameProcess] POE1 Launcher stopped, but Client is running. Status maintained.",
-        );
-        return;
-      }
-
-      // Transition: running -> stopping -> (3s) -> idle
-      emitGameStatus(context, "POE1", "Kakao Games", "stopping");
-      setTimeout(() => {
-        emitGameStatus(context, "POE1", "Kakao Games", "idle");
-      }, 3000);
-    },
+    onStop: (event, context) => stopKakaoLauncher(event, context, "POE1"),
   },
 
   // 3. Kakao Generic Client (PathOfExile_KG.exe)
@@ -200,15 +202,7 @@ const PROCESS_STRATEGIES: ProcessStrategy[] = [
         return;
       }
 
-      // [Fix] Only trigger stop if the stopping process matches the current context
-      // e.g. If we think we are playing POE1, and KG Client stops -> Stop POE1.
-      // If we think we are playing POE2, and KG Client stops -> Stop POE2.
-      // This is logical for the shared executable.
-
-      emitGameStatus(context, inferredGameId, "Kakao Games", "stopping");
-      setTimeout(() => {
-        emitGameStatus(context, inferredGameId, "Kakao Games", "idle");
-      }, 3000);
+      stopKakaoGame(context, inferredGameId);
     },
   },
 

@@ -37,6 +37,12 @@ import {
   sameVersionContext,
   normalizeInstallPath,
 } from "../shared/game-version";
+import {
+  formatKakaoDiagnostic,
+  KakaoDiagnosticLimiter,
+  parseKakaoDiagnostic,
+  type KakaoDiagnosticFields,
+} from "../shared/kakao-diagnostics";
 import { getGameName, getLauncherTitle, getAppName } from "../shared/naming";
 import {
   NEWS_INITIAL_COUNT,
@@ -107,12 +113,7 @@ import {
   initKakaoSession,
   KAKAO_PARTITION,
 } from "./kakao/session";
-import {
-  formatKakaoDiagnostic,
-  KakaoDiagnosticLimiter,
-  parseKakaoDiagnostic,
-  type KakaoDiagnosticFields,
-} from "../shared/kakao-diagnostics";
+import { KakaoStartWait } from "./kakao/start-wait";
 import { shouldHideReleasedAutomationWindow } from "./kakao/visibility-policy";
 import { trayManager } from "./managers/TrayManager";
 import {
@@ -304,6 +305,7 @@ const retiredAutomationWindows = new WeakSet<BrowserWindow>();
 
 const kakaoChallengeGate = new KakaoChallengeGate(
   (id) => {
+    startWait.pause(id);
     for (const memberId of kakaoChallengeGate.taskMembers(id)) {
       const member = webContents.fromId(memberId);
       if (member && !member.isDestroyed()) member.send("kakao:page-paused");
@@ -337,6 +339,7 @@ const kakaoChallengeGate = new KakaoChallengeGate(
     );
   },
   (ids) => {
+    startWait.resume(ids);
     securityWait.resume(ids);
     if (
       suspendedValidationOwner !== null &&
@@ -460,6 +463,22 @@ const acceptsKakaoPage = createKakaoPageFilter(
   logKakaoDiagnostic,
 );
 
+const startWait = new KakaoStartWait(kakaoChallengeGate, (gameId, result) => {
+  if (isShutdownRequested() || isQuitting) return;
+  const serviceId = "Kakao Games";
+  const { status } = getGameStatus(gameId, serviceId);
+  if (status !== "preparing" && status !== "processing") return;
+  if (result === "timeout")
+    logger.error(
+      `[KakaoStartFailure] ${gameId} first page automation timed out.`,
+    );
+  void eventBus.emit<GameStatusChangeEvent>(
+    EventType.GAME_STATUS_CHANGE,
+    appContext,
+    { gameId, serviceId, status: result === "timeout" ? "error" : "idle" },
+  );
+});
+
 const securityWait = new SecurityCenterWait(kakaoChallengeGate, {
   active: (gameId) =>
     !isShutdownRequested() &&
@@ -522,6 +541,7 @@ app.on("web-contents-created", (_, wc) => {
       securityWait.commit(wc)
     ) {
       // Start at commit even if the renderer never gets to DOMContentLoaded.
+      startWait.handoff(wc.id);
       clearAutomationTimeout();
       lastActiveAutomationWebContentsId = wc.id;
     }
@@ -1847,6 +1867,7 @@ function setNavigationTrigger(
     }
   }
   kakaoChallengeGate.setTrigger(webContentsId, trigger ?? null, parentId);
+  if (parentId === undefined) startWait.bindRoot(webContentsId);
   if (trigger) logKakaoDiagnostic(webContentsId, "task.bound", { parentId });
   if (trigger) {
     logger.log(`[Context] WebContents ${webContentsId} marked as: ${trigger}`);
@@ -2110,6 +2131,7 @@ ipcMain.on(
   (event, timeoutMs: number, documentId?: number | null) => {
     if (!acceptsKakaoPage(event, documentId, "automation:update-timeout"))
       return;
+    startWait.handoff(event.sender.id);
     if (securityWait.managesTimeout(event.sender.id)) return;
     lastActiveAutomationWebContentsId = event.sender.id;
     startAutomationTimeout(timeoutMs);
@@ -2291,7 +2313,7 @@ ipcMain.on(
         return;
       }
 
-      showAutomationPrompt(window);
+      if (showAutomationPrompt(window)) startWait.handoff(event.sender.id);
     } else {
       securityWait.hidden(event.sender.id);
       if (forcedVisibleWindows.has(window.id)) {
@@ -3897,6 +3919,7 @@ eventBus.register({
       event.payload.serviceId === "Kakao Games" &&
       !isAutomationWindowDependentStatus(event.payload.status)
     ) {
+      startWait.finish(event.payload.gameId);
       securityWait.finish(event.payload.gameId);
     }
     await handleAutomationDumpGameStatus(event.payload);
