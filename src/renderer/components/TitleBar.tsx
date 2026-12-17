@@ -1,6 +1,7 @@
 import React from "react";
 
 import WindowControls from "./WindowControls";
+import { getLauncherTitle } from "../../shared/naming";
 import icon from "../assets/icon.ico"; // Assuming copied icon.ico works, or fallback
 
 import type { OperationalNotification } from "../../shared/types";
@@ -18,7 +19,12 @@ interface TitleBarProps {
 }
 
 const TitleBar: React.FC<TitleBarProps> = ({
-  title = `PoE Unofficial Launcher v${__APP_VERSION__}`,
+  title = getLauncherTitle(
+    window.electronAPI?.initialGameName ?? "PoE",
+    __APP_VERSION__,
+    false,
+    import.meta.env.DEV,
+  ),
   showUpdateIcon = false,
   onUpdateClick,
   devMode = false,
