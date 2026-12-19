@@ -66,6 +66,13 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     category: "General",
     description: "컴퓨터 시작 시 앱을 자동으로 실행합니다.",
   },
+  LAUNCHER_AUTO_UPDATE: {
+    key: "launcherAutoUpdate",
+    name: "Launcher Auto Update",
+    category: "General",
+    description:
+      "새 런처 버전을 백그라운드에서 다운로드하고 종료할 때 설치합니다.",
+  },
   START_MINIMIZED: {
     key: "startMinimized",
     name: "Start Minimized",
@@ -358,6 +365,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   show_inactive_windows: false,
   show_inactive_window_console: false,
   autoLaunch: false,
+  launcherAutoUpdate: false,
   startMinimized: false,
   closeAction: "minimize",
   quitOnGameStart: false,

@@ -279,6 +279,14 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             },
           },
           {
+            id: "launcherAutoUpdate",
+            type: "check",
+            label: "런처 자동 업데이트",
+            description:
+              "새 버전을 백그라운드에서 다운로드하고 런처를 종료할 때 설치합니다. 트레이로 최소화하면 설치되지 않습니다.",
+            icon: "download",
+          },
+          {
             id: "quitOnGameStart",
             type: "check",
             label: "게임 실행 시 런처 닫기",

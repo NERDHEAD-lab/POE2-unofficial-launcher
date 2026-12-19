@@ -5,13 +5,14 @@ import UpdateModal from "./UpdateModal";
 
 import type { UpdateStatus } from "../../shared/types";
 
-const renderModal = (status: UpdateStatus) => {
+const renderModal = (status: UpdateStatus, autoUpdate = false) => {
   const container = document.createElement("div");
   container.innerHTML = renderToStaticMarkup(
     <UpdateModal
-      isOpen
       version={"version" in status ? status.version || "" : ""}
       status={status}
+      autoUpdate={autoUpdate}
+      onAutoUpdateChange={vi.fn()}
       onUpdate={vi.fn()}
       onInstall={vi.fn()}
       onClose={vi.fn()}
@@ -21,7 +22,7 @@ const renderModal = (status: UpdateStatus) => {
 };
 
 describe("UpdateModal view states", () => {
-  it("shows a locked 0% progress view while requesting", () => {
+  it("disables repeat downloads but offers background progress while requesting", () => {
     const modal = renderModal({
       state: "requesting",
       progress: 0,
@@ -34,19 +35,29 @@ describe("UpdateModal view states", () => {
     expect(
       modal.querySelector<HTMLButtonElement>(".btn-update-primary")?.disabled,
     ).toBe(true);
-    expect(modal.querySelector(".update-secondary-actions")).toBeNull();
+    expect(modal.querySelector(".btn-update-secondary")?.textContent).toBe(
+      "백그라운드에서 계속",
+    );
   });
 
   it("shows the first actual progress value as downloading", () => {
-    const modal = renderModal({
-      state: "downloading",
-      progress: 7.25,
-      version: "1.6.1",
-    });
+    const modal = renderModal(
+      {
+        state: "downloading",
+        progress: 7.25,
+        version: "1.6.1",
+      },
+      true,
+    );
 
     expect(modal.textContent).toContain("업데이트 다운로드 중...");
     expect(modal.textContent).toContain("7%");
-    expect(modal.querySelector(".update-secondary-actions")).toBeNull();
+    expect(
+      modal.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
+    ).toBe(true);
+    expect(modal.querySelector(".btn-update-secondary")?.textContent).toBe(
+      "백그라운드에서 계속",
+    );
   });
 
   it("shows an enabled retry state after failure", () => {

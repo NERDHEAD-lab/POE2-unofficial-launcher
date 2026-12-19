@@ -130,6 +130,33 @@
   text-align: right;
 }
 
+.update-auto-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  margin-top: 12px;
+  color: var(--theme-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.update-auto-option input {
+  color-scheme: dark;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--theme-accent);
+  cursor: pointer;
+}
+
+.update-auto-description {
+  margin: 5px 0 0 24px;
+  color: #aaa;
+  text-align: left;
+  font-size: 13px;
+}
+
 /* Actions */
 .update-actions {
   display: flex;
