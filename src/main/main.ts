@@ -2717,7 +2717,7 @@ function broadcastTitleUpdate() {
     "1440x960") as string;
   const isLowRes = resolutionMode !== "1440x960";
 
-  const title = getLauncherTitle(gameName, version, isLowRes);
+  const title = getLauncherTitle(gameName, version, isLowRes, !app.isPackaged);
 
   // 2. Update Window System Title
   mainWindow.setTitle(title);
