@@ -844,11 +844,8 @@ function App() {
         ) {
           return;
         }
+        // Update checks only refresh the title bar. The user opens the dialog.
         setUpdateState(status);
-
-        if (status.state === "available" && !status.isSilent) {
-          setIsUpdateModalOpen(true);
-        }
       });
 
       // Trigger check
@@ -2465,13 +2462,7 @@ function App() {
         {/* 1. Top Title Bar (Outside Frame, High Z-Index) */}
         <TitleBar
           title={appTitle}
-          showUpdateIcon={
-            updateState.state === "available" ||
-            updateState.state === "requesting" ||
-            updateState.state === "downloading" ||
-            updateState.state === "downloaded" ||
-            updateState.state === "error"
-          }
+          updateStatus={updateState}
           onUpdateClick={() => setIsUpdateModalOpen(true)}
           devMode={config.dev_mode}
           debugConsole={config.debug_console}
