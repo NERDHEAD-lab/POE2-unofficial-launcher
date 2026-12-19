@@ -53,12 +53,11 @@ const TitleBar: React.FC<TitleBarProps> = ({
             type="button"
             className="update-btn"
             onClick={onUpdateClick}
-            title="런처 업데이트 자세히 보기"
+            aria-label={updateLabel}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               download
             </span>
-            {updateLabel}
           </button>
         )}
         <WindowControls

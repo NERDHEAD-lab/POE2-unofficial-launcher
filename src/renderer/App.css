@@ -177,18 +177,20 @@ img {
 }
 
 .title-bar .update-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 40px;
   height: 30px;
-  margin-right: 6px;
-  padding: 0 9px;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--theme-accent);
-  font: 500 13px var(--launcher-font-family);
-  white-space: nowrap;
   cursor: pointer;
+  transition:
+    color 0.2s,
+    box-shadow 0.2s;
 }
 
 .title-bar .update-btn .material-symbols-outlined {
@@ -197,8 +199,24 @@ img {
 
 .title-bar .update-btn:hover,
 .title-bar .update-btn:focus-visible {
-  background: rgba(255, 255, 255, 0.1);
   color: #fff;
+  box-shadow: 0 0 10px var(--theme-accent);
+}
+
+.title-bar .update-btn:hover::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 30%, #333);
+  border-radius: 4px;
+  background: #151513;
+  color: #e8e1c9;
+  font: 500 12px/1.5 var(--launcher-font-family);
 }
 
 .title-bar .update-btn:focus-visible {
