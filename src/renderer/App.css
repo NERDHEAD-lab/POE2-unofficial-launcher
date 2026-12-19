@@ -186,7 +186,7 @@ img {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--theme-accent);
+  color: hsl(from var(--theme-accent) h max(s, 85) clamp(65, l, 70));
   cursor: pointer;
   transition:
     color 0.2s,
@@ -199,7 +199,6 @@ img {
 
 .title-bar .update-btn:hover,
 .title-bar .update-btn:focus-visible {
-  color: #fff;
   box-shadow: 0 0 10px var(--theme-accent);
 }
 
