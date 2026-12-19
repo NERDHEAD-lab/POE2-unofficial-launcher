@@ -176,6 +176,36 @@ img {
   align-items: center;
 }
 
+.title-bar .update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-right: 6px;
+  padding: 0 9px;
+  border: none;
+  background: transparent;
+  color: var(--theme-accent);
+  font: 500 13px var(--launcher-font-family);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.title-bar .update-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.title-bar .update-btn:hover,
+.title-bar .update-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.title-bar .update-btn:focus-visible {
+  outline: 1px solid var(--theme-accent);
+  outline-offset: -2px;
+}
+
 /* Remove old separate drag region as TitleBar handles it */
 .title-drag-region {
   display: none;
