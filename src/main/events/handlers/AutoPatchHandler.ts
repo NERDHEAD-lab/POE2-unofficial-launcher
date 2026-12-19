@@ -83,7 +83,16 @@ class AutoPatchStateManager {
   >();
   private claimedAutoPatchRuns = new Map<
     number,
-    { retryCount: number; runId?: string; target?: RemoteWebRootPayload }
+    {
+      retryCount: number;
+      runId?: string;
+      target?: RemoteWebRootPayload;
+      executable?: string;
+      deferredExit?: Pick<
+        SessionState,
+        "gameId" | "serviceId" | "retryCount" | "runId" | "installPath"
+      >;
+    }
   >();
 
   private patchManager: PatchManager | null = null;
@@ -122,17 +131,53 @@ class AutoPatchStateManager {
     pid: number,
     serviceId: AppConfig["serviceChannel"],
     gameId: AppConfig["activeGame"],
+    executable?: string,
   ) {
     const key = `${gameId}_${serviceId}`;
     const expectation = this.autoPatchExpectations.get(key);
     const run = expectation ?? this.activeAutoPatchRuns.get(key);
     if (!run) return;
 
-    this.claimedAutoPatchRuns.set(pid, run);
+    this.claimedAutoPatchRuns.set(pid, {
+      ...run,
+      executable: executable && normalizeInstallPath(executable),
+    });
     if (expectation) {
       this.autoPatchExpectations.delete(key);
       this.activeAutoPatchRuns.set(key, expectation);
     }
+  }
+
+  // ProcessWatcher may report the replacement before the next log poll.
+  // Defer only the retry decision, never transfer session or completion proof.
+  public takeFailedAttempt(pid: number) {
+    const session = this.sessions.get(pid);
+    if (
+      session &&
+      (session.intentionalStop || !session.isAutoPatch || session.webRoot)
+    )
+      return;
+    const claim = this.claimedAutoPatchRuns.get(pid);
+    const failure = session ?? claim?.deferredExit;
+    if (!failure || !claim?.runId || !claim.executable) return failure;
+    for (const [otherPid, other] of this.claimedAutoPatchRuns) {
+      if (
+        otherPid !== pid &&
+        other.runId === claim.runId &&
+        other.executable === claim.executable
+      ) {
+        const { gameId, serviceId, retryCount, runId, installPath } = failure;
+        other.deferredExit = {
+          gameId,
+          serviceId,
+          retryCount,
+          runId,
+          installPath,
+        };
+        return;
+      }
+    }
+    return failure;
   }
 
   public setIntentionalStop(pid: number) {
@@ -167,6 +212,25 @@ class AutoPatchStateManager {
       session.webRoot = webRoot;
       session.webRootIsHistorical = isHistorical !== false;
       session.webRootPid = sourcePid;
+
+      // A self-restarting patcher can exit after its successor has received
+      // the root. Its empty session must not retry or fail that same attempt.
+      if (!session.runId || !session.installPath) return;
+      for (const [previousPid, claim] of this.claimedAutoPatchRuns) {
+        const previous = this.sessions.get(previousPid) ?? claim.deferredExit;
+        if (!previous || this.sessions.get(previousPid)?.webRoot) continue;
+        if (
+          previous.runId === session.runId &&
+          previous.gameId === session.gameId &&
+          previous.serviceId === session.serviceId &&
+          previous.installPath &&
+          normalizeInstallPath(previous.installPath) ===
+            normalizeInstallPath(session.installPath)
+        ) {
+          claim.deferredExit = undefined;
+          if (this.sessions.has(previousPid)) this.clearSession(previousPid);
+        }
+      }
     }
   }
 
@@ -307,7 +371,7 @@ export const AutoPatchProcessStartHandler: EventHandler<ProcessEvent> = {
   handle: async (event, _context) => {
     const { pid, serviceId, gameId } = event.payload;
     if (!serviceId || !gameId) return;
-    stateManager.claimProcess(pid, serviceId, gameId);
+    stateManager.claimProcess(pid, serviceId, gameId, event.payload.path);
   },
 };
 
@@ -416,7 +480,7 @@ export function confirmGameVersionForPid(
     )
   )
     return false;
-  // Preserve explicit line provenance without changing LogWatcher's PID inference.
+  // Keep verifying line provenance independently of the log monitor.
   // An old line attributed only by the monitor cannot prove this run's target.
   if (session.webRootPid !== undefined && session.webRootPid !== pid)
     return false;
@@ -566,42 +630,42 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
     const pid = event.payload.pid;
     const session = stateManager.getSession(pid);
 
+    const failure = stateManager.takeFailedAttempt(pid);
+    if (failure) {
+      if (failure.retryCount < 3) {
+        emitLog(
+          context,
+          `[AutoPatch] ⚠️ Abnormal exit detected for auto-patch session (PID ${pid}). Requesting retry ${failure.retryCount + 1}/3...`,
+          true,
+        );
+        eventBus.emit(EventType.PATCH_RETRY_REQUESTED, context, {
+          gameId: failure.gameId,
+          serviceId: failure.serviceId,
+          retryCount: failure.retryCount + 1,
+          runId: failure.runId,
+        } as PatchRetryRequestedEvent["payload"]);
+        stateManager.clearSession(pid);
+        return;
+      } else {
+        emitLog(
+          context,
+          `[AutoPatch] ❌ Max retries reached for ${failure.gameId} (${failure.serviceId}).`,
+          true,
+        );
+        eventBus.emit(EventType.PATCH_RESERVATION_FAILED, context, {
+          gameId: failure.gameId,
+          serviceId: failure.serviceId,
+          reason: "Max retries reached without log response.",
+          runId: failure.runId,
+        } as PatchReservationFailedEvent["payload"]);
+      }
+    }
+
     if (session) {
       emitLog(
         context,
         `[AutoPatch] Process ${pid} stop detected. Intentional: ${session.intentionalStop}`,
       );
-
-      // Check for Abnormal Exit (Crash/Closed without reaching WebRoot)
-      if (!session.intentionalStop && session.isAutoPatch && !session.webRoot) {
-        if (session.retryCount < 3) {
-          emitLog(
-            context,
-            `[AutoPatch] ⚠️ Abnormal exit detected for auto-patch session (PID ${pid}). Requesting retry ${session.retryCount + 1}/3...`,
-            true,
-          );
-          eventBus.emit(EventType.PATCH_RETRY_REQUESTED, context, {
-            gameId: session.gameId,
-            serviceId: session.serviceId,
-            retryCount: session.retryCount + 1,
-            runId: session.runId,
-          } as PatchRetryRequestedEvent["payload"]);
-          stateManager.clearSession(pid);
-          return;
-        } else {
-          emitLog(
-            context,
-            `[AutoPatch] ❌ Max retries reached for ${session.gameId} (${session.serviceId}).`,
-            true,
-          );
-          eventBus.emit(EventType.PATCH_RESERVATION_FAILED, context, {
-            gameId: session.gameId,
-            serviceId: session.serviceId,
-            reason: "Max retries reached without log response.",
-            runId: session.runId,
-          } as PatchReservationFailedEvent["payload"]);
-        }
-      }
 
       const aggressiveMode =
         context.getConfig("aggressivePatchMode") === true &&
@@ -691,6 +755,9 @@ export const AutoPatchProcessStopHandler: EventHandler<ProcessEvent> = {
         );
         stateManager.clearSession(pid);
       }
+    } else {
+      // A helper process may exit without ever writing its own log session.
+      stateManager.clearSession(pid);
     }
   },
 };

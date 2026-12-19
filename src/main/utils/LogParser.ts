@@ -31,7 +31,7 @@ export class LogParser {
   }
 
   /**
-   * Finds the byte offset of the last occurrence of a marker in a file.
+   * Finds the start of the last marker line, retaining its Client PID prefix.
    * If not found, returns the total size of the file.
    */
   public static async findLastMarkerOffset(
@@ -56,7 +56,9 @@ export class LogParser {
       const bufIndex = buffer.lastIndexOf(markerBuf);
 
       if (bufIndex !== -1) {
-        return startPos + bufIndex;
+        const newline =
+          bufIndex > 0 ? buffer.lastIndexOf(0x0a, bufIndex - 1) : -1;
+        return startPos + newline + 1;
       }
 
       return totalSize;

@@ -1,7 +1,12 @@
 import fs from "fs";
 import path from "path";
 
-import { AppConfig } from "../../shared/types";
+import {
+  gameVersionKey,
+  normalizeInstallPath,
+  isKnownGameVersion,
+} from "../../shared/game-version";
+import { AppConfig, GameVersionContext } from "../../shared/types";
 import { GAME_SERVICE_PROFILES } from "../config/GameServiceProfiles";
 import { eventBus } from "../events/EventBus";
 import {
@@ -18,354 +23,290 @@ import { getGameInstallPath } from "../utils/registry";
 const ERROR_PATTERN = "Transferred a partial file";
 const ERROR_THRESHOLD = 10;
 
+// The process watcher polls every three seconds. The new log can arrive first.
+const PID_DISCOVERY_GRACE_MS = 6000;
+
+const logger = new Logger({
+  type: "LOG_WATCHER",
+  typeColor: "#4fc1ff",
+  priority: 5,
+});
+
 export class LogWatcher implements IService {
   public readonly id = "LogWatcher";
-  private context: AppContext;
-  private logger = new Logger({
-    type: "LOG_WATCHER",
-    typeColor: "#4fc1ff",
-    priority: 5,
-  });
-  private watchTimer: NodeJS.Timeout | null = null;
-  private currentLogPath: string | null = null;
-  private lastSize: number = 0;
-  private historicalSize = 0;
-  private installPath: string | null = null;
-  private errorCount: number = 0;
-  private isMonitoring: boolean = false;
-  private lastCheckedGameId: AppConfig["activeGame"] | null = null;
-  private lastCheckedServiceId: AppConfig["serviceChannel"] | null = null;
-  private currentPid: number | null = null;
-  // [v30 FIX] Track multiple PIDs to prevent premature stopMonitoring during client self-restart
-  private activeGamePids = new Set<number>();
-  private lastReportedErrorCount: number = 0;
-  private isChecking = false;
+  private monitors = new Map<string, GameLogMonitor>();
 
-  constructor(context: AppContext) {
-    this.context = context;
-  }
-
-  private emitLog(content: string, isError: boolean = false) {
-    if (isError) {
-      this.logger.error(content);
-    } else {
-      this.logger.log(content);
-    }
-  }
+  constructor(private context: AppContext) {}
 
   public init() {
-    eventBus.on(EventType.PROCESS_START, async (event: ProcessEvent) => {
-      const { name, pid } = event.payload;
-      this.emitLog(`[Event:PROCESS_START] Received for ${name} (PID: ${pid})`);
-
+    eventBus.on(EventType.PROCESS_START, (event: ProcessEvent) => {
+      const { name, pid, path: executable } = event.payload;
       const serviceId =
         event.payload.serviceId ??
         (this.context.getConfig(
           "serviceChannel",
         ) as AppConfig["serviceChannel"]);
-      const activeGame =
+      const gameId =
         event.payload.gameId ??
         (this.context.getConfig("activeGame") as AppConfig["activeGame"]);
+      const profile = GAME_SERVICE_PROFILES[serviceId];
+      if (
+        !profile?.processKeywords.some((keyword) =>
+          name.toLowerCase().includes(keyword.toLowerCase()),
+        )
+      )
+        return;
 
-      if (this.isGameProcess(name, serviceId)) {
-        this.emitLog(
-          `[Event:PROCESS_START] Matched Game Process: ${name} (PID: ${pid}) -> Tracking LogWatcher`,
-        );
-        this.activeGamePids.add(pid);
-
-        // Update currentPid so events correctly reference the latest spawned client
-        this.currentPid = pid;
-
-        if (!this.isMonitoring) {
-          await this.startMonitoring(serviceId, activeGame, pid);
-        }
+      // Register synchronously so overlapping starts share one reader and cursor.
+      const key = gameVersionKey({ gameId, serviceId });
+      let monitor = this.monitors.get(key);
+      if (!monitor) {
+        monitor = new GameLogMonitor(this.context, serviceId, gameId);
+        this.monitors.set(key, monitor);
       }
+      monitor.track(pid, executable);
     });
 
     eventBus.on(EventType.PROCESS_STOP, (event: ProcessEvent) => {
-      const serviceId =
-        event.payload.serviceId ??
-        (this.context.getConfig(
-          "serviceChannel",
-        ) as AppConfig["serviceChannel"]);
-
-      if (this.isGameProcess(event.payload.name, serviceId)) {
-        const pid = event.payload.pid;
-        this.activeGamePids.delete(pid);
-        this.emitLog(
-          `[Event:PROCESS_STOP] Removed PID: ${pid} from LogWatcher tracking. Active remaining: ${this.activeGamePids.size}`,
-        );
-
-        // Only stop monitoring if NO related game processes remain alive.
-        if (this.activeGamePids.size === 0) {
-          this.emitLog(
-            `[LogWatcher] All related processes stopped. Tearing down monitor.`,
-          );
-          this.stopMonitoring();
-        }
+      for (const [key, monitor] of this.monitors) {
+        if (monitor.untrack(event.payload.pid)) this.monitors.delete(key);
       }
     });
   }
 
-  private isGameProcess(
-    name: string,
-    serviceId: AppConfig["serviceChannel"],
-  ): boolean {
-    const profile = GAME_SERVICE_PROFILES[serviceId];
-    if (!profile) return false;
+  public async stop(): Promise<void> {
+    for (const monitor of this.monitors.values()) monitor.stop();
+    this.monitors.clear();
+  }
+}
 
-    const lowerName = name.toLowerCase();
-    return profile.processKeywords.some((keyword) =>
-      lowerName.includes(keyword.toLowerCase()),
+class GameLogMonitor {
+  private processes = new Map<number, string | undefined>();
+  private timer?: NodeJS.Timeout;
+  private reading = false;
+  private offset = 0;
+  private historicalSize = 0;
+  private markerPid?: number;
+  private owner?: number;
+  private waitingSince?: number;
+  private errorCount = 0;
+  private reportedErrors = 0;
+
+  constructor(
+    private context: AppContext,
+    private serviceId: AppConfig["serviceChannel"],
+    private gameId: AppConfig["activeGame"],
+  ) {}
+
+  track(pid: number, executable?: string) {
+    this.processes.set(pid, executable);
+    if (!this.timer && !this.reading) void this.start();
+  }
+
+  untrack(pid: number) {
+    if (!this.processes.delete(pid) || this.processes.size) return false;
+    this.stop();
+    return true;
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.processes.clear();
+  }
+
+  private async start() {
+    this.reading = true;
+    try {
+      const { serviceId, gameId } = this;
+      logger.log(`Starting log monitor for ${serviceId} / ${gameId}`);
+      const installPath = await getGameInstallPath(serviceId, gameId);
+      if (!installPath) return;
+
+      const profile = GAME_SERVICE_PROFILES[serviceId];
+      const logPath = path.join(installPath, "logs", profile.logFileName);
+      this.historicalSize = (await fs.promises.stat(logPath)).size;
+      this.offset = await LogParser.findLastMarkerOffset(
+        logPath,
+        profile.logStartMarker,
+      );
+      if (!this.processes.size) return;
+      this.timer = setInterval(
+        () => this.checkLog(logPath, { serviceId, gameId, installPath }),
+        1000,
+      );
+    } catch (e) {
+      logger.error(`Failed to start: ${e}`);
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  private matches(pid: number, installPath: string) {
+    const executable = this.processes.get(pid);
+    return (
+      this.processes.has(pid) &&
+      (!executable ||
+        normalizeInstallPath(path.dirname(executable)) ===
+          normalizeInstallPath(installPath))
     );
   }
 
-  public async startMonitoring(
-    serviceId: AppConfig["serviceChannel"],
-    gameId: AppConfig["activeGame"],
-    pid?: number,
-  ) {
-    if (this.isMonitoring) return;
+  private resetSession(markerPid?: number) {
+    this.markerPid = markerPid;
+    this.owner = undefined;
+    this.waitingSince = undefined;
+    this.errorCount = 0;
+    this.reportedErrors = 0;
+  }
 
+  private async checkLog(logPath: string, game: GameVersionContext) {
+    if (this.reading || !this.processes.size) return;
+    this.reading = true;
     try {
-      this.emitLog(`Starting log monitor for ${serviceId} / ${gameId}`);
-
-      const installPath = await getGameInstallPath(serviceId, gameId);
-      if (!installPath) {
-        this.emitLog("Could not find install path. Skipping.", true);
-        return;
-      }
-
-      const config = GAME_SERVICE_PROFILES[serviceId];
-      if (!config) return;
-
-      const logPath = path.join(installPath, "logs", config.logFileName);
-
-      if (!fs.existsSync(logPath)) {
-        this.emitLog(`Log file not found at ${logPath}`, true);
-        return;
-      }
-
-      this.currentLogPath = logPath;
-      this.installPath = installPath;
-      this.historicalSize = (await fs.promises.stat(logPath)).size;
-      this.lastCheckedGameId = gameId;
-      this.lastCheckedServiceId = serviceId;
-      this.currentPid = pid || null;
-
-      const offset = await LogParser.findLastMarkerOffset(
-        logPath,
-        config.logStartMarker,
-        2 * 1024 * 1024,
-      );
-      this.lastSize = offset;
-
-      this.errorCount = 0;
-      this.lastReportedErrorCount = 0;
-      this.isMonitoring = true;
-
-      this.watchTimer = setInterval(() => this.checkLog(), 1000);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      this.emitLog(`Failed to start: ${msg}`, true);
-    }
-  }
-
-  public async stop(): Promise<void> {
-    this.stopMonitoring();
-  }
-
-  public async stopMonitoring() {
-    if (!this.isMonitoring) return;
-
-    // [Fix] Perform one final check to catch last-second errors/logs
-    // before the process exit is fully processed.
-    this.emitLog("Stopping monitor... Performing final log check.");
-    await this.checkLog();
-
-    if (this.watchTimer) {
-      clearInterval(this.watchTimer);
-      this.watchTimer = null;
-    }
-    this.isMonitoring = false;
-    this.currentLogPath = null;
-    this.currentPid = null;
-    this.emitLog("Monitoring stopped.");
-  }
-
-  private async checkLog() {
-    if (this.isChecking || !this.currentLogPath || !this.isMonitoring) return;
-    this.isChecking = true;
-
-    try {
-      const stats = await fs.promises.stat(this.currentLogPath);
-
-      if (stats.size < this.lastSize) {
-        this.lastSize = 0;
+      const { size } = await fs.promises.stat(logPath);
+      if (size < this.offset) {
+        this.offset = 0;
         this.historicalSize = 0;
-        this.errorCount = 0;
+        this.resetSession();
       }
+      if (size === this.offset) return;
+      const stream = fs.createReadStream(logPath, {
+        start: this.offset,
+        end: size - 1,
+        encoding: "utf8",
+      });
+      let data = "";
+      for await (const chunk of stream) data += chunk;
+      if (!this.processes.size) return;
 
-      if (stats.size > this.lastSize) {
-        let lineOffset = this.lastSize;
-        const stream = fs.createReadStream(this.currentLogPath, {
-          start: this.lastSize,
-          end: stats.size,
-          encoding: "utf8",
-        });
-
-        let newData = "";
-        for await (const chunk of stream) {
-          newData += chunk;
-        }
-
-        this.lastSize = stats.size;
-
-        const lines = newData.split("\n");
-
-        for (const line of lines) {
-          const isHistorical = lineOffset < this.historicalSize;
-          const parsedPid = LogParser.extractPid(line);
-          const sourcePid = parsedPid ? Number(parsedPid) : undefined;
-          lineOffset += Buffer.byteLength(line + "\n", "utf8");
-          const config = GAME_SERVICE_PROFILES[this.lastCheckedServiceId!];
-
-          // Check for Session Marker
-          if (line.includes(config.logStartMarker)) {
-            this.errorCount = 0;
-            this.lastReportedErrorCount = 0;
-            if (this.currentPid) {
-              this.emitLog(`Session Marker Found (PID: ${this.currentPid})`);
-              eventBus.emit(EventType.LOG_SESSION_START, this.context, {
-                sourcePid,
-                installPath: this.installPath!,
-                isHistorical,
-                gameId: this.lastCheckedGameId!,
-                serviceId: this.lastCheckedServiceId!,
-                pid: this.currentPid,
-                timestamp: Date.now(),
-              });
-            }
-          }
-
-          // [v32 REMOVED] Removing strict PID filtering for Kakao Patcher compatibility.
-          // Some patcher/downloader logs do not follow the standard "Client {PID}" format.
-          // By removing this, we can capture "Finished checking files" logs regardless of formatting.
-          /*
-          if (this.currentPid && !line.includes(`Client ${this.currentPid}`)) {
-            if (!line.includes(config.logStartMarker)) continue;
-          }
-          */
-
-          // Check for Backup Web Root
-          const backupWebRoot = LogParser.extractBackupWebRoot(line);
-          if (backupWebRoot && this.currentPid) {
-            this.emitLog(`Backup Web Root Found: ${backupWebRoot}`);
-            eventBus.emit(EventType.LOG_BACKUP_WEB_ROOT_FOUND, this.context, {
-              gameId: this.lastCheckedGameId!,
-              serviceId: this.lastCheckedServiceId!,
-              pid: this.currentPid,
-              backupWebRoot,
-              timestamp: Date.now(),
-            });
-          }
-          // Check for Web Root (Exclusive)
-          else {
-            const webRoot = LogParser.extractWebRoot(line);
-            if (webRoot && this.currentPid) {
-              this.emitLog(`Web Root Found: ${webRoot}`);
-              eventBus.emit(EventType.LOG_WEB_ROOT_FOUND, this.context, {
-                sourcePid,
-                installPath: this.installPath!,
-                isHistorical,
-                gameId: this.lastCheckedGameId!,
-                serviceId: this.lastCheckedServiceId!,
-                pid: this.currentPid,
-                webRoot,
-                timestamp: Date.now(),
-              });
-            }
-          }
-
-          if (line.includes(ERROR_PATTERN)) {
-            this.errorCount++;
-            this.emitLog(
-              `Error Detected (${this.errorCount}/${ERROR_THRESHOLD})`,
-              true,
-            );
-          }
-
-          // [New] Check for Patch Check Complete
-          if (LogParser.isPatchCheckComplete(line) && this.currentPid) {
-            this.emitLog(
-              `Patch Check Complete Detected (PID: ${this.currentPid})`,
-            );
-            eventBus.emit(EventType.LOG_PATCH_CHECK_COMPLETE, this.context, {
-              gameId: this.lastCheckedGameId!,
-              serviceId: this.lastCheckedServiceId!,
-              pid: this.currentPid,
-              timestamp: Date.now(),
-            });
-          }
-
-          // [New] Check for Game Startup
-          const startupTime = LogParser.extractStartupTime(line);
-          if (startupTime !== null && this.currentPid) {
-            this.emitLog(
-              `Game Startup Detected (PID: ${this.currentPid}, Time: ${startupTime}s)`,
-            );
-            eventBus.emit(EventType.LOG_GAME_STARTUP, this.context, {
-              sourcePid,
-              installPath: this.installPath!,
-              isHistorical,
-              gameId: this.lastCheckedGameId!,
-              serviceId: this.lastCheckedServiceId!,
-              pid: this.currentPid,
-              startupTime,
-              timestamp: Date.now(),
-            });
-          }
-        }
-
-        // [Korean Mode] Aggressive Patch Logic
-        // If aggressive mode is enabled AND auto-fix is on, we trigger immediately on the FIRST error (Threshold = 1).
-        // Otherwise, we use the standard threshold (10) to avoid false positives.
-        const aggressiveMode =
+      const marker = GAME_SERVICE_PROFILES[game.serviceId].logStartMarker;
+      const lines = data.split("\n");
+      // Keep an unfinished line at the cursor, including partial UTF-8 characters.
+      lines.pop();
+      const lastMarker = lines.findLastIndex((line) => line.includes(marker));
+      for (const [i, line] of lines.entries()) {
+        const historical = this.offset < this.historicalSize;
+        if (i === lastMarker)
+          this.resetSession(Number(LogParser.extractPid(line)) || undefined);
+        if (i > lastMarker && !this.consume(line, historical, game)) break;
+        this.offset += Buffer.byteLength(line + "\n");
+      }
+      if (
+        this.owner &&
+        this.matches(this.owner, game.installPath) &&
+        this.errorCount > this.reportedErrors
+      ) {
+        const aggressive =
           this.context.getConfig("aggressivePatchMode") === true &&
           this.context.getConfig("autoFixPatchError") === true;
-        const effectiveThreshold = aggressiveMode ? 1 : ERROR_THRESHOLD;
-
-        // [Improved] Emit only on change to avoid EventBus spam,
-        // but keep tracking higher counts.
-        if (
-          this.errorCount >= effectiveThreshold &&
-          this.errorCount !== this.lastReportedErrorCount
-        ) {
-          this.lastReportedErrorCount = this.errorCount;
-          this.emitLog(
-            `Error count updated: ${this.errorCount} (Threshold: ${effectiveThreshold})`,
-            true,
-          );
-
+        if (this.errorCount >= (aggressive ? 1 : ERROR_THRESHOLD)) {
+          this.reportedErrors = this.errorCount;
           eventBus.emit<LogErrorDetectedEvent>(
             EventType.LOG_ERROR_DETECTED,
             this.context,
             {
-              gameId: this.lastCheckedGameId!,
-              serviceId: this.lastCheckedServiceId!,
-              pid: this.currentPid!,
+              gameId: game.gameId,
+              serviceId: game.serviceId,
+              pid: this.owner,
               errorCount: this.errorCount,
-              logPath: this.currentLogPath,
+              logPath,
             },
           );
         }
       }
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      this.emitLog(`Error during check: ${msg}`, true);
-      this.stopMonitoring();
+    } catch (e) {
+      logger.error(`Error during check: ${e}`);
     } finally {
-      this.isChecking = false;
+      this.reading = false;
     }
+  }
+
+  private consume(
+    line: string,
+    isHistorical: boolean,
+    game: GameVersionContext,
+  ) {
+    const sourcePid = Number(LogParser.extractPid(line)) || undefined;
+    const backupWebRoot = LogParser.extractBackupWebRoot(line);
+    const webRoot = backupWebRoot ? null : LogParser.extractWebRoot(line);
+    if (webRoot && !isKnownGameVersion(LogParser.extractVersion(webRoot)))
+      return true;
+
+    // A PID-less patcher line can use an identified session, never the last
+    // process we happened to see. Keep sourcePid as the line's own evidence.
+    const pid = sourcePid ?? this.owner ?? this.markerPid;
+    if (!pid) return true;
+    if (!this.matches(pid, game.installPath)) {
+      // If the patcher restarted between process polls, retry this root.
+      if (webRoot && !this.processes.has(pid)) {
+        this.waitingSince ??= Date.now();
+        if (Date.now() - this.waitingSince < PID_DISCOVERY_GRACE_MS)
+          return false;
+      }
+      return true;
+    }
+    if (pid !== this.owner) {
+      // A helper's ordinary log must not open an empty reservation session.
+      // Preserve retries for a single patcher that fails before its first root.
+      const patchStart =
+        !this.owner &&
+        this.processes.size === 1 &&
+        sourcePid === pid &&
+        (!this.markerPid || this.markerPid === pid) &&
+        (line.includes("] Started patching ") ||
+          line.includes("] Send patching protocol "));
+      if (!webRoot && !patchStart) return true;
+      this.resetSession(pid);
+      this.owner = pid;
+      logger.log(`Session Marker Found (PID: ${pid})`);
+      eventBus.emit(EventType.LOG_SESSION_START, this.context, {
+        ...game,
+        pid,
+        sourcePid,
+        isHistorical,
+        timestamp: Date.now(),
+      });
+    }
+
+    const payload = {
+      gameId: game.gameId,
+      serviceId: game.serviceId,
+      pid,
+      timestamp: Date.now(),
+    };
+    if (backupWebRoot) {
+      logger.log(`Backup Web Root Found: ${backupWebRoot}`);
+      eventBus.emit(EventType.LOG_BACKUP_WEB_ROOT_FOUND, this.context, {
+        ...payload,
+        backupWebRoot,
+      });
+    } else if (webRoot) {
+      logger.log(`Web Root Found: ${webRoot}`);
+      eventBus.emit(EventType.LOG_WEB_ROOT_FOUND, this.context, {
+        ...payload,
+        sourcePid,
+        installPath: game.installPath,
+        isHistorical,
+        webRoot,
+      });
+    }
+
+    if (LogParser.isPatchCheckComplete(line)) {
+      logger.log(`Patch Check Complete Detected (PID: ${pid})`);
+      eventBus.emit(EventType.LOG_PATCH_CHECK_COMPLETE, this.context, payload);
+    }
+    const startupTime = LogParser.extractStartupTime(line);
+    if (startupTime !== null && !isHistorical) {
+      logger.log(`Game Startup Detected (PID: ${pid}, Time: ${startupTime}s)`);
+      eventBus.emit(EventType.LOG_GAME_STARTUP, this.context, {
+        ...payload,
+        sourcePid,
+        installPath: game.installPath,
+        isHistorical,
+        startupTime,
+      });
+    }
+    if (line.includes(ERROR_PATTERN)) this.errorCount++;
+    return true;
   }
 }

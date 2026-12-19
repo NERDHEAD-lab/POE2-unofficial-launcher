@@ -10,7 +10,7 @@ import React, {
 import { CONFIG_KEYS } from "../shared/config";
 import { NEWS_KEYWORD_CONFIG_KEY } from "../shared/news-keywords";
 import {
-  assessGameVersion,
+  hasObservedGameUpdate,
   gameVersionKey,
   gameVersionContextKey,
   versionContextFromConfig,
@@ -1065,12 +1065,10 @@ function App() {
       return false;
     }
     const context = versionContextFromConfig(config);
-    return (
-      assessGameVersion(
-        context,
-        VersionService.getSnapshot(remoteVersions, context),
-        config.knownGameVersions?.[gameVersionKey(context)],
-      ) === "changed"
+    return hasObservedGameUpdate(
+      context,
+      VersionService.getSnapshot(remoteVersions, context),
+      config.knownGameVersions?.[gameVersionKey(context)],
     );
   }, [activeGameStatus.status, config, remoteVersions]);
 
