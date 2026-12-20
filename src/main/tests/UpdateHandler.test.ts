@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   axiosGet: vi.fn(),
   axiosIsAxiosError: vi.fn(),
   fetchChangelogs: vi.fn(),
+  emit: vi.fn(),
   flush: vi.fn(),
   stop: vi.fn(),
   saveDiagnostic: vi.fn(),
@@ -84,6 +85,8 @@ vi.mock("../services/ChangelogService", () => ({
   },
 }));
 
+vi.mock("../events/EventBus", () => ({ eventBus: { emit: mocks.emit } }));
+
 vi.mock("../utils/logger", () => ({
   logger: mocks.logger,
 }));
@@ -113,14 +116,16 @@ const installEvent: UIUpdateInstallEvent = {
 
 const createWindowContext = () => {
   const send = vi.fn();
+  const getConfig = vi.fn((_key: string) => false);
   const windowContext = {
+    getConfig,
     mainWindow: {
       isDestroyed: () => false,
       webContents: { send },
     },
   } as unknown as AppContext;
 
-  return { context: windowContext, send };
+  return { context: windowContext, send, getConfig };
 };
 
 const createDeferred = <T = void>() => {
@@ -423,6 +428,182 @@ describe("UpdateHandler", () => {
       expect.stringContaining("Update check could not reach update server"),
     );
     expect(mocks.logger.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps manual mode until opt-in, then downloads an already available update only once", async () => {
+    const {
+      triggerUpdateCheck,
+      LauncherAutoUpdateHandler,
+      UpdateDownloadHandler,
+    } = await loadUpdateHandler();
+    const { context, getConfig, send } = createWindowContext();
+    await triggerUpdateCheck(context);
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    expect(mocks.autoUpdater.downloadUpdate).not.toHaveBeenCalled();
+    expect(send).toHaveBeenLastCalledWith(
+      "update-status-change",
+      expect.objectContaining({ state: "available" }),
+    );
+
+    getConfig.mockImplementation((key) => key === "launcherAutoUpdate");
+    await LauncherAutoUpdateHandler.handle(
+      {
+        type: EventType.CONFIG_CHANGE,
+        payload: { key: "launcherAutoUpdate", oldValue: false, newValue: true },
+      },
+      context,
+    );
+    await UpdateDownloadHandler.handle(downloadEvent, context);
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenLastCalledWith("update-status-change", {
+      state: "requesting",
+      version: "1.3.4",
+      progress: 0,
+      isSilent: true,
+    });
+  });
+
+  it.each([true, false])(
+    "uses the latest automatic install preference at quit (enabled=%s)",
+    async (enabled) => {
+      const { triggerUpdateCheck, installDownloadedForRelaunch } =
+        await loadUpdateHandler();
+      const { context, getConfig, send } = createWindowContext();
+      getConfig.mockReturnValue(true);
+      await triggerUpdateCheck(context, true);
+      await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+      expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+      getConfig.mockReturnValue(false);
+      emitAutoUpdaterEvent("update-downloaded", { version: "1.3.4" });
+      expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(true);
+      expect(send).toHaveBeenLastCalledWith("update-status-change", {
+        state: "downloaded",
+        version: "1.3.4",
+        isSilent: true,
+      });
+      expect(mocks.app.quit).not.toHaveBeenCalled();
+      getConfig.mockReturnValue(enabled);
+      if (!enabled) expect(installDownloadedForRelaunch(vi.fn())).toBe(false);
+      mocks.app.on.mock.calls.find(([channel]) => channel === "quit")![1]();
+      expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(enabled);
+      expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recovers a failed automatic download on the next scheduled check, not on late events", async () => {
+    const { triggerUpdateCheck } = await loadUpdateHandler();
+    const { context, getConfig, send } = createWindowContext();
+    getConfig.mockReturnValue(true);
+    mocks.autoUpdater.downloadUpdate.mockRejectedValueOnce(
+      new Error("timeout"),
+    );
+    await triggerUpdateCheck(context);
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+
+    mocks.axiosGet.mockResolvedValueOnce({
+      status: 200,
+      data: { tag_name: "v1.3.5" },
+    });
+    mocks.autoUpdater.checkForUpdates.mockResolvedValueOnce({
+      isUpdateAvailable: true,
+      updateInfo: { version: "1.3.5" },
+    });
+    await triggerUpdateCheck(context, true);
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(
+      "update-status-change",
+      expect.objectContaining({
+        state: "requesting",
+        version: "1.3.5",
+        isSilent: true,
+      }),
+    );
+  });
+
+  it("waits for opt-in again if the user disables automatic updates during a retry check", async () => {
+    const { triggerUpdateCheck, LauncherAutoUpdateHandler } =
+      await loadUpdateHandler();
+    const { context, getConfig, send } = createWindowContext();
+    getConfig.mockReturnValue(true);
+    mocks.autoUpdater.downloadUpdate.mockRejectedValueOnce(
+      new Error("timeout"),
+    );
+    await triggerUpdateCheck(context);
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    const pending = createDeferred<{
+      isUpdateAvailable: boolean;
+      updateInfo: { version: string };
+    }>();
+    mocks.autoUpdater.checkForUpdates.mockReturnValueOnce(pending.promise);
+    const retry = triggerUpdateCheck(context, true);
+    getConfig.mockReturnValue(false);
+    pending.resolve({
+      isUpdateAvailable: true,
+      updateInfo: { version: "1.3.5" },
+    });
+    await retry;
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+    getConfig.mockReturnValue(true);
+    await LauncherAutoUpdateHandler.handle(
+      {
+        type: EventType.CONFIG_CHANGE,
+        payload: { key: "launcherAutoUpdate", oldValue: false, newValue: true },
+      },
+      context,
+    );
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(
+      "update-status-change",
+      expect.objectContaining({ state: "requesting", version: "1.3.5" }),
+    );
+  });
+
+  it("keeps a manual retry installable after automatic download fails and the option is turned off", async () => {
+    const { triggerUpdateCheck, UpdateDownloadHandler } =
+      await loadUpdateHandler();
+    const { context, getConfig, send } = createWindowContext();
+    getConfig.mockReturnValue(true);
+    mocks.autoUpdater.downloadUpdate.mockRejectedValueOnce(
+      new Error("timeout"),
+    );
+    await triggerUpdateCheck(context);
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    expect(send).toHaveBeenLastCalledWith(
+      "update-status-change",
+      expect.objectContaining({ state: "error", isSilent: true }),
+    );
+    getConfig.mockReturnValue(false);
+    await UpdateDownloadHandler.handle(downloadEvent, context);
+    emitAutoUpdaterEvent("update-downloaded", { version: "1.3.4" });
+    mocks.app.on.mock.calls.find(([channel]) => channel === "quit")![1]();
+    expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(true);
+    expect(send).toHaveBeenLastCalledWith(
+      "update-status-change",
+      expect.objectContaining({ state: "downloaded", isSilent: false }),
+    );
+  });
+
+  it("leaves patch notes in the menu instead of opening them on startup when automatic updates are enabled", async () => {
+    const { ChangelogCheckHandler } =
+      await import("../events/handlers/ChangelogCheckHandler");
+    const { context, getConfig } = createWindowContext();
+    const event = {
+      type: EventType.CONFIG_CHANGE,
+      payload: { key: "launcherVersion", oldValue: "1.3.3", newValue: "1.3.4" },
+    } as const;
+    mocks.fetchChangelogs.mockResolvedValue([{ version: "1.3.4" }]);
+    getConfig.mockReturnValue(true);
+    await ChangelogCheckHandler.handle(event, context);
+    expect(mocks.emit).not.toHaveBeenCalled();
+    getConfig.mockReturnValue(false);
+    await ChangelogCheckHandler.handle(event, context);
+    expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+      EventType.SHOW_CHANGELOG,
+      context,
+      expect.objectContaining({ newVersion: "1.3.4" }),
+    );
   });
 
   it("broadcasts requesting immediately and ignores duplicate downloads until completion", async () => {

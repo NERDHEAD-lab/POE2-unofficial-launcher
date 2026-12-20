@@ -20,7 +20,9 @@ export const ChangelogCheckHandler: EventHandler<ConfigChangeEvent> = {
     return event.payload.key === "launcherVersion";
   },
 
-  handle: async (event, _context: AppContext) => {
+  handle: async (event, context: AppContext) => {
+    // Automatic updates stay quiet on next launch. Patch notes remain in the menu.
+    if (context.getConfig("launcherAutoUpdate") === true) return;
     const { oldValue, newValue } = event.payload;
 
     if (
@@ -44,7 +46,7 @@ export const ChangelogCheckHandler: EventHandler<ConfigChangeEvent> = {
         logger.log(
           `[ChangelogCheckHandler] Broadcasting SHOW_CHANGELOG with ${changelogs.length} items.`,
         );
-        eventBus.emit(EventType.SHOW_CHANGELOG, _context, {
+        eventBus.emit(EventType.SHOW_CHANGELOG, context, {
           changelogs,
           oldVersion: oldValue,
           newVersion: newValue,

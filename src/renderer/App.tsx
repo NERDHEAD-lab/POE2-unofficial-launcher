@@ -2262,14 +2262,19 @@ function App() {
         />
       )}
 
-      <UpdateModal
-        isOpen={isUpdateModalOpen}
-        version={"version" in updateState ? updateState.version || "" : ""}
-        status={updateState}
-        onUpdate={handleUpdateClick}
-        onInstall={handleInstallClick}
-        onClose={handleUpdateDismiss}
-      />
+      {isUpdateModalOpen && (
+        <UpdateModal
+          version={"version" in updateState ? updateState.version || "" : ""}
+          status={updateState}
+          autoUpdate={config.launcherAutoUpdate === true}
+          onAutoUpdateChange={(enabled) =>
+            window.electronAPI.setConfig("launcherAutoUpdate", enabled)
+          }
+          onUpdate={handleUpdateClick}
+          onInstall={handleInstallClick}
+          onClose={handleUpdateDismiss}
+        />
+      )}
 
       <GamePathDiagnosticModal
         isOpen={gamePathModalState !== null}

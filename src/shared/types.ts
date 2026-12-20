@@ -71,6 +71,7 @@ export interface AppConfig {
   autoGameStartAfterFix: boolean;
   backupPatchFiles: boolean;
   autoLaunch: boolean;
+  launcherAutoUpdate: boolean;
   startMinimized: boolean;
   closeAction: "minimize" | "close";
   quitOnGameStart: boolean;
