@@ -2894,10 +2894,9 @@ async function createWindow() {
         if (shouldShowWindow && !win.isVisible()) {
           win.show();
         }
-      } else {
-        if (win.isVisible()) {
-          win.hide();
-        }
+      } else if (win.isVisible() && !appContext.isForcedVisible?.(win.id)) {
+        // Login and verification prompts can wait indefinitely for user input.
+        win.hide();
       }
     });
 
