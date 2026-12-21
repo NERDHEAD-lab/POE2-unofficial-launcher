@@ -8,6 +8,9 @@ import { DEFAULT_QUICK_TOOLS } from "./quick-tools";
 import { AppConfig, ConfigDefinition } from "./types";
 import { defaultWebShortcuts } from "./web-shortcuts";
 
+export const LAUNCHER_AUTO_UPDATE_DESCRIPTION =
+  "런처를 사용하지 않을 때 자동으로 업데이트합니다.";
+
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
   VISIBLE_GAMES: {
     key: "visibleGames",
@@ -70,8 +73,7 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     key: "launcherAutoUpdate",
     name: "Launcher Auto Update",
     category: "General",
-    description:
-      "새 런처 버전을 백그라운드에서 다운로드하고 종료할 때 설치합니다.",
+    description: LAUNCHER_AUTO_UPDATE_DESCRIPTION,
   },
   START_MINIMIZED: {
     key: "startMinimized",
