@@ -22,6 +22,18 @@ const renderModal = (status: UpdateStatus, autoUpdate = false) => {
 };
 
 describe("UpdateModal view states", () => {
+  it("describes the opt-in tray restart before downloading", () => {
+    const modal = renderModal({ state: "available", version: "1.11.0" });
+    const option = modal.querySelector<HTMLInputElement>(
+      ".update-auto-option input",
+    );
+    expect(option?.checked).toBe(false);
+    expect(
+      modal.querySelector("#" + option?.getAttribute("aria-describedby"))
+        ?.textContent,
+    ).toContain("트레이에서 5분");
+  });
+
   it("disables repeat downloads but offers background progress while requesting", () => {
     const modal = renderModal({
       state: "requesting",

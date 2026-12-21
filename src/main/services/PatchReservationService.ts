@@ -61,6 +61,10 @@ import {
   getGameStatus,
   isLaunchBlockingStatus,
 } from "../state/GameStatusStore";
+import {
+  beginPatchActivity,
+  noteLauncherActivity,
+} from "../state/LauncherActivity";
 import { setConfigWithEvent } from "../utils/config-utils";
 import { logger } from "../utils/logger";
 import { PowerShellManager } from "../utils/powershell";
@@ -127,6 +131,10 @@ export class PatchReservationService implements IService {
   private isProcessing = false;
   private queueGeneration = 0;
 
+  public hasPendingWork(): boolean {
+    return this.isProcessing || this.reservationQueue.length > 0;
+  }
+
   // State-specific timeouts
   private stateTimeout: NodeJS.Timeout | null = null;
   private abnormalExitTimeout: NodeJS.Timeout | null = null;
@@ -137,7 +145,10 @@ export class PatchReservationService implements IService {
   // Dynamic listener IDs for cleanup
   private dynamicListenerIds: Map<EventType, string> = new Map();
 
-  constructor(private context: AppContext) {
+  constructor(
+    private context: AppContext,
+    private isShuttingDown: () => boolean = () => false,
+  ) {
     this.initEventListeners();
   }
 
@@ -382,6 +393,7 @@ export class PatchReservationService implements IService {
   }
 
   private handleIdleEntry() {
+    noteLauncherActivity();
     this.reservationQueue.shift();
     this.isProcessing = false;
     this.processQueue();
@@ -679,6 +691,7 @@ export class PatchReservationService implements IService {
         new Date(res.targetTime).getTime() - now.getTime(),
       );
       const timer = setTimeout(() => {
+        if (this.isShuttingDown()) return;
         this.enqueue(res);
         this.removeReservation(res.id);
         this.scheduledTimers.delete(res.id);
@@ -783,6 +796,7 @@ export class PatchReservationService implements IService {
       const timer = setTimeout(
         () => {
           this.renewedScheduledTimers.delete(reservation.id);
+          if (this.isShuttingDown()) return;
           if (!this.isRenewedTokenCurrent(reservation.id, token)) return;
           void this.handleRenewedOccurrence(reservation, dueAt, token);
         },
@@ -799,7 +813,11 @@ export class PatchReservationService implements IService {
     dueAt: number,
     token: number,
   ) {
-    const outcome = await this.checkRenewedReservation(reservation, token);
+    const finishCheck = beginPatchActivity();
+    const outcome = await this.checkRenewedReservation(
+      reservation,
+      token,
+    ).finally(finishCheck);
     if (
       !this.isRenewedTokenCurrent(reservation.id, token) ||
       !this.hasRenewedReservation(reservation.id)
@@ -1039,6 +1057,7 @@ export class PatchReservationService implements IService {
     ) {
       return;
     }
+    noteLauncherActivity();
     this.reservationQueue.push(task);
     this.processQueue();
   }

@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { app, Menu, Tray, BrowserWindow } from "electron";
 
+import { isShutdownRequested } from "../app-shutdown";
 import { triggerUpdateCheck } from "../events/handlers/UpdateHandler";
 import { AppContext } from "../events/types";
 import { logger } from "../utils/logger";
@@ -32,6 +33,10 @@ class TrayManager {
       this.tray.destroy();
     }
     this.tray = null;
+  }
+
+  public isAvailable(): boolean {
+    return !!this.tray && !this.tray.isDestroyed();
   }
 
   private createTray() {
@@ -80,6 +85,7 @@ class TrayManager {
   }
 
   private showMainWindow() {
+    if (isShutdownRequested()) return;
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       if (this.mainWindow.isMinimized()) this.mainWindow.restore();
       this.mainWindow.show();

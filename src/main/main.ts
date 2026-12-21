@@ -59,6 +59,7 @@ import { FontIpcHandler } from "./events/handlers/FontIpcHandler";
 import { ToolForceRepairHandler } from "./events/handlers/ToolHandler";
 import {
   installDownloadedForRelaunch,
+  quitAfterGameStart,
   triggerUpdateCheck,
 } from "./events/handlers/UpdateHandler";
 import {
@@ -87,6 +88,7 @@ import {
   runManualGameInstallPathAction,
 } from "./game/GameInstallStatusReconciler";
 import { GameSessionTracker, SessionContext } from "./game/GameSessionTracker";
+import { consumeTrayRestart } from "./idle-update-restart";
 import { registerDiagnosticLogIpc } from "./ipc/diagnostic-log-ipc";
 import { registerEventNotificationIpc } from "./ipc/event-notifications";
 import { registerGameStatusIpc } from "./ipc/game-status-ipc";
@@ -139,6 +141,7 @@ import {
   getGameStatus,
   isAutomationWindowDependentStatus,
 } from "./state/GameStatusStore";
+import { noteLauncherActivity } from "./state/LauncherActivity";
 import { getConfig, setupStoreObservers, default as store } from "./store";
 import {
   ACTIVE_GAMES,
@@ -646,6 +649,7 @@ async function resizeToFitContent(win: BrowserWindow) {
 }
 
 function setValidationMode(active: boolean) {
+  if (validationModeActive !== active) noteLauncherActivity();
   validationModeActive = active;
   if (!active) suspendedValidationOwner = null;
   if (validationTimeout) {
@@ -837,6 +841,7 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, _commandLine, _workingDirectory) => {
+    if (isShutdownRequested()) return;
     logger.log("[Main] Second instance detected. Focusing existing window...");
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1795,6 +1800,8 @@ ipcMain.handle(
     manualVersion?: string,
     selectedTarget?: RemoteWebRootPayload,
   ) => {
+    if (isShutdownRequested()) return false;
+    noteLauncherActivity();
     if (!validVersionIds(gameId, serviceId)) return false;
     const context = await resolveVersionContext(gameId, serviceId);
     if (!context.installPath) return false;
@@ -1852,6 +1859,11 @@ function setNavigationTrigger(
   trigger: string | null | undefined,
   parentId?: number,
 ) {
+  if (
+    trigger === "ACCOUNT_MANUAL_LOGIN" ||
+    getNavigationTrigger(webContentsId) === "ACCOUNT_MANUAL_LOGIN"
+  )
+    noteLauncherActivity();
   if (trigger && parentId === undefined)
     securityWait.replacing(webContentsId, trigger);
   else securityWait.clear(webContentsId);
@@ -1922,6 +1934,7 @@ ipcMain.on("account:clear-pending-login", (_event, serviceId?: string) => {
 ipcMain.on("account:clear-trigger", (event, documentId?: number | null) => {
   if (!acceptsKakaoPage(event, documentId, "account:clear-trigger")) return;
   logger.log(`[Context] Clearing trigger context for ${event.sender.id}`);
+  noteLauncherActivity();
   navigationTriggerContexts.delete(event.sender.id);
 });
 
@@ -2416,6 +2429,16 @@ const context: AppContext = {
   hideAutomationWindow,
   ensureGameWindow: ensureGameWindow,
   getConfig: (key?: string) => getEffectiveConfig(key),
+  quitAfterGameStart,
+  hasActiveLogin: () =>
+    validationModeActive ||
+    isNavigating.size > 0 ||
+    kakaoChallengeGate.hasChallenge("ACCOUNT_VALIDATION") ||
+    kakaoChallengeGate.hasChallenge("ACCOUNT_MANUAL_LOGIN") ||
+    Array.from(navigationTriggerContexts).some(
+      ([id, trigger]) =>
+        trigger === "ACCOUNT_MANUAL_LOGIN" && !kakaoChallengeGate.isRetired(id),
+    ),
   disableValidationMode: () => {
     logger.log("[Account] Explicitly disabling validation mode.");
     setValidationMode(false);
@@ -2504,6 +2527,7 @@ const mainEventHandlers = [
 
 // --- Patch IPC ---
 ipcMain.on("patch:start-manual", () => {
+  if (isShutdownRequested()) return;
   if (appContext) {
     logger.log("[Main] Triggering Manual Patch via IPC");
     triggerPendingManualPatches(appContext);
@@ -2828,8 +2852,10 @@ async function createWindow() {
   // Reveal window when ready-to-show
   mainWindow.once("ready-to-show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      // Check for --hidden arg (Start Minimized)
-      const startHidden = process.argv.includes("--hidden");
+      const returnToTray = consumeTrayRestart();
+      const startHidden =
+        process.argv.includes("--hidden") ||
+        (returnToTray && trayManager.isAvailable());
       if (!startHidden) {
         mainWindow.show();
         // [Fix] Show Debug Console ONLY AFTER main window is shown to ensure correct Z-order/Focus
@@ -3451,13 +3477,14 @@ function initDebugWindow(triggerSource: string = "Dynamic") {
 ipcMain.on(
   "trigger-game-start",
   (_event, launchContext?: GameLaunchContext) => {
+    if (isShutdownRequested()) return;
+    noteLauncherActivity();
     logger.log('[Main] IPC "trigger-game-start" Received from Renderer');
     if (appContext) {
       const config = getConfig() as AppConfig;
       const gameId = launchContext?.gameId ?? config.activeGame;
       const serviceId = launchContext?.serviceId ?? config.serviceChannel;
       if (serviceId === "Kakao Games") {
-        if (isShutdownRequested()) return;
         didReportKakaoStartFailure = false;
         startAutomationDumpSession({
           gameId,
@@ -3488,6 +3515,8 @@ ipcMain.on(
     serviceIdOverride?: AppConfig["serviceChannel"],
     gameIdOverride?: AppConfig["activeGame"],
   ) => {
+    if (isShutdownRequested()) return;
+    noteLauncherActivity();
     // Cancel previous instance if running?
     if (activeManualPatchManager) {
       try {
@@ -3538,6 +3567,8 @@ ipcMain.on(
     serviceIdOverride?: AppConfig["serviceChannel"],
     gameIdOverride?: AppConfig["activeGame"],
   ) => {
+    if (isShutdownRequested()) return;
+    noteLauncherActivity();
     // Cancel previous instance if running?
     if (activeManualPatchManager) {
       try {
@@ -3702,6 +3733,8 @@ interface ExtendedWebContents extends Electron.WebContents {
 
 // Global Listener for New Windows (Popups)
 app.on("browser-window-created", (_, window) => {
+  window.on("show", noteLauncherActivity);
+  window.on("hide", noteLauncherActivity);
   // 1. Enable recursive popup handling with Partition Inheritance
   // Cast to access internal getWebPreferences() method
   const webContents = window.webContents as unknown as ExtendedWebContents;
@@ -3913,6 +3946,7 @@ eventBus.register({
   id: "ActiveSessionTracker",
   targetEvent: EventType.GAME_STATUS_CHANGE,
   handle: async (event: GameStatusChangeEvent) => {
+    noteLauncherActivity();
     gameSessionTracker.handleStatusChange(event.payload);
     if (
       event.payload.serviceId === "Kakao Games" &&

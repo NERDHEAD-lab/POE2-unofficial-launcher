@@ -1,4 +1,4 @@
-import { isShutdownRequested } from "../app-shutdown";
+import { isShutdownCommitted, isShutdownRequested } from "../app-shutdown";
 import { EventNotificationService } from "./EventNotificationService";
 import { LogWatcher } from "./LogWatcher";
 import { NewsScheduleService } from "./NewsScheduleService";
@@ -16,7 +16,9 @@ export function registerCoreServices(appContext: AppContext) {
   serviceManager.register(themeCacheManager);
   serviceManager.register(new ProcessWatcher(appContext, isShutdownRequested));
   serviceManager.register(new LogWatcher(appContext));
-  serviceManager.register(new PatchReservationService(appContext));
+  serviceManager.register(
+    new PatchReservationService(appContext, isShutdownCommitted),
+  );
   serviceManager.register(new UpdateSchedulerService(appContext));
   serviceManager.register(new EventNotificationService(appContext));
   const scheduledTasks = new ScheduledTasksService();
