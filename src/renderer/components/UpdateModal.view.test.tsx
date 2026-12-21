@@ -22,7 +22,7 @@ const renderModal = (status: UpdateStatus, autoUpdate = false) => {
 };
 
 describe("UpdateModal view states", () => {
-  it("describes the opt-in tray restart before downloading", () => {
+  it("explains when automatic updates run before opting in", () => {
     const modal = renderModal({ state: "available", version: "1.11.0" });
     const option = modal.querySelector<HTMLInputElement>(
       ".update-auto-option input",
@@ -31,7 +31,7 @@ describe("UpdateModal view states", () => {
     expect(
       modal.querySelector("#" + option?.getAttribute("aria-describedby"))
         ?.textContent,
-    ).toContain("트레이에서 5분");
+    ).toBe("런처를 사용하지 않을 때 자동으로 업데이트합니다.");
   });
 
   it("disables repeat downloads but offers background progress while requesting", () => {

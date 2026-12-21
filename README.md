@@ -46,7 +46,7 @@ A Windows desktop launcher that takes the friction out of starting **Path of Exi
 ### Information & convenience
 
 - **In-launcher news**. Official PoE notices and patch notes are scraped and displayed in a side panel — no need to open a browser.
-- **Launcher updates**. Hover over the download icon in the title bar to check the status, or select it to review and download an update. To download updates in the background, enable **런처 자동 업데이트** in the update window or under **Settings → General**. This option is off by default. Once the download finishes, the launcher waits until it has been idle in the system tray for five minutes, then installs the update and restarts in the tray. It waits while you sign in, complete verification, start or play the game, or patch the game. If you quit the launcher yourself, it installs the downloaded update and stays closed. Open **패치 노트** to see what's new.
+- **Launcher updates**. Select the download icon in the upper right to review changes and update the launcher. Enable **런처 자동 업데이트** in the update window or under **Settings → General** to update automatically when you're not using the launcher. This option is off by default. You can also review changes under **패치 노트**.
 - **Process awareness**. Detects when the game is running, pauses background work when the launcher loses focus, and recovers cleanly across sleep/wake.
 - **First-run wizard**. A short onboarding flow walks you through UAC bypass and patch options the first time you open the app.
 - **Built-in debug console**. A diagnostics view for inspecting logs and configuration when you need to report a problem.

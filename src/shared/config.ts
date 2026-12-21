@@ -9,7 +9,7 @@ import { AppConfig, ConfigDefinition } from "./types";
 import { defaultWebShortcuts } from "./web-shortcuts";
 
 export const LAUNCHER_AUTO_UPDATE_DESCRIPTION =
-  "트레이에서 5분간 사용하지 않으면 새 버전을 설치한 뒤 창을 띄우지 않고 재시작합니다.";
+  "런처를 사용하지 않을 때 자동으로 업데이트합니다.";
 
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
   VISIBLE_GAMES: {
