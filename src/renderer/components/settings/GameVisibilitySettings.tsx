@@ -1,13 +1,13 @@
 import { useContext, useRef, useState } from "react";
 
-import { GameScopeChecks } from "./GameScopeChecks";
-import { useScrollToSetting } from "./useScrollToSetting";
 import {
   gameVisibility,
   type GameVisibility,
 } from "../../../shared/game-visibility";
 import { GameDisplayContext } from "../../settings/game-display-context";
 import GameSelector from "../GameSelector";
+import { GameScopeChecks } from "./GameScopeChecks";
+import { useScrollToSetting } from "./useScrollToSetting";
 
 import "./GameVisibilitySettings.css";
 import type { SettingChangeContext } from "../../settings/types";

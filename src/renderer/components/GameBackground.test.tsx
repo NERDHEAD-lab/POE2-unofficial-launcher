@@ -2,8 +2,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import GameBackground from "./GameBackground";
 import bgPoe from "../assets/poe1/bg-keepers.png";
+import GameBackground from "./GameBackground";
 
 import type { BackgroundRequest } from "../utils/displayBackground";
 

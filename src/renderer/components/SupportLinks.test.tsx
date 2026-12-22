@@ -2,11 +2,11 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import SettingsModal from "./settings/SettingsModal";
-import SupportLinks from "./SupportLinks";
 import { GAME_TOOLS, SettingActionsContext } from "../settings/game-tools";
 import { resolveQuickTools } from "../settings/quick-tools";
 import { useRepairTool } from "../settings/useRepairTool";
+import SettingsModal from "./settings/SettingsModal";
+import SupportLinks from "./SupportLinks";
 
 import type { RemoteWebRootPayload } from "../../shared/types";
 

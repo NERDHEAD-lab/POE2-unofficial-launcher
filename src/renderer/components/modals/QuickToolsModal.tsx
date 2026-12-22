@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
 
-import { WebShortcutDialog } from "./WebShortcutDialog";
 import { visibleSelection } from "../../../shared/game-visibility";
 import { DEFAULT_QUICK_TOOLS } from "../../../shared/quick-tools";
 import {
@@ -17,6 +16,7 @@ import {
 import { ToolDialog } from "../ui/ToolDialog";
 import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
 import { WebShortcutIcon } from "../WebShortcutIcon";
+import { WebShortcutDialog } from "./WebShortcutDialog";
 
 import type { ServiceChannel, ActiveGame } from "../../../shared/types";
 import "./QuickToolsModal.css";

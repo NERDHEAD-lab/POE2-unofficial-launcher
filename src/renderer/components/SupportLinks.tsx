@@ -1,12 +1,12 @@
 import React, { useMemo } from "react";
 
 import "./SupportLinks.css";
-import { WebShortcutIcon } from "./WebShortcutIcon";
 import { buildErrorReportData } from "../../shared/debug-log-policy";
 import { SUPPORT_URLS } from "../../shared/urls";
 import { webUrl } from "../../shared/web-shortcuts";
 import iconDiscord from "../assets/icon-discord.svg?raw";
 import { GAME_TOOLS } from "../settings/game-tools";
+import { WebShortcutIcon } from "./WebShortcutIcon";
 
 import type { QuickTool } from "../settings/quick-tools";
 

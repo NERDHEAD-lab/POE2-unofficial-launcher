@@ -1,3 +1,9 @@
+import {
+  gameVersionKey,
+  gameVersionContextKey,
+  isKnownGameVersion,
+} from "../../shared/game-version";
+import { GameVersionContext, RemoteWebRootPayload } from "../../shared/types";
 import { Logger } from "./logger";
 import { LogParser } from "./LogParser";
 import {
@@ -8,12 +14,6 @@ import {
   fetchMasterWebRoot,
   MasterSocketError,
 } from "./version-sources/masterSocket";
-import {
-  gameVersionKey,
-  gameVersionContextKey,
-  isKnownGameVersion,
-} from "../../shared/game-version";
-import { GameVersionContext, RemoteWebRootPayload } from "../../shared/types";
 
 export type RemoteWebRoot = RemoteWebRootPayload;
 const CACHE_TTL_MS = 10 * 60 * 1000;

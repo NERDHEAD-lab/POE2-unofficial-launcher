@@ -17,26 +17,13 @@ import {
 } from "electron";
 import JSZip from "jszip";
 
-import { isShutdownRequested, registerShutdownHandlers } from "./app-shutdown";
-import { ContextProvider } from "./context-provider";
-import { eventBus } from "./events/EventBus";
-import { registerCoreEventHandlers } from "./events/register-handlers";
-import { createFatalErrorRecord } from "./fatal-error";
-import {
-  setConfigGroupWithEvents,
-  setConfigWithEvent,
-  deleteConfigWithEvent,
-} from "./utils/config-utils";
-import { gameVisibility, visibleSelection } from "../shared/game-visibility";
-import { normalizeWebShortcuts } from "../shared/web-shortcuts";
-import { loadPresetIcons } from "./services/shortcut-preset-icons";
-import { checkShortcutSite } from "./services/shortcut-site";
 import { DEBUG_APP_CONFIG } from "../shared/config";
 import {
   getServerTarget,
   sameVersionContext,
   normalizeInstallPath,
 } from "../shared/game-version";
+import { gameVisibility, visibleSelection } from "../shared/game-visibility";
 import {
   formatKakaoDiagnostic,
   KakaoDiagnosticLimiter,
@@ -49,7 +36,21 @@ import {
   NEWS_LOAD_MORE_COUNT,
   normalizeNewsCount,
 } from "../shared/news-config";
+import {
+  ACTIVE_GAMES,
+  AppConfig,
+  DebugLogPayload,
+  FatalErrorPayload,
+  GameInstallPathConflictTarget,
+  GameInstallPathRegisterRequest,
+  GameLaunchContext,
+  SERVICE_CHANNELS,
+} from "../shared/types";
 import { BASE_URLS } from "../shared/urls";
+import { normalizeWebShortcuts } from "../shared/web-shortcuts";
+import { isShutdownRequested, registerShutdownHandlers } from "./app-shutdown";
+import { ContextProvider } from "./context-provider";
+import { eventBus } from "./events/EventBus";
 import { syncAutoLaunch } from "./events/handlers/AutoLaunchHandler";
 import {
   triggerPendingManualPatches,
@@ -62,6 +63,7 @@ import {
   quitAfterGameStart,
   triggerUpdateCheck,
 } from "./events/handlers/UpdateHandler";
+import { registerCoreEventHandlers } from "./events/register-handlers";
 import {
   AppContext,
   ConfigChangeEvent,
@@ -77,6 +79,7 @@ import {
   IServiceManager,
   UIEvent,
 } from "./events/types";
+import { createFatalErrorRecord } from "./fatal-error";
 import {
   createGameInstallPathIpcHandlers,
   createGameInstallPathRegistryDeleteHandler,
@@ -136,6 +139,8 @@ import {
   initializeCoreServices,
 } from "./services/register-services";
 import { serviceManager } from "./services/ServiceManager";
+import { loadPresetIcons } from "./services/shortcut-preset-icons";
+import { checkShortcutSite } from "./services/shortcut-site";
 import { themeCacheManager } from "./services/ThemeCacheManager";
 import {
   getGameStatus,
@@ -144,21 +149,16 @@ import {
 import { noteLauncherActivity } from "./state/LauncherActivity";
 import { getConfig, setupStoreObservers, default as store } from "./store";
 import {
-  ACTIVE_GAMES,
-  AppConfig,
-  DebugLogPayload,
-  FatalErrorPayload,
-  GameInstallPathConflictTarget,
-  GameInstallPathRegisterRequest,
-  GameLaunchContext,
-  SERVICE_CHANNELS,
-} from "../shared/types";
-import {
   isAdmin,
   relaunchAsAdmin,
   ensureAdminSession,
   isAdminSessionActive,
 } from "./utils/admin";
+import {
+  setConfigGroupWithEvents,
+  setConfigWithEvent,
+  deleteConfigWithEvent,
+} from "./utils/config-utils";
 import {
   setupMainLogger,
   logger,
@@ -194,13 +194,13 @@ import {
   enforceConstraints,
 } from "./utils/window-resolution";
 
-import type { TwitchRewardService } from "./services/TwitchRewardService";
 import type {
   NewsDisplayReport,
   NewsLoadMoreRequest,
   NewsSource,
 } from "../shared/types";
 import type { GameVersionContext, RemoteWebRootPayload } from "../shared/types";
+import type { TwitchRewardService } from "./services/TwitchRewardService";
 
 // Set App Name explicitly for Windows Branding
 // Dynamically set in broadcastTitleUpdate

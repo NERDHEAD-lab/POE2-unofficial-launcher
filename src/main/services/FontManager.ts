@@ -6,8 +6,6 @@ import { Worker } from "node:worker_threads";
 import { app } from "electron";
 import * as opentype from "opentype.js";
 
-import { pickFontName } from "./pickFontName";
-import { SyncEngine } from "./SyncEngine";
 import {
   TARGET_SERVICES_CONFIG,
   FONT_MUTATION_DEFINITIONS,
@@ -35,6 +33,8 @@ import { setConfigWithEvent } from "../utils/config-utils";
 import { Logger } from "../utils/logger";
 import { PowerShellManager } from "../utils/powershell";
 import { getProcessesInfo } from "../utils/process";
+import { pickFontName } from "./pickFontName";
+import { SyncEngine } from "./SyncEngine";
 
 const FONT_UPDATE_BLOCKING_PROCESSES = [
   "POE2_Launcher.exe",

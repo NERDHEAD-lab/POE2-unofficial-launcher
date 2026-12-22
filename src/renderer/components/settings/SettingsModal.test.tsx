@@ -2,8 +2,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import SettingsModal from "./SettingsModal";
 import { GAME_TOOLS } from "../../settings/game-tools";
+import SettingsModal from "./SettingsModal";
 
 it("finishes pending shortcut navigation when uncovered and preserves the user's position after a completed scroll", async () => {
   vi.useFakeTimers();

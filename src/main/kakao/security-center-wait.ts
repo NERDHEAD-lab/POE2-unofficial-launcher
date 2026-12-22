@@ -1,9 +1,9 @@
-import { SECURITY_CENTER_HIDDEN_TIMEOUT_MS } from "./visibility-policy";
 import {
   isKakaoSecurityCenterUrl,
   isKakaoStarterInstallPopupUrl,
   type KakaoGameId,
 } from "../../shared/kakao-url-policy";
+import { SECURITY_CENTER_HIDDEN_TIMEOUT_MS } from "./visibility-policy";
 
 import type { KakaoChallengeGate } from "./cloudflare-challenge";
 

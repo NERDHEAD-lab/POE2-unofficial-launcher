@@ -1,7 +1,6 @@
 import { app, BrowserWindow } from "electron";
 
 import { isShutdownRequested } from "../app-shutdown";
-import { serviceManager } from "./ServiceManager";
 import { hasPendingManualPatches } from "../events/handlers/AutoPatchHandler";
 import { SUPPORTED_PROCESS_NAMES } from "../events/handlers/GameProcessStatusHandler";
 import {
@@ -22,6 +21,7 @@ import {
 } from "../state/LauncherActivity";
 import { logger } from "../utils/logger";
 import { PowerShellManager } from "../utils/powershell";
+import { serviceManager } from "./ServiceManager";
 
 import type { PatchReservationService } from "./PatchReservationService";
 

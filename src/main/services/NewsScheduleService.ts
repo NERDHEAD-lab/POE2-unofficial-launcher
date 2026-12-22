@@ -1,19 +1,19 @@
 import { Notification } from "electron";
 import Store from "electron-store";
 
+import { NEWS_BOARD_LABELS } from "../../shared/news-config";
+import { normalizeNewsKeywordPreferences } from "../../shared/news-keywords";
+import { logger } from "../utils/logger";
 import {
   NewsKeywordMonitor,
   type KeywordNewsAlert,
 } from "./news/news-keyword-monitor";
 import { newsService } from "./NewsService";
-import { NEWS_BOARD_LABELS } from "../../shared/news-config";
-import { normalizeNewsKeywordPreferences } from "../../shared/news-keywords";
-import { logger } from "../utils/logger";
 
-import type { NewsSelection, NewsService } from "./NewsService";
-import type { ScheduledTasksService } from "./ScheduledTasksService";
 import type { AppConfig } from "../../shared/types";
 import type { AppContext, IService } from "../events/types";
+import type { NewsSelection, NewsService } from "./NewsService";
+import type { ScheduledTasksService } from "./ScheduledTasksService";
 
 interface NewsKeywordHistory {
   seen: Record<string, string[]>;

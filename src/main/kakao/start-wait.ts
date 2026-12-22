@@ -1,5 +1,5 @@
-import type { KakaoChallengeGate } from "./cloudflare-challenge";
 import type { KakaoGameId } from "../../shared/kakao-url-policy";
+import type { KakaoChallengeGate } from "./cloudflare-challenge";
 
 const FIRST_PAGE_TIMEOUT_MS = 30_000;
 

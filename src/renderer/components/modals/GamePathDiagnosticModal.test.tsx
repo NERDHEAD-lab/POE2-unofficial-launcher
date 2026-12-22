@@ -5,8 +5,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import GamePathDiagnosticModal from "./GamePathDiagnosticModal";
 import { getRegistryRegistrationEligibility } from "../../utils/game-path-registry-registration";
+import GamePathDiagnosticModal from "./GamePathDiagnosticModal";
 
 import type {
   GameInstallPathDiagnostics,

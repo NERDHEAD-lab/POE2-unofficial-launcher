@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import itemBg from "../../assets/layout/img-news-bg.png";
+import { logger } from "../../utils/logger";
 import { BoardTooltip } from "./BoardTooltip";
 import { getNewsContentClassName, renderNewsContentHtml } from "./news-content";
 import { scrollExpandedNewsItemIntoView } from "./news-scroll";
-import itemBg from "../../assets/layout/img-news-bg.png";
-import { logger } from "../../utils/logger";
 
 import type { NewsHighlightMode } from "../../../shared/news-keywords";
 import type {

@@ -2,11 +2,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import EventNotificationModal from "./EventNotificationModal";
 import {
   normalizeEventPreferences,
   type EventNotificationPreferences,
 } from "../../../shared/promotions";
+import EventNotificationModal from "./EventNotificationModal";
 
 describe("event settings confirmation", () => {
   let container: HTMLDivElement;

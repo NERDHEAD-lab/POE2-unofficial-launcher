@@ -1,5 +1,3 @@
-import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
-import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
 import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import {
   NEWS_INITIAL_COUNT,
@@ -13,6 +11,8 @@ import imgUacTooltip from "../assets/settings/uac-tooltip.png";
 import { GameVisibilitySettings } from "../components/settings/GameVisibilitySettings";
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
+import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
+import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
 
 // Helper for Process Watch Mode Description (Warnings Only)
 const updateProcessWatchModeDescription = async (

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { UPDATE_DOWNLOAD_FAILURE_MESSAGE } from "../../shared/types";
 import {
   beginUpdateDownloadRequest,
   syncUpdateDownloadRequestLock,
 } from "./update-download-request";
-import { UPDATE_DOWNLOAD_FAILURE_MESSAGE } from "../../shared/types";
 
 describe("update download request", () => {
   it("enters requesting immediately and ignores repeated clicks", () => {
