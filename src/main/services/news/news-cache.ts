@@ -51,7 +51,10 @@ export class NewsCache {
     return this.state[key];
   }
 
-  set<K extends MetadataKey>(key: K, value: NewsServiceState[K]) {
+  set<K extends MetadataKey>(
+    key: K,
+    value: Exclude<NewsServiceState[K], undefined>,
+  ) {
     this.metadata.set(key, value);
     this.state[key] = value;
   }
