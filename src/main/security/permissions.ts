@@ -6,8 +6,9 @@ import { logger } from "../utils/logger";
 export const BLOCKED_PERMISSIONS = [
   // WebAuthn (Passkey)
   "authenticator",
-  // Camera/Microphone
+  // Camera/Microphone and screen capture (separate permission in Electron 45)
   "media",
+  "display-capture",
   // Location
   "geolocation",
   // Browser Notifications
