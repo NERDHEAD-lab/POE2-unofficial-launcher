@@ -22,6 +22,18 @@ const renderModal = (status: UpdateStatus, autoUpdate = false) => {
 };
 
 describe("UpdateModal view states", () => {
+  it("explains when automatic updates run before opting in", () => {
+    const modal = renderModal({ state: "available", version: "1.11.0" });
+    const option = modal.querySelector<HTMLInputElement>(
+      ".update-auto-option input",
+    );
+    expect(option?.checked).toBe(false);
+    expect(
+      modal.querySelector("#" + option?.getAttribute("aria-describedby"))
+        ?.textContent,
+    ).toBe("런처를 사용하지 않을 때 자동으로 업데이트합니다.");
+  });
+
   it("disables repeat downloads but offers background progress while requesting", () => {
     const modal = renderModal({
       state: "requesting",

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 
 import ChangelogView from "./ui/ChangelogView";
+import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import { UpdateStatus } from "../../shared/types";
 import { getUpdateModalCopy } from "../utils/update-modal-copy";
 
@@ -112,7 +113,7 @@ const UpdateModal: React.FC<UpdateModalProps> = ({
           런처 자동 업데이트
         </label>
         <p className="update-auto-description" id="update-auto-description">
-          새 버전을 백그라운드에서 다운로드하고 런처를 종료할 때 설치합니다.
+          {LAUNCHER_AUTO_UPDATE_DESCRIPTION}
         </p>
         {saveFailed && (
           <p role="alert">설정을 저장하지 못했습니다. 다시 시도해 주세요.</p>
