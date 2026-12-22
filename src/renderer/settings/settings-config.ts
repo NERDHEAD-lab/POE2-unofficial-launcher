@@ -1,5 +1,6 @@
 import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
+import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import {
   NEWS_INITIAL_COUNT,
   NEWS_LOAD_MORE_COUNT,
@@ -277,6 +278,13 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
                 `[컴퓨터 시작 시 자동 실행] ${val ? "ON (켜짐)" : "OFF (꺼짐)"}`,
               );
             },
+          },
+          {
+            id: "launcherAutoUpdate",
+            type: "check",
+            label: "런처 자동 업데이트",
+            description: LAUNCHER_AUTO_UPDATE_DESCRIPTION,
+            icon: "download",
           },
           {
             id: "quitOnGameStart",

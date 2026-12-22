@@ -52,6 +52,7 @@ import {
 } from "./handlers/TwitchRewardHandler";
 import { UacHandler } from "./handlers/UacHandler";
 import {
+  LauncherAutoUpdateHandler,
   UpdateCheckHandler,
   UpdateDownloadHandler,
   UpdateInstallHandler,
@@ -74,6 +75,7 @@ export const CORE_EVENT_HANDLERS = [
   GameProcessStopHandler,
   GameInstallCheckHandler,
   SystemWakeUpHandler,
+  LauncherAutoUpdateHandler,
   UpdateCheckHandler,
   UpdateDownloadHandler,
   UpdateInstallHandler,

@@ -19,13 +19,26 @@ type ExitAction = (allowQuit: () => void) => void;
 type SaveResult = "started" | "saved" | "failed" | "timeout";
 type SaveDiagnostic = (trigger: ShutdownTrigger, result: SaveResult) => void;
 let saveDiagnostic: SaveDiagnostic | undefined;
-let pending: { trigger: ShutdownTrigger; finish: ExitAction } | undefined;
+type ShutdownRequest = {
+  trigger: ShutdownTrigger;
+  finish: ExitAction;
+  idleGuard?: () => Promise<boolean>;
+};
+let pending: ShutdownRequest | undefined;
+let stoppingServices = false;
 let exitCommitted = false;
 let quitAllowed = false;
 let diagnostics: ReturnType<typeof createShutdownDiagnostics> | undefined;
 
+export function isShutdownCommitted(): boolean {
+  return stoppingServices || exitCommitted;
+}
+
 export function isShutdownRequested(): boolean {
-  return pending !== undefined || exitCommitted;
+  // Keep accepting user and scheduled work until a background install commits.
+  return (
+    exitCommitted || (!!pending && (!pending.idleGuard || stoppingServices))
+  );
 }
 
 function getProcessWatcher() {
@@ -41,6 +54,7 @@ function reportSave(trigger: ShutdownTrigger, result: SaveResult): void {
 }
 
 class PhaseTimeout extends Error {}
+class IdleUpdateCancelled extends Error {}
 
 async function withTimeout(
   work: Promise<void>,
@@ -92,6 +106,21 @@ export function prepareForShutdown(
       throw error;
     }
     reportSave(trigger, "saved");
+    // A window can reopen or a patch can start while cookies are flushing.
+    // Revalidate before the first irreversible shutdown step.
+    const guard = pending?.idleGuard;
+    if (guard) {
+      let allowed = false;
+      try {
+        allowed = await guard();
+      } catch (error) {
+        logger.warn("[Shutdown] Idle update check failed.", error);
+      }
+      // A user's explicit quit supersedes this optional check, even on error.
+      if (!allowed && pending?.idleGuard === guard)
+        throw new IdleUpdateCancelled();
+    }
+    stoppingServices = true;
     logger.log("[Shutdown] Login cookies saved. Stopping services...");
 
     // Quiesce polling even if a dump or another service uses up the cleanup budget.
@@ -125,17 +154,23 @@ export function prepareForShutdown(
 export async function requestShutdown(
   trigger: ShutdownTrigger,
   finish: ExitAction,
+  idleGuard?: ShutdownRequest["idleGuard"],
 ): Promise<void> {
   if (exitCommitted) return;
   if (pending) {
-    if (pending.trigger === "relaunch" && trigger === "install") {
+    if (
+      !idleGuard &&
+      (pending.idleGuard ||
+        (pending.trigger === "relaunch" && trigger === "install"))
+    ) {
       pending.trigger = trigger;
       pending.finish = finish;
+      pending.idleGuard = undefined;
       diagnostics?.supersede(trigger);
     }
     return;
   }
-  const request = { trigger, finish };
+  const request = { trigger, finish, idleGuard };
   pending = request;
   diagnostics?.start(trigger);
   try {
@@ -143,7 +178,9 @@ export async function requestShutdown(
   } catch (error) {
     pending = undefined;
     diagnostics?.cancel();
-    logger.error("[Shutdown] Cancelled before cookie persistence:", error);
+    if (!(error instanceof IdleUpdateCancelled)) {
+      logger.error("[Shutdown] Cancelled before stopping services:", error);
+    }
     try {
       getProcessWatcher()?.wakeUp("shutdown cancelled");
     } catch (wakeError) {
@@ -152,6 +189,7 @@ export async function requestShutdown(
         wakeError,
       );
     }
+    if (request.idleGuard) return;
     const messages = {
       quit: [
         "종료하지 못했습니다",

@@ -46,7 +46,7 @@ A Windows desktop launcher that takes the friction out of starting **Path of Exi
 ### Information & convenience
 
 - **In-launcher news**. Official PoE notices and patch notes are scraped and displayed in a side panel — no need to open a browser.
-- **Auto-update**. The launcher updates itself in the background (powered by `electron-updater`); you'll get a prompt when a new version is ready.
+- **Launcher updates**. Select the download icon in the upper right to review changes and update the launcher. Enable **런처 자동 업데이트** in the update window or under **Settings → General** to update automatically when you're not using the launcher. This option is off by default. You can also review changes under **패치 노트**.
 - **Process awareness**. Detects when the game is running, pauses background work when the launcher loses focus, and recovers cleanly across sleep/wake.
 - **First-run wizard**. A short onboarding flow walks you through UAC bypass and patch options the first time you open the app.
 - **Built-in debug console**. A diagnostics view for inspecting logs and configuration when you need to report a problem.

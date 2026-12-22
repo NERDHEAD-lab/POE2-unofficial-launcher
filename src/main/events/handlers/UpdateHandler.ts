@@ -6,11 +6,17 @@ import {
   UPDATE_DOWNLOAD_FAILURE_MESSAGE,
   UpdateStatus,
 } from "../../../shared/types";
-import { requestShutdown } from "../../app-shutdown";
+import { isShutdownRequested, requestShutdown } from "../../app-shutdown";
+import {
+  clearTrayRestart,
+  prepareTrayRestart,
+} from "../../idle-update-restart";
 import { changelogService } from "../../services/ChangelogService";
+import { noteLauncherActivity } from "../../state/LauncherActivity";
 import { logger } from "../../utils/logger";
 import {
   AppContext,
+  ConfigChangeEvent,
   EventHandler,
   EventType,
   UIUpdateCheckEvent,
@@ -19,7 +25,8 @@ import {
 } from "../types";
 
 // Configure autoUpdater
-autoUpdater.autoDownload = false; // Manual download trigger required
+// Both manual and automatic requests go through the same download lock.
+autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = true;
 
 // Prevent duplicate listeners
@@ -27,11 +34,16 @@ let isListenerAttached = false;
 let currentCheckIsSilent = false;
 let lastEmittedPercent = -1; // For throttling progress updates
 let lastVersionInfo = "";
+let automaticDownloadContext: AppContext | undefined;
 let downloadLifecycle: "idle" | "active" | "failed" | "downloaded" = "idle";
 let failPreparedInstallation: ((error: Error) => void) | undefined;
 
 const isDownloadInProgress = () => downloadLifecycle === "active";
 const isDownloadLifecycleOwned = () => downloadLifecycle !== "idle";
+const autoUpdateEnabled = (context: AppContext) =>
+  context.getConfig("launcherAutoUpdate") === true;
+const canInstallOnExit = () =>
+  !automaticDownloadContext || autoUpdateEnabled(automaticDownloadContext);
 
 const TRANSIENT_UPDATE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const UPDATE_NETWORK_ERROR_CODES = new Set([
@@ -160,9 +172,16 @@ const handleDownloadFailure = (context: AppContext, error: unknown) => {
 const attachUpdateListeners = (context: AppContext) => {
   if (isListenerAttached) return;
 
+  // BaseUpdater registers its quit listener after update-downloaded. Keep it
+  // registered even if the user switches off and back on during the download.
+  app.on("quit", () => {
+    if (!canInstallOnExit()) autoUpdater.autoInstallOnAppQuit = false;
+  });
+
   autoUpdater.on("checking-for-update", () => {
     if (isDownloadLifecycleOwned()) return;
 
+    lastVersionInfo = "";
     logger.log("[UpdateHandler] Checking for updates...");
     sendStatus(context, { state: "checking" });
   });
@@ -175,13 +194,18 @@ const attachUpdateListeners = (context: AppContext) => {
       `[UpdateHandler] Update available: ${info.version} (Current: ${app.getVersion()}, Silent: ${currentCheckIsSilent})`,
     );
 
+    if (autoUpdateEnabled(context)) {
+      await downloadUpdate(context, "automatic");
+      return;
+    }
+
     // Fetch changelogs for the update
     const changelogs = await changelogService.fetchChangelogs(
       info.version,
       app.getVersion(),
     );
 
-    if (isDownloadLifecycleOwned()) return;
+    if (isDownloadLifecycleOwned() || lastVersionInfo !== info.version) return;
 
     sendStatus(context, {
       state: "available",
@@ -193,6 +217,7 @@ const attachUpdateListeners = (context: AppContext) => {
   autoUpdater.on("update-not-available", (info) => {
     if (isDownloadLifecycleOwned()) return;
 
+    lastVersionInfo = "";
     logger.log(
       `[UpdateHandler] Update not available. (Current: ${app.getVersion()}, Latest: ${info.version})`,
     );
@@ -225,6 +250,7 @@ const attachUpdateListeners = (context: AppContext) => {
     } else {
       logger.error("[UpdateHandler] Update error:", err);
     }
+    lastVersionInfo = "";
     sendStatus(context, { state: "idle" });
   });
 
@@ -243,6 +269,8 @@ const attachUpdateListeners = (context: AppContext) => {
   });
 
   autoUpdater.on("update-downloaded", (info) => {
+    noteLauncherActivity();
+    lastVersionInfo = info.version;
     downloadLifecycle = "downloaded";
     logger.log(`[UpdateHandler] Update downloaded: ${info.version}`);
     sendStatus(context, { state: "downloaded", version: info.version });
@@ -322,7 +350,7 @@ const checkForUpdatesSmart = async () => {
   }
 
   // Fallback or explicit update required
-  await autoUpdater.checkForUpdates();
+  return autoUpdater.checkForUpdates();
 };
 
 /**
@@ -334,7 +362,9 @@ export const triggerUpdateCheck = async (
   context: AppContext,
   isSilent = false,
 ) => {
-  if (isDownloadLifecycleOwned()) {
+  const retryFailedDownload =
+    isSilent && downloadLifecycle === "failed" && autoUpdateEnabled(context);
+  if (isDownloadLifecycleOwned() && !retryFailedDownload) {
     logger.log(
       "[UpdateHandler] Skipping update check in download-owned state.",
     );
@@ -353,7 +383,18 @@ export const triggerUpdateCheck = async (
   attachUpdateListeners(context);
 
   try {
-    await checkForUpdatesSmart();
+    const result = await checkForUpdatesSmart();
+    // Keep the retry button usable while checking. Only this scheduled check,
+    // not a stale update-available event, can restart a failed download.
+    if (
+      retryFailedDownload &&
+      result?.isUpdateAvailable &&
+      downloadLifecycle === "failed"
+    ) {
+      lastVersionInfo = result.updateInfo.version;
+      if (autoUpdateEnabled(context))
+        await downloadUpdate(context, "automatic");
+    }
   } catch (e) {
     if (isExpectedUpdateNetworkError(e)) {
       warnExpectedUpdateNetworkError(
@@ -382,38 +423,59 @@ export const UpdateCheckHandler: EventHandler<UIUpdateCheckEvent> = {
   },
 };
 
-/**
- * Handler: Start Download
- */
+async function downloadUpdate(
+  context: AppContext,
+  source: "manual" | "automatic",
+) {
+  if (isDownloadInProgress() || downloadLifecycle === "downloaded") {
+    logger.log("[UpdateHandler] Ignoring duplicate download request.");
+    return;
+  }
+
+  downloadLifecycle = "active";
+  lastEmittedPercent = -1;
+  currentCheckIsSilent = source === "automatic";
+  automaticDownloadContext = source === "automatic" ? context : undefined;
+  logger.log(`[UpdateHandler] Requesting ${source} download...`);
+
+  try {
+    attachUpdateListeners(context);
+    sendStatus(context, {
+      state: "requesting",
+      progress: 0,
+      version: lastVersionInfo,
+    });
+    await autoUpdater.downloadUpdate();
+  } catch (error) {
+    handleDownloadFailure(context, error);
+  }
+}
+
+export const LauncherAutoUpdateHandler: EventHandler<ConfigChangeEvent> = {
+  id: "LauncherAutoUpdateHandler",
+  targetEvent: EventType.CONFIG_CHANGE,
+  condition: ({ payload }) =>
+    payload.key === "launcherAutoUpdate" && payload.newValue === true,
+  handle: async (_event, context) => {
+    // The user may opt in from either screen after we found an update.
+    noteLauncherActivity();
+    if (
+      lastVersionInfo &&
+      (downloadLifecycle === "idle" || downloadLifecycle === "failed") &&
+      autoUpdateEnabled(context)
+    ) {
+      await downloadUpdate(context, "automatic");
+    }
+  },
+};
+
 export const UpdateDownloadHandler: EventHandler<UIUpdateDownloadEvent> = {
   id: "UpdateDownloadHandler",
   targetEvent: EventType.UI_UPDATE_DOWNLOAD,
 
   condition: () => true,
 
-  handle: async (_event, context: AppContext) => {
-    if (isDownloadInProgress() || downloadLifecycle === "downloaded") {
-      logger.log("[UpdateHandler] Ignoring duplicate download request.");
-      return;
-    }
-
-    downloadLifecycle = "active";
-    lastEmittedPercent = -1;
-    logger.log("[UpdateHandler] Requesting download...");
-    currentCheckIsSilent = false; // Downloading is usually explicit
-
-    try {
-      attachUpdateListeners(context);
-      sendStatus(context, {
-        state: "requesting",
-        progress: 0,
-        version: lastVersionInfo,
-      });
-      await autoUpdater.downloadUpdate();
-    } catch (error) {
-      handleDownloadFailure(context, error);
-    }
-  },
+  handle: (_event, context) => downloadUpdate(context, "manual"),
 };
 
 function canInstallDownloadedUpdate(): boolean {
@@ -423,16 +485,22 @@ function canInstallDownloadedUpdate(): boolean {
   );
 }
 
-function installPreparedUpdate(isSilent: boolean, allowQuit: () => void): void {
+function installPreparedUpdate(
+  isSilent: boolean,
+  allowQuit: () => void,
+  idle = false,
+): void {
   failPreparedInstallation = (error) => {
     failPreparedInstallation = undefined;
     electronUpdater.removeListener("before-quit-for-update", allowQuit);
     autoUpdater.autoInstallOnAppQuit = false;
     logger.error("[UpdateHandler] Installer could not start:", error);
-    dialog.showErrorBox(
-      "업데이트를 설치하지 못했습니다",
-      "설치 프로그램을 실행하지 못해 런처를 종료합니다. 런처를 다시 실행한 후 업데이트를 시도해 주세요.",
-    );
+    if (idle) clearTrayRestart();
+    else
+      dialog.showErrorBox(
+        "업데이트를 설치하지 못했습니다",
+        "설치 프로그램을 실행하지 못해 런처를 종료합니다. 런처를 다시 실행한 후 업데이트를 시도해 주세요.",
+      );
     allowQuit();
     app.quit();
   };
@@ -447,8 +515,63 @@ function installPreparedUpdate(isSilent: boolean, allowQuit: () => void): void {
   }
 }
 
+// Closing for a detected game is different from the user quitting the app.
+// Only suppress automatic installation once shutdown can no longer be cancelled.
+export function quitAfterGameStart(): Promise<void> {
+  return requestShutdown("quit", (allowQuit) => {
+    if (automaticDownloadContext) autoUpdater.autoInstallOnAppQuit = false;
+    allowQuit();
+    app.quit();
+  });
+}
+
+export function hasAutomaticUpdateReady(): boolean {
+  return (
+    app.isPackaged &&
+    !process.env.VITE_DEV_SERVER_URL &&
+    !!automaticDownloadContext &&
+    autoUpdateEnabled(automaticDownloadContext) &&
+    downloadLifecycle === "downloaded" &&
+    !!lastVersionInfo
+  );
+}
+
+export async function installAutomaticUpdateIfIdle(
+  stillIdle: () => boolean,
+  noGameProcesses: () => Promise<boolean>,
+) {
+  if (isShutdownRequested() || !hasAutomaticUpdateReady() || !stillIdle())
+    return;
+  let armed = false;
+  let installing = false;
+  try {
+    await requestShutdown(
+      "install",
+      (allowQuit) => {
+        if (!hasAutomaticUpdateReady()) {
+          allowQuit();
+          app.quit();
+          return;
+        }
+        installing = true;
+        installPreparedUpdate(true, allowQuit, true);
+      },
+      async () => {
+        if (!stillIdle() || !(await noGameProcesses())) return false;
+        if (!hasAutomaticUpdateReady() || !stillIdle()) return false;
+        armed = prepareTrayRestart(lastVersionInfo);
+        return armed;
+      },
+    );
+  } finally {
+    // An explicit quit during cleanup takes priority and must not relaunch.
+    if (armed && !installing) clearTrayRestart();
+    noteLauncherActivity();
+  }
+}
+
 export function installDownloadedForRelaunch(allowQuit: () => void): boolean {
-  if (!canInstallDownloadedUpdate()) return false;
+  if (!canInstallDownloadedUpdate() || !canInstallOnExit()) return false;
   installPreparedUpdate(true, allowQuit);
   return true;
 }
