@@ -6,10 +6,10 @@ import React, {
   useMemo,
 } from "react";
 
-import AliasDialog from "./AliasDialog";
 import { RemoteFontItem } from "../../../main/services/SyncEngine";
 import { UnifiedFontData } from "../../../shared/types";
 import { Toast } from "../ui/Toast";
+import AliasDialog from "./AliasDialog";
 import "./FontCatalogModal.css";
 
 interface FontCatalogModalProps {

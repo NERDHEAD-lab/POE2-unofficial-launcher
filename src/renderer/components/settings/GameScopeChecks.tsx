@@ -1,9 +1,9 @@
-import { CheckInput } from "./items/SettingCheck";
 import {
   isVisibleGame,
   type GameVisibility,
 } from "../../../shared/game-visibility";
 import { ACTIVE_GAMES } from "../../../shared/types";
+import { CheckInput } from "./items/SettingCheck";
 import "./GameScopeChecks.css";
 
 export function GameScopeChecks({

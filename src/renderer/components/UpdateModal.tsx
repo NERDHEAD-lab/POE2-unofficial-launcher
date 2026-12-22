@@ -1,30 +1,46 @@
-import React from "react";
+import React, { useState } from "react";
 
-import ChangelogView from "./ui/ChangelogView";
+import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import { UpdateStatus } from "../../shared/types";
 import { getUpdateModalCopy } from "../utils/update-modal-copy";
+import ChangelogView from "./ui/ChangelogView";
 
 import "./UpdateModal.css";
 import "./ui/ChangelogView.css";
 
 interface UpdateModalProps {
-  isOpen: boolean;
   version: string;
   status: UpdateStatus;
+  autoUpdate: boolean;
+  onAutoUpdateChange: (enabled: boolean) => Promise<void>;
   onUpdate: () => void; // Trigger Download
   onInstall: (isSilent?: boolean) => void; // Trigger Restart & Install
   onClose: () => void;
 }
 
 const UpdateModal: React.FC<UpdateModalProps> = ({
-  isOpen,
   version,
   status,
+  autoUpdate,
+  onAutoUpdateChange,
   onUpdate,
   onInstall,
   onClose,
 }) => {
-  if (!isOpen) return null;
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const saveAutoUpdate = async (enabled: boolean) => {
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      await onAutoUpdateChange(enabled);
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const currentVersion = __APP_VERSION__;
   const isAvailable = status.state === "available";
@@ -86,6 +102,23 @@ const UpdateModal: React.FC<UpdateModalProps> = ({
           </div>
         )}
 
+        <label className="update-auto-option">
+          <input
+            type="checkbox"
+            checked={autoUpdate}
+            disabled={saving}
+            onChange={(event) => void saveAutoUpdate(event.target.checked)}
+            aria-describedby="update-auto-description"
+          />
+          런처 자동 업데이트
+        </label>
+        <p className="update-auto-description" id="update-auto-description">
+          {LAUNCHER_AUTO_UPDATE_DESCRIPTION}
+        </p>
+        {saveFailed && (
+          <p role="alert">설정을 저장하지 못했습니다. 다시 시도해 주세요.</p>
+        )}
+
         <div className="update-actions">
           <div className="update-primary-actions">
             {isDownloaded ? (
@@ -114,13 +147,11 @@ const UpdateModal: React.FC<UpdateModalProps> = ({
             )}
           </div>
 
-          {!isDownloadBusy && (
-            <div className="update-secondary-actions">
-              <button className="btn-update-secondary" onClick={onClose}>
-                나중에 하기
-              </button>
-            </div>
-          )}
+          <div className="update-secondary-actions">
+            <button className="btn-update-secondary" onClick={onClose}>
+              {isDownloadBusy ? "백그라운드에서 계속" : "나중에 하기"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

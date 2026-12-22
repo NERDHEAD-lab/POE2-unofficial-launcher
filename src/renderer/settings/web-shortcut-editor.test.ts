@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 
-import { mainQuickTools, resolveQuickTools } from "./quick-tools";
-import { buildShortcut, createDraft } from "./web-shortcut-editor";
 import {
   defaultWebShortcuts,
   normalizeWebShortcuts,
   webUrl,
   shortcutTarget,
 } from "../../shared/web-shortcuts";
+import { mainQuickTools, resolveQuickTools } from "./quick-tools";
+import { buildShortcut, createDraft } from "./web-shortcut-editor";
 
 describe("web shortcuts", () => {
   const png = "data:image/png;base64,iVBORw0KGgoAAA==";

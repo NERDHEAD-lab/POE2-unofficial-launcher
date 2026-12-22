@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback } from "react";
 
 import "../../settings/Settings.css";
-import SettingsContent from "./SettingsContent";
-import SettingsSidebar from "./SettingsSidebar";
-import { SettingScrollSuspended } from "./useScrollToSetting";
 import { settingsTargets } from "../../settings/quick-tools";
 import { SETTINGS_CONFIG } from "../../settings/settings-config";
 import { Toast } from "../ui/Toast";
 import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
+import SettingsContent from "./SettingsContent";
+import SettingsSidebar from "./SettingsSidebar";
+import { SettingScrollSuspended } from "./useScrollToSetting";
 
 interface Props {
   isOpen: boolean;

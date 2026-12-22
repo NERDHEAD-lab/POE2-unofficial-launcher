@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { RunStatus } from "../../shared/types";
 import {
   getGameStartButtonLabel,
   shouldOpenGamePathDiagnostic,
   shouldShowUpdateLabel,
 } from "./game-start-label";
-import { RunStatus } from "../../shared/types";
 
 const launchActiveStatuses: RunStatus[] = [
   "preparing",

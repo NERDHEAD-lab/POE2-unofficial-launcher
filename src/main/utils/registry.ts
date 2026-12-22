@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { app } from "electron";
 
-import { PowerShellManager } from "./powershell";
 import { CONFIG_KEYS, DEFAULT_CONFIG } from "../../shared/config";
 import {
   ActiveGame,
@@ -42,6 +41,7 @@ import {
 import { ContextProvider } from "../context-provider";
 import { setConfigWithEvent } from "../utils/config-utils";
 import { logger } from "../utils/logger";
+import { PowerShellManager } from "./powershell";
 
 type RegistryReadResult =
   | {

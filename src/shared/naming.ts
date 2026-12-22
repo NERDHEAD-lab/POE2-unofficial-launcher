@@ -20,15 +20,18 @@ export function getGameName(activeGame: string): string {
  * @param gameName Formatted game name (e.g., from getGameName).
  * @param version Current application version.
  * @param isLowRes Whether low-resolution mode is active.
+ * @param isDevelopmentBuild Whether the launcher is running unpackaged.
  * @returns Full title string.
  */
 export function getLauncherTitle(
   gameName: string,
   version: string,
   isLowRes: boolean,
+  isDevelopmentBuild: boolean,
 ): string {
+  const prefix = isDevelopmentBuild ? "[DEV] " : "";
   const resolutionInfo = isLowRes ? " [저해상도 모드]" : "";
-  return `${gameName} Unofficial Launcher v${version}${resolutionInfo}`;
+  return `${prefix}${getAppName(gameName)} v${version}${resolutionInfo}`;
 }
 
 /**

@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 
+import { DEBUG_APP_CONFIG } from "../shared/config";
+import { parseGamePathDiagnosticQaSearch } from "../shared/qa/game-path-diagnostic";
 import App from "./App";
 import DebugConsole from "./components/DebugConsole";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import FatalErrorModal from "./components/modals/FatalErrorModal";
 import { GameStateProvider } from "./contexts/GameStateContext";
-import { DEBUG_APP_CONFIG } from "../shared/config";
 import { removeLauncherSplashForGamePathDiagnosticQaFixture } from "./qa/game-path-diagnostic-qa-dom";
 import { GamePathDiagnosticQaFixture } from "./qa/GamePathDiagnosticQaFixture";
 import { logger } from "./utils/logger";
-import { parseGamePathDiagnosticQaSearch } from "../shared/qa/game-path-diagnostic";
 
 import type { ErrorReportData } from "../shared/debug-log-policy";
 import type { FatalErrorPayload } from "../shared/types";

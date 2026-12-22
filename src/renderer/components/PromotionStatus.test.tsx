@@ -2,8 +2,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import PromotionStatus from "./PromotionStatus";
 import { stashSection } from "../../shared/test-fixtures/stash-sales";
+import PromotionStatus from "./PromotionStatus";
 
 import type {
   PromotionEvent,

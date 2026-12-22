@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import ThemeRevalidator from "./ThemeRevalidator";
 import bgPoe from "../assets/poe1/bg-keepers.png";
 import bgPoe2 from "../assets/poe2/bg-forest.webp";
 import { useGameBackground } from "../hooks/useGameBackground";
 import BackgroundWorker from "../utils/displayBackground.worker?worker&inline";
+import ThemeRevalidator from "./ThemeRevalidator";
 
 import type { AppConfig } from "../../shared/types";
 import type { BackgroundRequest } from "../utils/displayBackground";

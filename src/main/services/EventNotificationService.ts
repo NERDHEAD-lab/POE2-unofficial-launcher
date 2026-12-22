@@ -2,11 +2,6 @@ import axios from "axios";
 import { Notification, powerMonitor } from "electron";
 import Store from "electron-store";
 
-import { buildPromotionToast } from "./promotion-toast";
-import {
-  PromotionController,
-  type PromotionCache,
-} from "./PromotionController";
 import {
   promotionScheduleKey,
   promotionNotificationKey,
@@ -17,6 +12,11 @@ import { SUPPORT_URLS } from "../../shared/urls";
 import { eventBus } from "../events/EventBus";
 import { EventType, type AppContext, type IService } from "../events/types";
 import { logger } from "../utils/logger";
+import { buildPromotionToast } from "./promotion-toast";
+import {
+  PromotionController,
+  type PromotionCache,
+} from "./PromotionController";
 
 export class EventNotificationService implements IService {
   readonly id = "EventNotificationService";

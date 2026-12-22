@@ -6,16 +6,6 @@ import React, {
   useRef,
 } from "react";
 
-import ConfirmModal, { ConfirmModalProps } from "../ui/ConfirmModal";
-import { ButtonItem } from "./items/SettingButton";
-import { CheckItem } from "./items/SettingCheck";
-import { NumberItem } from "./items/SettingNumber";
-import { RadioItem } from "./items/SettingRadio";
-import { SelectItem } from "./items/SettingSelect";
-import { SliderItem } from "./items/SettingSlider";
-import { SwitchItem } from "./items/SettingSwitch";
-import { TextItem } from "./items/SettingText";
-import { useScrollToSetting } from "./useScrollToSetting";
 import { SettingActionsContext } from "../../settings/game-tools";
 import {
   SettingsCategory,
@@ -33,6 +23,16 @@ import {
   SettingChangeContext,
 } from "../../settings/types";
 import { logger } from "../../utils/logger";
+import ConfirmModal, { ConfirmModalProps } from "../ui/ConfirmModal";
+import { ButtonItem } from "./items/SettingButton";
+import { CheckItem } from "./items/SettingCheck";
+import { NumberItem } from "./items/SettingNumber";
+import { RadioItem } from "./items/SettingRadio";
+import { SelectItem } from "./items/SettingSelect";
+import { SliderItem } from "./items/SettingSlider";
+import { SwitchItem } from "./items/SettingSwitch";
+import { TextItem } from "./items/SettingText";
+import { useScrollToSetting } from "./useScrollToSetting";
 import "../../settings/Settings.css";
 
 interface Props {
@@ -300,7 +300,24 @@ const SettingItemRenderer: React.FC<{
       !("defaultValue" in item) || item.defaultValue === undefined;
 
     if (isStoreBacked && window.electronAPI) {
-      await window.electronAPI.setConfig(item.id, newValue);
+      try {
+        await window.electronAPI.setConfig(item.id, newValue);
+      } catch {
+        // An optimistic toggle must not claim an unsaved preference is active.
+        const stored = await window.electronAPI
+          .getConfig(item.id)
+          .catch(() => previousValue);
+        const restored =
+          typeof stored === "boolean" ||
+          typeof stored === "number" ||
+          typeof stored === "string"
+            ? stored
+            : previousValue;
+        setVal(restored);
+        if (restored !== undefined) onValueChange(item.id, restored);
+        onShowToast("설정을 저장하지 못했습니다. 다시 시도해 주세요.", "error");
+        return;
+      }
     }
 
     if (item.requiresRestart) {

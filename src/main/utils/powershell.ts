@@ -2,12 +2,12 @@ import { spawn, ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 
-import { Logger } from "./logger";
 import {
   FONT_FORCE_APPLY_TARGETS,
   normalizeFontForceApplyState,
 } from "../../shared/font-force-apply";
 import { AppContext } from "../events/types";
+import { Logger } from "./logger";
 
 import type { FontForceApplyPolicy } from "../../shared/types";
 

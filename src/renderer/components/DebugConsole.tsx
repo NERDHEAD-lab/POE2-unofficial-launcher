@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 
+import { AppConfig } from "../../shared/types";
 import ConfigViewer, { ConfigViewerProps } from "./debug/ConfigViewer";
 import ExportModal from "./debug/ExportModal";
 import { mergeLog } from "./debug/helpers";
@@ -19,7 +20,6 @@ import {
   shouldShowNewDebugLogButton,
 } from "./debug/scroll-follow";
 import { LogEntry, DebugModule } from "./debug/types";
-import { AppConfig } from "../../shared/types";
 import "./DebugConsole.css";
 
 const DebugConsole: React.FC = () => {

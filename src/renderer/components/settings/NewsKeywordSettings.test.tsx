@@ -2,13 +2,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NewsKeywordSettings } from "./NewsKeywordSettings";
-import SettingsModal from "./SettingsModal";
 import { DEFAULT_CONFIG } from "../../../shared/config";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
   normalizeNewsKeywordPreferences,
 } from "../../../shared/news-keywords";
+import { NewsKeywordSettings } from "./NewsKeywordSettings";
+import SettingsModal from "./SettingsModal";
 
 import type { NewsKeywordPreferences } from "../../../shared/news-keywords";
 

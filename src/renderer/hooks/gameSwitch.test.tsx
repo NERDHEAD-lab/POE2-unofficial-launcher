@@ -2,12 +2,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useGameBackground } from "./useGameBackground";
-import { useGameThemes } from "./useGameThemes";
-import { useLauncherConfig } from "./useLauncherConfig";
 import { DEFAULT_CONFIG } from "../../shared/config";
 import GameSelector from "../components/GameSelector";
 import ThemeRevalidator from "../components/ThemeRevalidator";
+import { useGameBackground } from "./useGameBackground";
+import { useGameThemes } from "./useGameThemes";
+import { useLauncherConfig } from "./useLauncherConfig";
 
 vi.mock("../utils/theme", () => ({ extractThemeColors: async () => ({}) }));
 vi.mock("../utils/logger", () => ({

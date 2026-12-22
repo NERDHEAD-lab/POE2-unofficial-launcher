@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { VersionService } from "../../renderer/services/VersionService";
-import { assessGameVersion, getServerTarget } from "../../shared/game-version";
+import { getGameStartButtonLabel } from "../../renderer/utils/game-start-label";
+import {
+  assessGameVersion,
+  getServerTarget,
+  hasObservedGameUpdate,
+} from "../../shared/game-version";
 import { LogParser } from "../utils/LogParser";
 
 import type {
@@ -33,6 +38,44 @@ const observed: LocalGameVersion = {
 };
 
 describe("server target identity policy", () => {
+  it("uses the latest observation for the button without certifying an unfinished patch", () => {
+    const local = {
+      ...observed,
+      version: target.version,
+      webRoot: target.webRoot,
+      completed: {
+        ...observed,
+        installPath: context.installPath,
+        timestamp: 1,
+        runId: "previous",
+        evidence: "game-startup" as const,
+      },
+    };
+    const update = hasObservedGameUpdate(context, target, local);
+    expect(getGameStartButtonLabel("idle", update)).toBe("게임 시작");
+    expect(assessGameVersion(context, target, local)).toBe("changed");
+    expect(hasObservedGameUpdate(context, target, observed)).toBe(true);
+    expect(
+      hasObservedGameUpdate(context, target, {
+        ...observed,
+        version: "unknown",
+      }),
+    ).toBe(false);
+    expect(
+      hasObservedGameUpdate(context, target, {
+        ...observed,
+        installPath: "E:/Other",
+      }),
+    ).toBe(false);
+    expect(
+      hasObservedGameUpdate(
+        context,
+        { ...target, source: "gh-pages" },
+        observed,
+      ),
+    ).toBe(false);
+  });
+
   it("keeps path B's actionable UI target after path A pushes a later revision", () => {
     const pathB = { ...context, installPath: "E:\\New installation" };
     const current = { ...target, ...pathB, revision: 1 };

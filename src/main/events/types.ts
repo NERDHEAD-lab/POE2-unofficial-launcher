@@ -492,6 +492,8 @@ export interface AppContext {
   ensureGameWindow: (options?: { service: string }) => BrowserWindow | null;
   getConfig: (key?: string) => unknown;
   isForcedVisible?: (windowId: number) => boolean;
+  hasActiveLogin?: () => boolean;
+  quitAfterGameStart?: () => Promise<void>;
   hideAutomationWindow?: (window: BrowserWindow, reason: string) => void;
   disableValidationMode: () => void;
   getActiveAutomationWindow: () => BrowserWindow | null;

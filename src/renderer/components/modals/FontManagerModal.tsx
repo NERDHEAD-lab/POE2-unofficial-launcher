@@ -1,8 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 
-import { ExternalFontImportModal } from "./ExternalFontImportModal";
-import FontDetailSettingsModal from "./FontDetailSettingsModal";
-import FontForceApplyControl from "./FontForceApplyControl";
 import {
   AppConfig,
   UnifiedFontData,
@@ -10,6 +7,9 @@ import {
 } from "../../../shared/types";
 import { useGameState } from "../../contexts/GameStateContext";
 import { Toast } from "../ui/Toast";
+import { ExternalFontImportModal } from "./ExternalFontImportModal";
+import FontDetailSettingsModal from "./FontDetailSettingsModal";
+import FontForceApplyControl from "./FontForceApplyControl";
 import "./FontManagerModal.css";
 
 interface FontManagerModalProps {

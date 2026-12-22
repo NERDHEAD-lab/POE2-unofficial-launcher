@@ -2,9 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
 import NewsDashboard from "./NewsDashboard";
 import NewsSection from "./NewsSection";
-import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
 
 import type { NewsSource, NewsViewSnapshot } from "../../../shared/types";
 
