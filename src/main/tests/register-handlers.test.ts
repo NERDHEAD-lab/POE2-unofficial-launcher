@@ -55,6 +55,7 @@ const CORE_HANDLER_IDS = [
   "GameProcessStopHandler",
   "GameInstallCheckHandler",
   "SystemWakeUpHandler",
+  "LauncherAutoUpdateHandler",
   "UpdateCheckHandler",
   "UpdateDownloadHandler",
   "UpdateInstallHandler",

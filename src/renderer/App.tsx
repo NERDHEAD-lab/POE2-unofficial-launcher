@@ -10,7 +10,7 @@ import React, {
 import { CONFIG_KEYS } from "../shared/config";
 import { NEWS_KEYWORD_CONFIG_KEY } from "../shared/news-keywords";
 import {
-  assessGameVersion,
+  hasObservedGameUpdate,
   gameVersionKey,
   gameVersionContextKey,
   versionContextFromConfig,
@@ -844,11 +844,8 @@ function App() {
         ) {
           return;
         }
+        // Update checks only refresh the title bar. The user opens the dialog.
         setUpdateState(status);
-
-        if (status.state === "available" && !status.isSilent) {
-          setIsUpdateModalOpen(true);
-        }
       });
 
       // Trigger check
@@ -1065,12 +1062,10 @@ function App() {
       return false;
     }
     const context = versionContextFromConfig(config);
-    return (
-      assessGameVersion(
-        context,
-        VersionService.getSnapshot(remoteVersions, context),
-        config.knownGameVersions?.[gameVersionKey(context)],
-      ) === "changed"
+    return hasObservedGameUpdate(
+      context,
+      VersionService.getSnapshot(remoteVersions, context),
+      config.knownGameVersions?.[gameVersionKey(context)],
     );
   }, [activeGameStatus.status, config, remoteVersions]);
 
@@ -2267,14 +2262,19 @@ function App() {
         />
       )}
 
-      <UpdateModal
-        isOpen={isUpdateModalOpen}
-        version={"version" in updateState ? updateState.version || "" : ""}
-        status={updateState}
-        onUpdate={handleUpdateClick}
-        onInstall={handleInstallClick}
-        onClose={handleUpdateDismiss}
-      />
+      {isUpdateModalOpen && (
+        <UpdateModal
+          version={"version" in updateState ? updateState.version || "" : ""}
+          status={updateState}
+          autoUpdate={config.launcherAutoUpdate === true}
+          onAutoUpdateChange={(enabled) =>
+            window.electronAPI.setConfig("launcherAutoUpdate", enabled)
+          }
+          onUpdate={handleUpdateClick}
+          onInstall={handleInstallClick}
+          onClose={handleUpdateDismiss}
+        />
+      )}
 
       <GamePathDiagnosticModal
         isOpen={gamePathModalState !== null}
@@ -2467,13 +2467,7 @@ function App() {
         {/* 1. Top Title Bar (Outside Frame, High Z-Index) */}
         <TitleBar
           title={appTitle}
-          showUpdateIcon={
-            updateState.state === "available" ||
-            updateState.state === "requesting" ||
-            updateState.state === "downloading" ||
-            updateState.state === "downloaded" ||
-            updateState.state === "error"
-          }
+          updateStatus={updateState}
           onUpdateClick={() => setIsUpdateModalOpen(true)}
           devMode={config.dev_mode}
           debugConsole={config.debug_console}

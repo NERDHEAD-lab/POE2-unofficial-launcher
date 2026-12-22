@@ -289,7 +289,14 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
       logger.log(
         "[GameProcess] quitOnGameStart is enabled. Closing main window.",
       );
-      window.close();
+      if (
+        context.getConfig("closeAction") === "close" &&
+        context.quitAfterGameStart
+      ) {
+        await context.quitAfterGameStart();
+      } else {
+        window.close();
+      }
     }
   },
 };

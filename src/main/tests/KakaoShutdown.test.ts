@@ -66,7 +66,7 @@ function setupProcessStart(closeAction: "minimize" | "close") {
   ]);
   const notify = () =>
     eventBus.emit<ProcessEvent>(EventType.PROCESS_START, context, launcher);
-  return { notify, mainWindow, gameWindow, auxiliaryWindow };
+  return { notify, mainWindow, gameWindow, auxiliaryWindow, context };
 }
 
 describe("Kakao windows during launcher shutdown", () => {
@@ -140,6 +140,18 @@ describe("Kakao windows during launcher shutdown", () => {
     await pending;
     expect(getGameStatus("POE2", "Kakao Games").status).toBe("error");
     expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it("identifies a game-triggered quit even without a recognized GGG path", async () => {
+    const { context, mainWindow } = setupProcessStart("close");
+    context.quitAfterGameStart = vi.fn(async () => {});
+    await eventBus.emit<ProcessEvent>(EventType.PROCESS_START, context, {
+      name: "PathOfExile.exe",
+      pid: 78,
+      path: "",
+    });
+    expect(context.quitAfterGameStart).toHaveBeenCalledOnce();
+    expect(mainWindow.close).not.toHaveBeenCalled();
   });
 
   it("skips navigation before the concurrent game-start handler requests quit", async () => {

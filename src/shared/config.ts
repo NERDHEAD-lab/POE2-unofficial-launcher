@@ -8,6 +8,9 @@ import { DEFAULT_QUICK_TOOLS } from "./quick-tools";
 import { AppConfig, ConfigDefinition } from "./types";
 import { defaultWebShortcuts } from "./web-shortcuts";
 
+export const LAUNCHER_AUTO_UPDATE_DESCRIPTION =
+  "런처를 사용하지 않을 때 자동으로 업데이트합니다.";
+
 export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
   VISIBLE_GAMES: {
     key: "visibleGames",
@@ -65,6 +68,12 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     name: "Auto Launch",
     category: "General",
     description: "컴퓨터 시작 시 앱을 자동으로 실행합니다.",
+  },
+  LAUNCHER_AUTO_UPDATE: {
+    key: "launcherAutoUpdate",
+    name: "Launcher Auto Update",
+    category: "General",
+    description: LAUNCHER_AUTO_UPDATE_DESCRIPTION,
   },
   START_MINIMIZED: {
     key: "startMinimized",
@@ -358,6 +367,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   show_inactive_windows: false,
   show_inactive_window_console: false,
   autoLaunch: false,
+  launcherAutoUpdate: false,
   startMinimized: false,
   closeAction: "minimize",
   quitOnGameStart: false,

@@ -300,7 +300,24 @@ const SettingItemRenderer: React.FC<{
       !("defaultValue" in item) || item.defaultValue === undefined;
 
     if (isStoreBacked && window.electronAPI) {
-      await window.electronAPI.setConfig(item.id, newValue);
+      try {
+        await window.electronAPI.setConfig(item.id, newValue);
+      } catch {
+        // An optimistic toggle must not claim an unsaved preference is active.
+        const stored = await window.electronAPI
+          .getConfig(item.id)
+          .catch(() => previousValue);
+        const restored =
+          typeof stored === "boolean" ||
+          typeof stored === "number" ||
+          typeof stored === "string"
+            ? stored
+            : previousValue;
+        setVal(restored);
+        if (restored !== undefined) onValueChange(item.id, restored);
+        onShowToast("설정을 저장하지 못했습니다. 다시 시도해 주세요.", "error");
+        return;
+      }
     }
 
     if (item.requiresRestart) {

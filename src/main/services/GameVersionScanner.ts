@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { isKnownGameVersion } from "../../shared/game-version";
 import { AppConfig } from "../../shared/types";
 import { GAME_SERVICE_PROFILES } from "../config/GameServiceProfiles";
 import { Logger } from "../utils/logger";
@@ -55,12 +56,15 @@ export class GameVersionScanner {
       const stats = await fs.stat(logPath);
       const content = await LogParser.readLastPart(logPath, 1024 * 1024); // 1MB
 
-      const lines = content.split("\n").reverse(); // Check from newest to oldest
+      // The client may still be writing the final URL.
+      const lines = content.split("\n").slice(0, -1).reverse();
 
       for (const line of lines) {
+        if (LogParser.extractBackupWebRoot(line)) continue;
         const webRoot = LogParser.extractWebRoot(line);
         if (webRoot) {
           const version = LogParser.extractVersion(webRoot);
+          if (!isKnownGameVersion(version)) continue;
 
           return {
             version,

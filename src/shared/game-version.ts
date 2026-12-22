@@ -71,6 +71,23 @@ export function getServerTarget(
 export type GameVersionAssessment =
   "current" | "changed" | "unknown" | "unavailable" | "mismatch";
 
+/** The start button reports a newly observed target, not installation proof. */
+export function hasObservedGameUpdate(
+  context: GameVersionContext,
+  remote: RemoteWebRootPayload | null | undefined,
+  local: LocalGameVersion | undefined,
+): boolean {
+  const target = getServerTarget(remote, context);
+  return !!(
+    target &&
+    local?.installPath &&
+    normalizeInstallPath(local.installPath) ===
+      normalizeInstallPath(context.installPath) &&
+    isKnownGameVersion(local.version) &&
+    local.version !== target.version
+  );
+}
+
 export function assessGameVersion(
   context: GameVersionContext,
   remote: RemoteWebRootPayload | null | undefined,
