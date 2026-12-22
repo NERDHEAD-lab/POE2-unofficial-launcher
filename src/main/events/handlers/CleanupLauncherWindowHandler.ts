@@ -1,10 +1,10 @@
 import { BrowserWindow } from "electron";
 
-import { getGameStartCloseWindow } from "./GameProcessStatusHandler";
 import { DEBUG_APP_CONFIG } from "../../../shared/config";
 import { isShutdownRequested } from "../../app-shutdown";
 import { logger } from "../../utils/logger";
 import { AppContext, EventHandler, EventType, ProcessEvent } from "../types";
+import { getGameStartCloseWindow } from "./GameProcessStatusHandler";
 
 export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
   id: "CleanupLauncherWindowHandler",

@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import PromotionDismissModal from "./modals/PromotionDismissModal";
-import { PromotionRow } from "./PromotionRow";
 import {
   buildErrorReportData,
   getDebugLogNotificationId,
@@ -20,6 +18,8 @@ import { DebugLogPayload, OperationalNotification } from "../../shared/types";
 import { usePromotions } from "../hooks/usePromotions";
 import { useReadNotifications } from "../hooks/useReadNotifications";
 import { dedupeOperationalNotifications } from "../utils/game-path-registry-warning";
+import PromotionDismissModal from "./modals/PromotionDismissModal";
+import { PromotionRow } from "./PromotionRow";
 
 import "./WindowControls.css";
 

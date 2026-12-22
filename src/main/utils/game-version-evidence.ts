@@ -1,7 +1,7 @@
-import { setConfigWithEvent } from "./config-utils";
 import { normalizeInstallPath } from "../../shared/game-version";
 import { AppConfig } from "../../shared/types";
 import { AppContext } from "../events/types";
+import { setConfigWithEvent } from "./config-utils";
 
 /** Replacing files invalidates full-installation proof; restoring executables
  * alone must never produce that proof. Preserve the last observation. */

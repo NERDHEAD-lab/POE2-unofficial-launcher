@@ -1,6 +1,22 @@
 import { ipcRenderer } from "electron";
 
 import {
+  formatKakaoDiagnostic,
+  KakaoDiagnosticLimiter,
+  type KakaoDiagnosticFields,
+} from "../../shared/kakao-diagnostics";
+import {
+  isKakaoGamesAgreementUrl,
+  isKakaoGamesMemberLoginUrl,
+  isKakaoLauncherUrl,
+  isKakaoMemberUrl,
+  isKakaoPoeHomeUrl,
+  isKakaoStarterInstallPopupUrl,
+  isKakaoSecurityCenterUrl,
+} from "../../shared/kakao-url-policy";
+import { AppConfig } from "../../shared/types";
+import { logger } from "../utils/preload-logger";
+import {
   findKakaoAccountValidationElements,
   getElementText,
 } from "./account-validation-dom";
@@ -20,22 +36,6 @@ import {
   UNHANDLED_PAGE_REVEAL_DELAY_MS,
   USER_REQUIRED_PAGE_REVEAL_DELAY_MS,
 } from "./visibility-policy";
-import {
-  formatKakaoDiagnostic,
-  KakaoDiagnosticLimiter,
-  type KakaoDiagnosticFields,
-} from "../../shared/kakao-diagnostics";
-import {
-  isKakaoGamesAgreementUrl,
-  isKakaoGamesMemberLoginUrl,
-  isKakaoLauncherUrl,
-  isKakaoMemberUrl,
-  isKakaoPoeHomeUrl,
-  isKakaoStarterInstallPopupUrl,
-  isKakaoSecurityCenterUrl,
-} from "../../shared/kakao-url-policy";
-import { AppConfig } from "../../shared/types";
-import { logger } from "../utils/preload-logger";
 
 // --- Interfaces ---
 

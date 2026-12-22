@@ -1,9 +1,9 @@
 import { session } from "electron";
 import { parse, type HTMLElement } from "node-html-parser";
 
+import { BASE_URLS } from "../../shared/urls";
 import { KAKAO_ACCOUNT_VALIDATION_SELECTORS } from "./account-validation-dom";
 import { KAKAO_PARTITION } from "./session";
-import { BASE_URLS } from "../../shared/urls";
 
 export interface TwitchReward {
   name: string;

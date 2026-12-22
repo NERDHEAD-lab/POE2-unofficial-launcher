@@ -1,8 +1,8 @@
 import React from "react";
 
-import WindowControls from "./WindowControls";
 import { getLauncherTitle } from "../../shared/naming";
 import icon from "../assets/icon.ico"; // Assuming copied icon.ico works, or fallback
+import WindowControls from "./WindowControls";
 
 import type { OperationalNotification, UpdateStatus } from "../../shared/types";
 

@@ -6,16 +6,6 @@ import React, {
   useRef,
 } from "react";
 
-import ConfirmModal, { ConfirmModalProps } from "../ui/ConfirmModal";
-import { ButtonItem } from "./items/SettingButton";
-import { CheckItem } from "./items/SettingCheck";
-import { NumberItem } from "./items/SettingNumber";
-import { RadioItem } from "./items/SettingRadio";
-import { SelectItem } from "./items/SettingSelect";
-import { SliderItem } from "./items/SettingSlider";
-import { SwitchItem } from "./items/SettingSwitch";
-import { TextItem } from "./items/SettingText";
-import { useScrollToSetting } from "./useScrollToSetting";
 import { SettingActionsContext } from "../../settings/game-tools";
 import {
   SettingsCategory,
@@ -33,6 +23,16 @@ import {
   SettingChangeContext,
 } from "../../settings/types";
 import { logger } from "../../utils/logger";
+import ConfirmModal, { ConfirmModalProps } from "../ui/ConfirmModal";
+import { ButtonItem } from "./items/SettingButton";
+import { CheckItem } from "./items/SettingCheck";
+import { NumberItem } from "./items/SettingNumber";
+import { RadioItem } from "./items/SettingRadio";
+import { SelectItem } from "./items/SettingSelect";
+import { SliderItem } from "./items/SettingSlider";
+import { SwitchItem } from "./items/SettingSwitch";
+import { TextItem } from "./items/SettingText";
+import { useScrollToSetting } from "./useScrollToSetting";
 import "../../settings/Settings.css";
 
 interface Props {

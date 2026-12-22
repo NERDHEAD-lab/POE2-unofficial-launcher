@@ -1,17 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 
-import { CheckInput } from "./items/SettingCheck";
-import { NumberInput } from "./items/SettingNumber";
-import { RadioOption } from "./items/SettingRadio";
-import { SwitchInput } from "./items/SettingSwitch";
-import KeywordPreview from "./KeywordPreview";
-import { useScrollToSetting } from "./useScrollToSetting";
 import {
   NEWS_KEYWORD_CONFIG_KEY,
   cleanNewsKeyword,
   newsKeywordKey,
   normalizeNewsKeywordPreferences,
 } from "../../../shared/news-keywords";
+import { CheckInput } from "./items/SettingCheck";
+import { NumberInput } from "./items/SettingNumber";
+import { RadioOption } from "./items/SettingRadio";
+import { SwitchInput } from "./items/SettingSwitch";
+import KeywordPreview from "./KeywordPreview";
+import { useScrollToSetting } from "./useScrollToSetting";
 import "./NewsKeywordSettings.css";
 
 import type {

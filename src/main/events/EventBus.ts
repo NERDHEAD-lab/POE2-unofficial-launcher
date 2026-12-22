@@ -1,5 +1,5 @@
-import { AppContext, AppEvent, EventHandler, EventType } from "./types";
 import { Logger } from "../utils/logger";
+import { AppContext, AppEvent, EventHandler, EventType } from "./types";
 
 class EventBus {
   private context: AppContext | null = null;

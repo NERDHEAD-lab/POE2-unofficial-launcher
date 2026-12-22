@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import "./NewsDashboard.css";
-import NewsSection from "./NewsSection";
 import {
   NEWS_BOARD_LABELS,
   NEWS_INITIAL_COUNT,
@@ -11,6 +10,7 @@ import {
   normalizeNewsCount,
 } from "../../../shared/news-config";
 import { normalizeNewsKeywordPreferences } from "../../../shared/news-keywords";
+import NewsSection from "./NewsSection";
 
 import type {
   AppConfig,

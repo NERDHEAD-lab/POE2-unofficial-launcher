@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { NewsItem } from "../../../shared/types";
 import {
   renderNewsContentHtml,
   shouldShowNewsBrowserButton,
 } from "./news-content";
-import { NewsItem } from "../../../shared/types";
 
 const baseItem: NewsItem = {
   id: "1",

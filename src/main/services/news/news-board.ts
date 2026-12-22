@@ -1,8 +1,8 @@
 import { scheduler } from "node:timers/promises";
 
-import type { NewsCursor, NewsPage } from "./news-sources";
 import type { NewsFeed } from "../../../shared/news-config";
 import type { NewsItem } from "../../../shared/types";
+import type { NewsCursor, NewsPage } from "./news-sources";
 
 const PAGES_PER_BATCH = 4;
 

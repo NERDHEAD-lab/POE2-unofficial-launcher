@@ -7,8 +7,8 @@ import {
 } from "../../shared/kakao-diagnostics";
 import { setupSessionSecurity } from "../security/permissions";
 
-import type { KakaoChallengeGate } from "./cloudflare-challenge";
 import type { KakaoDiagnosticSink } from "../../shared/kakao-diagnostics";
+import type { KakaoChallengeGate } from "./cloudflare-challenge";
 
 export const KAKAO_PARTITION = "persist:kakao_game";
 const observedSessions = new WeakSet<Electron.Session>();

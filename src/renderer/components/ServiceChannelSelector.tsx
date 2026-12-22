@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import GameFolderButton from "./GameFolderButton";
 import { AppConfig, GameStatusState } from "../../shared/types";
 import { shouldOpenGamePathDiagnostic } from "../utils/game-start-label";
 import { SERVICE_CHANNEL_ASSETS } from "../utils/service-channel-assets";
+import GameFolderButton from "./GameFolderButton";
 import "./ServiceChannelSelector.css";
 
 type ServiceChannel = AppConfig["serviceChannel"];

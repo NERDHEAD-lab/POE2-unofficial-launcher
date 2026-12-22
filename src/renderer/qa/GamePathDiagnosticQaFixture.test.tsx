@@ -2,9 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { parseGamePathDiagnosticQaSearch } from "../../shared/qa/game-path-diagnostic";
 import { removeLauncherSplashForGamePathDiagnosticQaFixture } from "./game-path-diagnostic-qa-dom";
 import { GamePathDiagnosticQaFixture } from "./GamePathDiagnosticQaFixture";
-import { parseGamePathDiagnosticQaSearch } from "../../shared/qa/game-path-diagnostic";
 
 const runId = "qa-ms64-12345678";
 

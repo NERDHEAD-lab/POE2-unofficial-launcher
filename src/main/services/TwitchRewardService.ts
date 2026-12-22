@@ -10,9 +10,9 @@ import {
 } from "../kakao/twitch-rewards";
 import { logger } from "../utils/logger";
 
-import type { ScheduledTasksService } from "./ScheduledTasksService";
 import type { AppConfig } from "../../shared/types";
 import type { AppContext, IService } from "../events/types";
+import type { ScheduledTasksService } from "./ScheduledTasksService";
 
 const TASK_ID = "twitch-rewards";
 const INTERVAL = 30 * 60_000;

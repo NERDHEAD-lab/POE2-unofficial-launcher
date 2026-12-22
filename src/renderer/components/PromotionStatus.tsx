@@ -1,5 +1,3 @@
-import { BoardTooltip } from "./news/BoardTooltip";
-import PromotionIcon from "./PromotionIcon";
 import {
   STASH_LINKS,
   promotionWatchUrl,
@@ -15,6 +13,8 @@ import {
   type StashEstimate,
 } from "../../shared/stash-sales";
 import { usePromotionSchedule } from "../hooks/usePromotions";
+import { BoardTooltip } from "./news/BoardTooltip";
+import PromotionIcon from "./PromotionIcon";
 
 import type { ActiveGame, ServiceChannel } from "../../shared/types";
 

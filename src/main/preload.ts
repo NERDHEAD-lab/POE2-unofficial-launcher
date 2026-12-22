@@ -1,7 +1,5 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from "electron";
 
-import { DebugLogEvent } from "./events/types";
-import { PreloadLogger } from "./utils/preload-logger";
 import { getGameName } from "../shared/naming";
 import { ChangelogItem } from "../shared/types";
 import {
@@ -38,6 +36,8 @@ import {
   NewsDisplayReport,
   NewsLoadMoreRequest,
 } from "../shared/types";
+import { DebugLogEvent } from "./events/types";
+import { PreloadLogger } from "./utils/preload-logger";
 
 import type {
   PromotionDismissRequest,

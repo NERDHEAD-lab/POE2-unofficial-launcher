@@ -1,4 +1,3 @@
-import { SETTINGS_CONFIG } from "./settings-config";
 import { isVisibleGame, visibleSelection } from "../../shared/game-visibility";
 import { DEFAULT_QUICK_TOOLS, GAME_TOOL_IDS } from "../../shared/quick-tools";
 import {
@@ -6,6 +5,7 @@ import {
   shortcutTarget,
   type WebShortcut,
 } from "../../shared/web-shortcuts";
+import { SETTINGS_CONFIG } from "./settings-config";
 
 import type { ActiveGame, ServiceChannel } from "../../shared/types";
 

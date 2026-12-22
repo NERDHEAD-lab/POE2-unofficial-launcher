@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 
-import ChangelogView from "./ui/ChangelogView";
 import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import { UpdateStatus } from "../../shared/types";
 import { getUpdateModalCopy } from "../utils/update-modal-copy";
+import ChangelogView from "./ui/ChangelogView";
 
 import "./UpdateModal.css";
 import "./ui/ChangelogView.css";

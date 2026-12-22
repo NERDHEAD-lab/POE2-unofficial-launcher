@@ -2,9 +2,9 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import { QuickToolsModal } from "./QuickToolsModal";
 import { defaultWebShortcuts } from "../../../shared/web-shortcuts";
 import { resolveQuickTools } from "../../settings/quick-tools";
+import { QuickToolsModal } from "./QuickToolsModal";
 
 it("edits whole pages, sections and options independently, preserves their order, and restores the four original shortcuts", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

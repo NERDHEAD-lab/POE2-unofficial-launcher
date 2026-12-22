@@ -1,9 +1,9 @@
-import { FORWARDED_FORUM_POSTS } from "./news-board";
 import {
   matchNewsKeywords,
   newsKeywordKey,
   type NewsKeywordPreferences,
 } from "../../../shared/news-keywords";
+import { FORWARDED_FORUM_POSTS } from "./news-board";
 
 import type { NewsItem, NewsSource } from "../../../shared/types";
 import type { NewsFeedHead, NewsSelection } from "../NewsService";

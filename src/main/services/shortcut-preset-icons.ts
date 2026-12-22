@@ -1,6 +1,5 @@
 import { nativeImage } from "electron";
 
-import { checkShortcutSite } from "./shortcut-site";
 import { ACTIVE_GAMES, type ActiveGame } from "../../shared/types";
 import {
   defaultWebShortcuts,
@@ -9,6 +8,7 @@ import {
   type ShortcutTarget,
   type WebShortcut,
 } from "../../shared/web-shortcuts";
+import { checkShortcutSite } from "./shortcut-site";
 
 const loading = new Set<string>();
 

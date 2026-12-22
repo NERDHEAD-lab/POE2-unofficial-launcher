@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
 
-import { GAME_TOOLS } from "./game-tools";
 import {
   gameVersionContextKey,
   getServerTarget,
   getServerVersion,
 } from "../../shared/game-version";
+import { GAME_TOOLS } from "./game-tools";
 
 import type { RemoteWebRootPayload } from "../../shared/types";
 

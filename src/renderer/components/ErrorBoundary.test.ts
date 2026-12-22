@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ErrorBoundary } from "./ErrorBoundary";
 import { logger } from "../utils/logger";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 import type { ErrorInfo } from "react";
 

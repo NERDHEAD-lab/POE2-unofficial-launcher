@@ -1,7 +1,7 @@
 import { BrowserWindow, screen } from "electron";
 
-import { logger } from "./logger";
 import { AppConfig } from "../../shared/types";
+import { logger } from "./logger";
 
 const BASE_WIDTH = 1440;
 const BASE_HEIGHT = 960;
