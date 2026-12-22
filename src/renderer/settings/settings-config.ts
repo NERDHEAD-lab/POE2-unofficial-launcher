@@ -1,5 +1,6 @@
 import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
 import { SettingsCategory, SettingValue, DescriptionVariant } from "./types";
+import { LAUNCHER_AUTO_UPDATE_DESCRIPTION } from "../../shared/config";
 import {
   NEWS_INITIAL_COUNT,
   NEWS_LOAD_MORE_COUNT,
@@ -282,8 +283,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             id: "launcherAutoUpdate",
             type: "check",
             label: "런처 자동 업데이트",
-            description:
-              "새 버전을 백그라운드에서 다운로드하고 런처를 종료할 때 설치합니다. 트레이로 최소화하면 설치되지 않습니다.",
+            description: LAUNCHER_AUTO_UPDATE_DESCRIPTION,
             icon: "download",
           },
           {

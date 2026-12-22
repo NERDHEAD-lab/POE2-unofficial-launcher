@@ -296,6 +296,10 @@ const stateManager = new AutoPatchStateManager();
 
 // --- Exported Control Functions for IPC ---
 
+export function hasPendingManualPatches() {
+  return stateManager.getAllPendingPatches().length > 0;
+}
+
 export async function triggerPendingManualPatches(context: AppContext) {
   const patches = stateManager.getAllPendingPatches();
 

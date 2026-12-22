@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.11.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.10.1...1.11.0) (2026-12-21)
+
+
+### Features
+
+* 런처를 종료할 때 새 버전을 자동으로 설치하는 옵션 추가 ([#378](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/378)) ([3c73d19](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/3c73d19e3dd222de19a6955ef883f7edce37f4ad))
+
+
+### Bug Fixes
+
+* 간헐적으로 게임 시작 버튼이 업데이트로 잘못 표시되는 문제 수정 ([#375](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/375)) ([c0a2942](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c0a29427566bb6c1387333888ee1c15b1c2635c3))
+* 런처 업데이트 알림이 화면을 가리지 않도록 개선 ([#377](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/377)) ([a7220e5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/a7220e566058c083309c43c3943cb98d29a9460c))
+* 런처를 트레이로 보낼 때 카카오 로그인·추가 인증 창이 함께 숨겨지는 문제 수정 ([#380](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/380)) ([71e71d5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/71e71d5d3ac91ebf5349fe8ba33620b2e986643d))
+* 런처를 트레이에 두고 사용하지 않을 때 자동으로 업데이트하도록 개선 ([#382](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/382)) ([90775e0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/90775e0a789f3f4253e17a0a9cba5614c4dbb7df))
+
 ## [1.10.1](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.10.0...1.10.1) (2026-12-17)
 
 

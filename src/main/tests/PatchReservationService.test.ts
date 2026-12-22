@@ -165,6 +165,7 @@ describe("PatchReservationService inactivity watchdog", () => {
   const startService = async (
     reservations = [createReservation("patch-1")],
     overrides: Partial<AppConfig> = {},
+    shutdownCommitted = () => false,
   ) => {
     config = {
       ...overrides,
@@ -178,7 +179,7 @@ describe("PatchReservationService inactivity watchdog", () => {
       ),
     } as unknown as AppContext;
 
-    service = new PatchReservationService(context);
+    service = new PatchReservationService(context, shutdownCommitted);
     await service.init();
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
@@ -275,6 +276,22 @@ describe("PatchReservationService inactivity watchdog", () => {
     await service?.stop();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("keeps a due reservation for the next startup once cleanup is committed", async () => {
+    await startService(undefined, {}, () => true);
+    expect(config.patchReservations).toHaveLength(1);
+    expect(service?.hasPendingWork()).toBe(false);
+    expect(eventBus.emit).not.toHaveBeenCalled();
+    await service?.stop();
+    await startService(config.patchReservations);
+    expect(service?.hasPendingWork()).toBe(true);
+    expect(config.patchReservations).toHaveLength(0);
+    expect(eventBus.emit).toHaveBeenCalledWith(
+      EventType.UI_GAME_START_CLICK,
+      context,
+      expect.anything(),
+    );
   });
 
   it("starts a hidden game's reservation without replacing the visible game or service", async () => {

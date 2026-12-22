@@ -6,8 +6,13 @@ import {
   UPDATE_DOWNLOAD_FAILURE_MESSAGE,
   UpdateStatus,
 } from "../../../shared/types";
-import { requestShutdown } from "../../app-shutdown";
+import { isShutdownRequested, requestShutdown } from "../../app-shutdown";
+import {
+  clearTrayRestart,
+  prepareTrayRestart,
+} from "../../idle-update-restart";
 import { changelogService } from "../../services/ChangelogService";
+import { noteLauncherActivity } from "../../state/LauncherActivity";
 import { logger } from "../../utils/logger";
 import {
   AppContext,
@@ -264,6 +269,8 @@ const attachUpdateListeners = (context: AppContext) => {
   });
 
   autoUpdater.on("update-downloaded", (info) => {
+    noteLauncherActivity();
+    lastVersionInfo = info.version;
     downloadLifecycle = "downloaded";
     logger.log(`[UpdateHandler] Update downloaded: ${info.version}`);
     sendStatus(context, { state: "downloaded", version: info.version });
@@ -451,6 +458,7 @@ export const LauncherAutoUpdateHandler: EventHandler<ConfigChangeEvent> = {
     payload.key === "launcherAutoUpdate" && payload.newValue === true,
   handle: async (_event, context) => {
     // The user may opt in from either screen after we found an update.
+    noteLauncherActivity();
     if (
       lastVersionInfo &&
       (downloadLifecycle === "idle" || downloadLifecycle === "failed") &&
@@ -477,16 +485,22 @@ function canInstallDownloadedUpdate(): boolean {
   );
 }
 
-function installPreparedUpdate(isSilent: boolean, allowQuit: () => void): void {
+function installPreparedUpdate(
+  isSilent: boolean,
+  allowQuit: () => void,
+  idle = false,
+): void {
   failPreparedInstallation = (error) => {
     failPreparedInstallation = undefined;
     electronUpdater.removeListener("before-quit-for-update", allowQuit);
     autoUpdater.autoInstallOnAppQuit = false;
     logger.error("[UpdateHandler] Installer could not start:", error);
-    dialog.showErrorBox(
-      "업데이트를 설치하지 못했습니다",
-      "설치 프로그램을 실행하지 못해 런처를 종료합니다. 런처를 다시 실행한 후 업데이트를 시도해 주세요.",
-    );
+    if (idle) clearTrayRestart();
+    else
+      dialog.showErrorBox(
+        "업데이트를 설치하지 못했습니다",
+        "설치 프로그램을 실행하지 못해 런처를 종료합니다. 런처를 다시 실행한 후 업데이트를 시도해 주세요.",
+      );
     allowQuit();
     app.quit();
   };
@@ -498,6 +512,61 @@ function installPreparedUpdate(isSilent: boolean, allowQuit: () => void): void {
     failPreparedInstallation?.(
       error instanceof Error ? error : new Error(String(error)),
     );
+  }
+}
+
+// Closing for a detected game is different from the user quitting the app.
+// Only suppress automatic installation once shutdown can no longer be cancelled.
+export function quitAfterGameStart(): Promise<void> {
+  return requestShutdown("quit", (allowQuit) => {
+    if (automaticDownloadContext) autoUpdater.autoInstallOnAppQuit = false;
+    allowQuit();
+    app.quit();
+  });
+}
+
+export function hasAutomaticUpdateReady(): boolean {
+  return (
+    app.isPackaged &&
+    !process.env.VITE_DEV_SERVER_URL &&
+    !!automaticDownloadContext &&
+    autoUpdateEnabled(automaticDownloadContext) &&
+    downloadLifecycle === "downloaded" &&
+    !!lastVersionInfo
+  );
+}
+
+export async function installAutomaticUpdateIfIdle(
+  stillIdle: () => boolean,
+  noGameProcesses: () => Promise<boolean>,
+) {
+  if (isShutdownRequested() || !hasAutomaticUpdateReady() || !stillIdle())
+    return;
+  let armed = false;
+  let installing = false;
+  try {
+    await requestShutdown(
+      "install",
+      (allowQuit) => {
+        if (!hasAutomaticUpdateReady()) {
+          allowQuit();
+          app.quit();
+          return;
+        }
+        installing = true;
+        installPreparedUpdate(true, allowQuit, true);
+      },
+      async () => {
+        if (!stillIdle() || !(await noGameProcesses())) return false;
+        if (!hasAutomaticUpdateReady() || !stillIdle()) return false;
+        armed = prepareTrayRestart(lastVersionInfo);
+        return armed;
+      },
+    );
+  } finally {
+    // An explicit quit during cleanup takes priority and must not relaunch.
+    if (armed && !installing) clearTrayRestart();
+    noteLauncherActivity();
   }
 }
 

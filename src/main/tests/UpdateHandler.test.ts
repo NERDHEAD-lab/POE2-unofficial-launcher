@@ -43,6 +43,8 @@ const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
   flush: vi.fn(),
   stop: vi.fn(),
+  prepareTrayRestart: vi.fn(() => true),
+  clearTrayRestart: vi.fn(),
   saveDiagnostic: vi.fn(),
   showErrorBox: vi.fn(),
   logger: {
@@ -63,6 +65,10 @@ vi.mock("electron", () => ({
 
 vi.mock("../kakao/automation-page-dump", () => ({
   discardAutomationDumpSession: vi.fn(),
+}));
+vi.mock("../idle-update-restart", () => ({
+  prepareTrayRestart: mocks.prepareTrayRestart,
+  clearTrayRestart: mocks.clearTrayRestart,
 }));
 vi.mock("../services/ServiceManager", () => ({
   serviceManager: { get: () => undefined, stopAll: mocks.stop },
@@ -204,6 +210,159 @@ describe("UpdateHandler", () => {
       (error: unknown) =>
         typeof error === "object" && error !== null && "isAxiosError" in error,
     );
+  });
+
+  const noGames = async () => true;
+  async function automaticDownload() {
+    const handler = await loadUpdateHandler();
+    const { context, getConfig } = createWindowContext();
+    getConfig.mockReturnValue(true);
+    await handler.triggerUpdateCheck(context, true);
+    await emitAutoUpdaterEvent("update-available", { version: "1.3.4" });
+    expect(handler.hasAutomaticUpdateReady()).toBe(false);
+    emitAutoUpdaterEvent("update-downloaded", { version: "1.3.4" });
+    return { ...handler, getConfig };
+  }
+
+  it("uses the downloaded version to restart silently only after opting in", async () => {
+    const handler = await automaticDownload();
+    handler.getConfig.mockReturnValue(false);
+    await handler.installAutomaticUpdateIfIdle(() => true, noGames);
+    expect(mocks.flush).not.toHaveBeenCalled();
+    handler.getConfig.mockReturnValue(true);
+    await handler.installAutomaticUpdateIfIdle(() => true, noGames);
+    expect(mocks.prepareTrayRestart).toHaveBeenCalledWith("1.3.4");
+    expect(mocks.stop).toHaveBeenCalledOnce();
+    expect(mocks.autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+    expect(mocks.clearTrayRestart).not.toHaveBeenCalled();
+  });
+
+  it("lets a scheduled patch start while cookies are saving and cancels the idle install", async () => {
+    const handler = await automaticDownload();
+    const { isShutdownRequested } = await import("../app-shutdown");
+    const save = createDeferred();
+    mocks.flush.mockReturnValueOnce(save.promise);
+    let patchRunning = false;
+    const install = handler.installAutomaticUpdateIfIdle(
+      () => !patchRunning,
+      noGames,
+    );
+    expect(mocks.flush).toHaveBeenCalledOnce();
+    if (!isShutdownRequested()) patchRunning = true;
+    save.resolve();
+    await install;
+    expect(patchRunning).toBe(true);
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("rechecks for an external game after saving cookies", async () => {
+    const handler = await automaticDownload();
+    const save = createDeferred();
+    mocks.flush.mockReturnValueOnce(save.promise);
+    const check = vi.fn(async () => false);
+    const install = handler.installAutomaticUpdateIfIdle(() => true, check);
+    expect(check).not.toHaveBeenCalled();
+    save.resolve();
+    await install;
+    expect(check).toHaveBeenCalledOnce();
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("skips automatic installation on launcher exit triggered by game start", async () => {
+    const handler = await automaticDownload();
+    await handler.quitAfterGameStart();
+    expect(mocks.app.quit).toHaveBeenCalledOnce();
+    mocks.app.on.mock.calls.find(([channel]) => channel === "quit")![1]();
+    expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(false);
+  });
+
+  it("preserves a direct quit when a pending final game probe rejects", async () => {
+    const handler = await automaticDownload();
+    const probe = createDeferred<boolean>();
+    const check = vi.fn(() => probe.promise);
+    const install = handler.installAutomaticUpdateIfIdle(() => true, check);
+    await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+    beforeQuit();
+    probe.reject(new Error("process list unavailable"));
+    await install;
+    expect(mocks.showErrorBox).not.toHaveBeenCalled();
+    expect(mocks.app.quit).toHaveBeenCalledOnce();
+    expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("never takes over a manual download, even after opting in", async () => {
+    const handler = await loadUpdateHandler();
+    const { context, getConfig } = createWindowContext();
+    await handler.UpdateDownloadHandler.handle(downloadEvent, context);
+    getConfig.mockReturnValue(true);
+    emitAutoUpdaterEvent("update-downloaded", { version: "1.3.4" });
+    await handler.installAutomaticUpdateIfIdle(() => true, noGames);
+    expect(mocks.flush).not.toHaveBeenCalled();
+    expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it.each(["window", "opt-out", "cookies", "marker"])(
+    "cancels idle installation before stopping services when interrupted by %s",
+    async (reason) => {
+      const handler = await automaticDownload();
+      const save = createDeferred();
+      mocks.flush.mockReturnValueOnce(save.promise);
+      let idle = true;
+      const install = handler.installAutomaticUpdateIfIdle(() => idle, noGames);
+      if (reason === "window") idle = false;
+      if (reason === "opt-out") handler.getConfig.mockReturnValue(false);
+      if (reason === "marker")
+        mocks.prepareTrayRestart.mockReturnValueOnce(false);
+      if (reason === "cookies") save.reject(new Error("disk failure"));
+      else save.resolve();
+      await install;
+      expect(mocks.stop).not.toHaveBeenCalled();
+      expect(mocks.showErrorBox).not.toHaveBeenCalled();
+      expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+      expect(mocks.app.quit).not.toHaveBeenCalled();
+      handler.getConfig.mockReturnValue(true);
+      await handler.installAutomaticUpdateIfIdle(() => true, noGames);
+      expect(mocks.autoUpdater.quitAndInstall).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["saving", "stopping"])(
+    "honors an explicit quit while %s without relaunching",
+    async (stage) => {
+      const handler = await automaticDownload();
+      const wait = createDeferred();
+      (stage === "saving" ? mocks.flush : mocks.stop).mockReturnValueOnce(
+        wait.promise,
+      );
+      const install = handler.installAutomaticUpdateIfIdle(() => true, noGames);
+      if (stage === "stopping") {
+        await vi.waitFor(() => expect(mocks.stop).toHaveBeenCalledOnce());
+        const { isShutdownRequested } = await import("../app-shutdown");
+        expect(isShutdownRequested()).toBe(true);
+      }
+      beforeQuit();
+      wait.resolve();
+      await install;
+      expect(mocks.app.quit).toHaveBeenCalledOnce();
+      expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(true);
+      expect(mocks.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+      if (stage === "stopping")
+        expect(mocks.clearTrayRestart).toHaveBeenCalledOnce();
+      else expect(mocks.prepareTrayRestart).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears the restart intent without a dialog when a background installer fails", async () => {
+    const handler = await automaticDownload();
+    mocks.autoUpdater.quitAndInstall.mockImplementationOnce(() => {
+      throw new Error("installer failed");
+    });
+    await handler.installAutomaticUpdateIfIdle(() => true, noGames);
+    expect(mocks.clearTrayRestart).toHaveBeenCalledOnce();
+    expect(mocks.showErrorBox).not.toHaveBeenCalled();
+    expect(mocks.autoUpdater.autoInstallOnAppQuit).toBe(false);
   });
 
   it("waits for shutdown preparation before installing and ignores duplicate requests", async () => {

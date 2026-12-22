@@ -16,6 +16,7 @@ import {
 import { GAME_SERVICE_PROFILES } from "../config/GameServiceProfiles";
 import { eventBus } from "../events/EventBus";
 import { AppContext, EventType, PatchProgressEvent } from "../events/types";
+import { beginPatchActivity } from "../state/LauncherActivity";
 import { invalidateInstallationEvidence } from "../utils/game-version-evidence";
 import { Logger } from "../utils/logger";
 import { LogParser } from "../utils/LogParser";
@@ -80,6 +81,7 @@ export class PatchManager {
       return false;
     }
 
+    const finishPatch = beginPatchActivity();
     try {
       this.isPatching = true;
       this.shouldStop = false;
@@ -154,6 +156,7 @@ export class PatchManager {
       return false;
     } finally {
       this.isPatching = false;
+      finishPatch();
       this.shouldStop = false;
     }
   }
@@ -169,6 +172,7 @@ export class PatchManager {
       return false;
     }
 
+    const finishPatch = beginPatchActivity();
     try {
       this.isPatching = true;
       this.shouldStop = false;
@@ -214,6 +218,7 @@ export class PatchManager {
       return false;
     } finally {
       this.isPatching = false;
+      finishPatch();
       this.shouldStop = false;
     }
   }
@@ -591,6 +596,7 @@ export class PatchManager {
       return false;
     }
 
+    const finishPatch = beginPatchActivity();
     try {
       this.isPatching = true;
       this.shouldStop = false;
@@ -680,6 +686,7 @@ export class PatchManager {
       return false;
     } finally {
       this.isPatching = false;
+      finishPatch();
       this.shouldStop = false;
     }
   }
