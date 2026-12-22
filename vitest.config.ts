@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "jsdom",
+    // Keep jsdom as the browser storage provider on Node 26.
+    execArgv: ["--no-experimental-webstorage"],
     globals: true,
   },
   define: {
