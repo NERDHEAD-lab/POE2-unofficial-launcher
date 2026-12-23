@@ -197,6 +197,13 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     description:
       "한국인 모드: 패치 오류 발생 시 재시도 대기를 생략하고 즉시 대응합니다. 오류 탐지 시 프로세스를 강제 종료하여 즉각적인 자동 복구 단계를 시작합니다.",
   },
+  HIDE_UAC_BYPASS_SUGGESTION: {
+    key: "hideUacBypassSuggestion",
+    name: "Hide UAC Bypass Suggestion",
+    category: "General",
+    description:
+      "카카오게임즈 스타터 UAC 우회 설정을 알림으로 제안하지 않습니다.",
+  },
   SKIP_DAUM_GAME_STARTER_UAC: {
     key: "skipDaumGameStarterUac",
     name: "Skip Daum Game Starter UAC",
@@ -385,6 +392,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   processWatchMode: "resource-saving",
   aggressivePatchMode: false,
   skipDaumGameStarterUac: false,
+  hideUacBypassSuggestion: false,
   autoResolution: true,
   resolutionMode: "1440x960",
   knownGameVersions: {},

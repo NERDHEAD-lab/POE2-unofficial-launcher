@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   extractStarterExePath,
+  canSuggestUacBypass,
   getKakaoGameStarterMigrationRequest,
   isAnyStarterRunAsInvokerEnabled,
   isStarterMissingRunAsInvoker,
@@ -145,6 +146,21 @@ describe("Kakao game starter resolver", () => {
 
     expect(isStarterMissingRunAsInvoker(statuses, "kakaogames")).toBe(true);
     expect(isStarterMissingRunAsInvoker(statuses, "daum")).toBe(false);
+  });
+
+  it("suggests only an installed Kakao starter with the setting actually off", () => {
+    const missing = createStarterStatus("kakaogames", false);
+    expect(canSuggestUacBypass([])).toBe(false);
+    expect(canSuggestUacBypass([createStarterStatus("daum", false)])).toBe(
+      false,
+    );
+    expect(canSuggestUacBypass([createStarterStatus("kakaogames", true)])).toBe(
+      false,
+    );
+    expect(
+      canSuggestUacBypass([missing, createStarterStatus("daum", true)]),
+    ).toBe(false);
+    expect(canSuggestUacBypass([missing])).toBe(true);
   });
 
   it("asks for Kakao Games starter installation when only DaumGameStarter exists", () => {

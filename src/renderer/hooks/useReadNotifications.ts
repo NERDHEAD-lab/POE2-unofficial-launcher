@@ -3,23 +3,30 @@ import { useEffect, useState } from "react";
 const STORAGE_KEY = "poe-launcher:read-notifications";
 const MAX_READ_IDS = 500;
 
-// Browser-window session only: reloads retain read state; app restarts reset it.
-export function useReadNotifications() {
+// Errors and promotions reset on restart. Only the named tip stays read.
+export function useReadNotifications(persistentId: string) {
+  const persistentKey = STORAGE_KEY + ":" + persistentId;
   const [readIds, setReadIds] = useState<Set<string>>(() => {
+    const ids = new Set<string>();
     try {
       const stored: unknown = JSON.parse(
         window.sessionStorage.getItem(STORAGE_KEY) ?? "[]",
       );
-      return new Set(
-        Array.isArray(stored)
-          ? stored
-              .filter((id): id is string => typeof id === "string")
-              .slice(-MAX_READ_IDS)
-          : [],
-      );
+      if (Array.isArray(stored)) {
+        for (const id of stored.slice(-MAX_READ_IDS)) {
+          if (typeof id === "string") ids.add(id);
+        }
+      }
     } catch {
-      return new Set();
+      // The persistent read marker is independent of this session.
     }
+    try {
+      if (window.localStorage.getItem(persistentKey) === "1")
+        ids.add(persistentId);
+    } catch {
+      // Keep any session reads even if persistent storage is unavailable.
+    }
+    return ids;
   });
 
   useEffect(() => {
@@ -31,6 +38,13 @@ export function useReadNotifications() {
   }, [readIds]);
 
   const markRead = (id: string) => {
+    if (id === persistentId) {
+      try {
+        window.localStorage.setItem(persistentKey, "1");
+      } catch {
+        // Session storage still works when persistence is unavailable.
+      }
+    }
     setReadIds((prev) =>
       prev.has(id) ? prev : new Set([...prev, id].slice(-MAX_READ_IDS)),
     );

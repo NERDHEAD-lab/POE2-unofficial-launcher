@@ -4,8 +4,9 @@ import { join } from "path";
 import { app } from "electron";
 
 import { logger } from "../logger";
-import { PowerShellManager } from "../powershell";
+import { PowerShellManager, quotePowerShellString } from "../powershell";
 import {
+  canSuggestUacBypass,
   getKakaoGameStarterMigrationRequest,
   isAnyStarterRunAsInvokerEnabled,
   isStarterMissingRunAsInvoker,
@@ -254,6 +255,17 @@ export const SimpleUacBypass = {
     return isEnabled;
   },
 
+  async canSuggestUacBypass(): Promise<boolean> {
+    try {
+      return canSuggestUacBypass(
+        await getStarterUacStatuses(readSuggestionValue),
+      );
+    } catch {
+      // An unreadable status is not evidence that the user needs this tip.
+      return false;
+    }
+  },
+
   async isKakaoGamesStarterMissingRunAsInvoker(): Promise<boolean> {
     return isInstalledStarterMissingRunAsInvoker("kakaogames");
   },
@@ -406,12 +418,40 @@ async function getInstalledStartersById(
   return starters.filter((starter) => idSet.has(starter.id));
 }
 
-async function getStarterUacStatuses(): Promise<KakaoGameStarterUacStatus[]> {
-  const starters = await resolveInstalledKakaoGameStarters(getRegValue);
+// Preserve the migration helpers' existing fallback, but require an explicit
+// successful read (including a missing value) before suggesting a change.
+async function readSuggestionValue(
+  path: string,
+  name = "",
+): Promise<string | null> {
+  const key = quotePowerShellString(path);
+  const command = `
+    if (Test-Path -LiteralPath ${key} -ErrorAction Stop) {
+      $item = Get-Item -LiteralPath ${key} -ErrorAction Stop
+      $value = $item.GetValue(${quotePowerShellString(name)}, $null)
+      Write-Output ("OK:" + [string]$value)
+    } else { Write-Output "OK:" }
+  `;
+  const result = await PowerShellManager.getInstance().execute(
+    command,
+    false,
+    "redact",
+  );
+  const output = result.stdout.trim();
+  if (result.code !== 0 || result.stderr.trim() || !output.startsWith("OK:")) {
+    throw new Error("Starter status unavailable");
+  }
+  return output.slice(3).trim() || null;
+}
+
+async function getStarterUacStatuses(
+  read: typeof getRegValue = getRegValue,
+): Promise<KakaoGameStarterUacStatus[]> {
+  const starters = await resolveInstalledKakaoGameStarters(read);
   const statuses: KakaoGameStarterUacStatus[] = [];
 
   for (const starter of starters) {
-    const value = await getRegValue(REG_LAYERS_KEY, starter.exePath);
+    const value = await read(REG_LAYERS_KEY, starter.exePath);
     statuses.push({
       ...starter,
       runAsInvokerEnabled: value?.includes(RUNASINVOKER_LAYER) ?? false,

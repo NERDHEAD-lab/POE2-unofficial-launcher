@@ -341,7 +341,7 @@
   position: relative;
 }
 
-.info-icon-trigger:hover {
+.info-icon-trigger:is(:hover, :focus-visible) {
   color: var(--theme-accent, #dfcf99);
 }
 
@@ -349,33 +349,19 @@
   font-size: 18px;
 }
 
-.image-tooltip-popup {
-  z-index: 10000;
-  background: #1e1e1e;
-  border: 1px solid #444;
-  border-radius: 8px;
+.setting-image-help .board-tooltip {
+  transform: none;
+  width: min(458px, 100vw - 16px);
+  max-width: none;
   padding: 8px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-  pointer-events: none; /* Don't block mouse events */
-  animation: tooltipFadeIn 0.2s ease-out;
-  max-width: 400px;
+  overflow: hidden;
 }
 
-@keyframes tooltipFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.image-tooltip-popup img {
+.setting-image-help img {
   display: block;
-  max-width: 100%;
-  height: auto;
+  width: 100%;
+  max-height: calc(100vh - 34px);
+  object-fit: contain;
   border-radius: 4px;
 }
 

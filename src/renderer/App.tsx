@@ -105,6 +105,7 @@ import {
 import { createGamePathRegistryWarning } from "./utils/game-path-registry-warning";
 import { useGameThemes } from "./hooks/useGameThemes";
 import { useLauncherConfig } from "./hooks/useLauncherConfig";
+import { useUacSuggestion } from "./hooks/useUacSuggestion";
 import { logger } from "./utils/logger";
 import { applyThemeColors, DEFAULT_THEME_COLORS } from "./utils/theme";
 
@@ -362,6 +363,7 @@ function App() {
   const shownGamePathConflictKeysRef = useRef<Set<string>>(new Set());
 
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [uacCheckReady, setUacCheckReady] = useState(false);
   const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false); // [UAC Migration]
   const [isKakaoStarterUacModalOpen, setIsKakaoStarterUacModalOpen] =
     useState(false);
@@ -378,14 +380,23 @@ function App() {
   const activeGameStatus = useMemo(() => {
     return getActiveGameState(config.activeGame, config.serviceChannel);
   }, [config.activeGame, config.serviceChannel, getActiveGameState]);
+  const uacSuggestion = useUacSuggestion(
+    config,
+    isConfigLoaded &&
+      uacCheckReady &&
+      !isMigrationModalOpen &&
+      !isKakaoStarterUacModalOpen &&
+      !kakaoStarterMigrationRequest,
+  );
   const operationalNotifications = useMemo(() => {
     if (!isConfigLoaded) return [];
     const warning = createGamePathRegistryWarning(activeGameStatus, {
       serviceId: config.serviceChannel,
       gameId: config.activeGame,
     });
-    return warning ? [warning] : [];
+    return [warning, uacSuggestion].filter((item) => item !== null);
   }, [
+    uacSuggestion,
     activeGameStatus,
     config.activeGame,
     config.serviceChannel,
@@ -641,9 +652,18 @@ function App() {
       }
 
       // Signal to Main that Renderer is ready to receive UAC migration requests
-      window.electronAPI.reportUacMigrationReady();
+      let disposed = false;
+      void window.electronAPI
+        .reportUacMigrationReady()
+        .then((ready) => {
+          if (!disposed) setUacCheckReady(ready === true);
+        })
+        .catch(() => {
+          // A suggestion is optional. Keep it hidden if migration status is unknown.
+        });
 
       return () => {
+        disposed = true;
         cleanups.forEach((cleanup) => cleanup());
       };
     }
@@ -880,10 +900,10 @@ function App() {
     setSettingsFocusId(undefined);
   };
 
-  const openSettingsWithFocus = (configId: string) => {
+  const openSettingsWithFocus = useCallback((configId: string) => {
     setSettingsFocusId(configId);
     setIsSettingsOpen(true);
-  };
+  }, []);
 
   const settingsOpen = isSettingsOpen || !!reservationSettingId;
   const settingsCovered =
@@ -1237,14 +1257,17 @@ function App() {
 
   const handleOperationalNotificationClick = useCallback(
     (notification: OperationalNotification) => {
-      if (notification.action !== "open-game-path-diagnostic") return;
+      if (notification.action === "open-uac-settings") {
+        openSettingsWithFocus(CONFIG_KEYS.SKIP_DAUM_GAME_STARTER_UAC);
+        return;
+      }
       void openGamePathModal(
         "diagnostic",
         notification.serviceId,
         notification.gameId,
       );
     },
-    [openGamePathModal],
+    [openGamePathModal, openSettingsWithFocus],
   );
 
   const handleGamePathContextChange = useCallback(

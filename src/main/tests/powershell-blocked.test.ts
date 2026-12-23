@@ -66,51 +66,66 @@ describe("PowerShell blocked diagnostics", () => {
     expect(error.message).toContain("spawn EPERM");
   });
 
-  it("throws when a PowerShell command result indicates a policy block", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    const session = {
-      server: {},
-      socket: {
-        destroyed: false,
-        write: vi.fn((_payload: string, callback?: (error?: Error) => void) => {
-          callback?.();
-        }),
-      },
-      process: null,
-      pendingRequests: new Map<string, PendingCallback>(),
-      pipePath: null,
-      initializing: null,
-      rejectInit: undefined,
-    } as unknown as PowerShellSession & {
-      pendingRequests: Map<string, PendingCallback>;
-    };
+  it.each([true, "redact"] as const)(
+    "reports a PowerShell policy block with logging mode %s",
+    async (mode) => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const session = {
+        server: {},
+        socket: {
+          destroyed: false,
+          write: vi.fn(
+            (_payload: string, callback?: (error?: Error) => void) => {
+              callback?.();
+            },
+          ),
+        },
+        process: null,
+        pendingRequests: new Map<string, PendingCallback>(),
+        pipePath: null,
+        initializing: null,
+        rejectInit: undefined,
+      } as unknown as PowerShellSession & {
+        pendingRequests: Map<string, PendingCallback>;
+      };
 
-    const result = PowerShellManager.getInstance().executeCommand(
-      "Get-Item HKCU:\\Software",
-      session,
-      false,
-      true,
-    );
-    await Promise.resolve();
-    const callback = [...session.pendingRequests.values()][0];
-    if (!callback) throw new Error("PowerShell request was not queued.");
+      const result = PowerShellManager.getInstance().executeCommand(
+        "Get-Item HKCU:\\Software",
+        session,
+        false,
+        mode,
+      );
+      await Promise.resolve();
+      const callback = [...session.pendingRequests.values()][0];
+      if (!callback) throw new Error("PowerShell request was not queued.");
 
-    callback({
-      stdout: "",
-      stderr: "This program is blocked by group policy.",
-      code: 1,
-    });
+      callback({
+        stdout: "",
+        stderr: "This program is blocked by group policy.",
+        code: 1,
+      });
 
-    await expect(result).rejects.toThrow(PowerShellBlockedException);
-    expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining("[process_normal]"),
-      expect.stringContaining("백신/EDR"),
-    );
+      await expect(result).rejects.toThrow(PowerShellBlockedException);
+      const reason =
+        mode === "redact"
+          ? "[redacted]"
+          : "This program is blocked by group policy.";
+      await expect(result).rejects.toThrow(reason);
+      if (mode === "redact") {
+        expect(consoleError.mock.calls.flat().join(" ")).not.toContain(
+          "blocked by group policy",
+        );
+      }
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining("[process_normal]"),
+        expect.stringContaining("백신/EDR"),
+      );
 
-    consoleError.mockRestore();
-  });
+      consoleError.mockRestore();
+    },
+  );
 
   it("preserves non-policy command failures as normal PowerShell results", async () => {
     const consoleError = vi
