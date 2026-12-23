@@ -24,6 +24,7 @@ export interface CommunityReader {
 }
 
 const TIMEOUT = 12_000;
+const COMMENT_WAIT = 1_200;
 const PARTITION = "community-news";
 let newsSession: Electron.Session | undefined;
 
@@ -71,6 +72,7 @@ function scrollListDom() {
 
 function readArticleDom() {
   const post = document.querySelector("main .post");
+  const body = post?.querySelector(".user-content");
   // The community shell loads with HTTP 200 even when the post itself is missing.
   const error = !post
     ? document
@@ -82,12 +84,90 @@ function readArticleDom() {
       error === "찾고 있는 리소스가 존재하지 않거나 제거되었습니다." ||
       error ===
         "The resource you are looking for does not exist or has been removed.",
-    html: post?.querySelector(".user-content")?.innerHTML ?? "",
+    html: body && !body.closest(".comment-list") ? body.innerHTML : "",
+    checkComments: !!post?.querySelector(
+      ":scope > .comment-list, :scope > .post__locked, :scope > .patch-notes",
+    ),
     date:
       post
         ?.querySelector(".author-footer .author-footer__author > span[title]")
         ?.getAttribute("title") ?? "",
   };
+}
+
+// Only trust the site's author header on a top-level reply. Quoted content
+// and display names can look like staff posts, too.
+function readStaffUpdatesDom() {
+  const list = document
+    .querySelector("main .post")
+    ?.querySelector(":scope > .comment-list");
+  const comments = list?.querySelectorAll(":scope > .comment");
+  if (!comments?.length) {
+    list?.querySelector(":scope > .loading-indicator")?.scrollIntoView?.();
+    return null;
+  }
+  const updates = new Set<string>();
+  for (const comment of comments) {
+    if (
+      !comment.querySelector(
+        ":scope > .comment__author.contribution-header--theme-staff",
+      )
+    )
+      continue;
+    const content = comment.querySelector(
+      ":scope > .user-content.comment__content",
+    );
+    if (
+      content &&
+      (content.textContent?.trim() || content.querySelector("img"))
+    ) {
+      // Separate hotfixes can reuse the same heading ID on the site.
+      const copy = content.cloneNode(true) as Element;
+      copy
+        .querySelectorAll("[id]")
+        .forEach((node) => node.removeAttribute("id"));
+      updates.add(copy.innerHTML.trim());
+    }
+  }
+  return Array.from(updates);
+}
+
+async function appendStaffUpdates(
+  contents: Electron.WebContents,
+  html: string,
+  deadline: number,
+) {
+  const until = Math.min(deadline, Date.now() + COMMENT_WAIT);
+  const wait = until - Date.now();
+  if (wait <= 0) return html;
+
+  // A renderer may stop responding even after it returned the original post.
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<string[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), wait);
+  });
+  try {
+    while (Date.now() < until && !contents.isDestroyed()) {
+      const updates = await Promise.race([
+        timeout,
+        evaluate(contents, readStaffUpdatesDom),
+      ]);
+      if (updates === null) {
+        await pollDelay();
+        continue;
+      }
+      if (!updates.length) return html;
+      const replies = updates
+        .map((update) => `<div class="community-staff-update">${update}</div>`)
+        .join("");
+      return `${html}<section class="community-staff-updates"><h2>추가 안내</h2>${replies}</section>`;
+    }
+  } catch {
+    return html;
+  } finally {
+    clearTimeout(timer);
+  }
+  return html;
 }
 
 async function readInCommunityWindow<T>(
@@ -220,20 +300,24 @@ export const communityReader: CommunityReader = {
   },
   async article(url, service) {
     const start = parseArticleLink(url, service);
+    // Leave room to return a slow-loading article before the window times out.
+    const deadline = Date.now() + TIMEOUT - 300;
     const validUrl = (value: string) => {
       const target = parseArticleLink(value, service);
       return !!target && target.kind === "community" && target.id === start?.id;
     };
     return readInCommunityWindow(url, validUrl, async (contents) => {
       while (!contents.isDestroyed()) {
-        const { html, date, missing } = await evaluate(
+        const { html, date, missing, checkComments } = await evaluate(
           contents,
           readArticleDom,
         );
         if (missing) throw new NewsNotFoundError("게시글을 찾을 수 없습니다.");
         if (html.trim())
           return {
-            html,
+            html: checkComments
+              ? await appendStaffUpdates(contents, html, deadline)
+              : html,
             url: contents.getURL(),
             publishedAt: parseNewsDate(date.trim(), "local"),
           };

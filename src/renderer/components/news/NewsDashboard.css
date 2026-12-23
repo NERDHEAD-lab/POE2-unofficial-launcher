@@ -429,6 +429,31 @@
   margin: 8px 0;
 }
 
+.forum-content .community-staff-updates {
+  margin-top: 1.5em;
+  padding-top: 1em;
+  border-top: 1px solid
+    color-mix(in srgb, var(--theme-accent, #dfcf99) 32%, transparent);
+}
+
+.forum-content .community-staff-updates > h2 {
+  margin: 0 0 0.8em;
+  font-size: 1.1em;
+  color: var(--theme-accent, #dfcf99);
+}
+
+.forum-content .community-staff-update + .community-staff-update {
+  margin-top: 1em;
+  padding-top: 1em;
+  border-top: 1px solid #ffffff1a;
+}
+
+.forum-content .community-staff-update > h2 {
+  margin: 0 0 0.35em;
+  font-size: 1.05em;
+  color: #eee;
+}
+
 .kakao-maintenance-content {
   color: #d6d6d6;
 }
