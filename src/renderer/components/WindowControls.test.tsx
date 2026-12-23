@@ -165,6 +165,36 @@ describe("WindowControls notifications", () => {
     ).toContain(uacSuggestion.title);
   });
 
+  it("opens UAC settings from the suggestion shortcut without changing preferences", async () => {
+    const onClick = vi.fn();
+    await act(async () =>
+      root.render(
+        <WindowControls
+          devMode={false}
+          debugConsole={false}
+          operationalNotifications={[warning, uacSuggestion]}
+          onOperationalNotificationClick={onClick}
+        />,
+      ),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>("[data-notification-toggle]")!
+        .click(),
+    );
+    const shortcuts = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent?.trim() === "설정 열기",
+    );
+    expect(shortcuts).toHaveLength(1);
+    await act(async () => shortcuts[0].click());
+    expect(onClick).toHaveBeenCalledExactlyOnceWith(uacSuggestion);
+    expect(window.electronAPI.setConfig).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-notification-panel]")).toBeNull();
+    expect(
+      container.querySelector("[data-notification-badge]")?.textContent,
+    ).toBe("1");
+  });
+
   it("hides only the tip and never navigates when the dismiss button is used", async () => {
     const onClick = vi.fn();
     let changed: (key: string, value: unknown) => void;

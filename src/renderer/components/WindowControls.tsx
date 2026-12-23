@@ -413,7 +413,18 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                   </span>
                 </button>
                 {notification.action === "open-uac-settings" && (
-                  <DismissUacSuggestion />
+                  <>
+                    <button
+                      type="button"
+                      className="launcher-notice-settings"
+                      onClick={() =>
+                        handleOpenOperationalNotification(notification)
+                      }
+                    >
+                      설정 열기
+                    </button>
+                    <DismissUacSuggestion />
+                  </>
                 )}
               </div>
             ))}
