@@ -23,6 +23,7 @@ import {
   SettingChangeContext,
 } from "../../settings/types";
 import { logger } from "../../utils/logger";
+import { BoardTooltip } from "../news/BoardTooltip";
 import ConfirmModal, { ConfirmModalProps } from "../ui/ConfirmModal";
 import { ButtonItem } from "./items/SettingButton";
 import { CheckItem } from "./items/SettingCheck";
@@ -124,8 +125,6 @@ const SettingItemRenderer: React.FC<{
   const [isVisible, setIsVisible] = useState<boolean>(true);
 
   // Tooltip State
-  const [hoveredInfo, setHoveredInfo] = useState<string | null>(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
   // Expanded State for TextItem
   const [isExpanded, setIsExpanded] = useState(false);
   // Dynamic Button Properties
@@ -607,30 +606,28 @@ const SettingItemRenderer: React.FC<{
             <div className="label-wrapper">
               {action?.label ?? label}
               {item.infoImage && (
-                <div
-                  className="info-icon-trigger"
-                  onMouseEnter={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setTooltipPos({ x: rect.right + 10, y: rect.top });
-                    setHoveredInfo(item.id);
-                  }}
-                  onMouseLeave={() => setHoveredInfo(null)}
-                >
-                  <span className="material-symbols-outlined">info</span>
-                  {hoveredInfo === item.id && (
-                    <div
-                      className="image-tooltip-popup"
-                      style={{
-                        position: "fixed",
-                        left: tooltipPos.x,
-                        top: tooltipPos.y,
-                        zIndex: 9999,
-                      }}
+                <BoardTooltip
+                  className="setting-image-help"
+                  placement="right"
+                  trigger={(id) => (
+                    <span
+                      role="img"
+                      tabIndex={0}
+                      className="info-icon-trigger"
+                      aria-label={`${label} 예시 보기`}
+                      aria-describedby={id}
                     >
-                      <img src={item.infoImage} alt="Setup Guide" />
-                    </div>
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        info
+                      </span>
+                    </span>
                   )}
-                </div>
+                >
+                  <img src={item.infoImage} alt={`${label} 예시`} />
+                </BoardTooltip>
               )}
             </div>
             {item.type === "number" &&

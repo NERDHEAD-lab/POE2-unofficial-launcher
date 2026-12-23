@@ -13,7 +13,7 @@ interface BoardTooltipProps {
   trigger: (descriptionId: string) => ReactNode;
   children: ReactNode;
   className?: string;
-  placement?: "top" | "bottom";
+  placement?: "top" | "bottom" | "right";
   overflowRef?: RefObject<HTMLElement | null>;
 }
 
@@ -57,6 +57,20 @@ export function BoardTooltip({
       const box = tip.getBoundingClientRect();
       const scale = box.width / (tip.offsetWidth || 1);
       const gap = 10 * scale;
+      if (placement === "right") {
+        const right = rect.right + gap;
+        const left = rect.left - gap - box.width;
+        if (right + box.width <= window.innerWidth - 8 || left >= 8) {
+          tip.style.left =
+            (right + box.width <= window.innerWidth - 8 ? right : left) + "px";
+          tip.style.top =
+            Math.max(
+              8,
+              Math.min(rect.top, window.innerHeight - box.height - 8),
+            ) + "px";
+          return;
+        }
+      }
       const left = rect.left + (rect.width - box.width) / 2;
       const below = rect.bottom + gap;
       const above = rect.top - box.height - gap;

@@ -1579,24 +1579,28 @@ ipcMain.on("uac-migration:confirm", async () => {
 });
 
 // [UAC Migration] Handle Renderer Ready Signal
-ipcMain.on("uac-migration:ready", async () => {
+ipcMain.handle("uac-migration:ready", async () => {
   if (await LegacyUacManager.detectLegacy()) {
     logger.log("[Main] Legacy UAC detected. Requesting migration modal...");
     context.mainWindow?.webContents.send("uac-migration:request");
-    return;
+    // A legacy migration may still be running after its dialog closes.
+    return false;
   }
 
   if (await requestKakaoGameStarterMigrationIfNeeded()) {
-    return;
+    return false;
   }
 
   await requestKakaoGamesStarterUacRepairIfNeeded();
+  return true;
 });
 
 // [Fix] Register Missing UAC Handlers
 ipcMain.handle("uac:is-enabled", async () => {
   return await SimpleUacBypass.isRunAsInvokerEnabled();
 });
+
+ipcMain.handle("uac:can-suggest", () => SimpleUacBypass.canSuggestUacBypass());
 
 ipcMain.handle("uac:enable", async () => {
   // Logic moved to UacHandler (triggered by setConfig)

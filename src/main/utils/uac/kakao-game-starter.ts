@@ -115,6 +115,16 @@ export function isStarterMissingRunAsInvoker(
   );
 }
 
+export function canSuggestUacBypass(
+  statuses: readonly KakaoGameStarterUacStatus[],
+) {
+  // Match the setting, which shows enabled if either installed starter is covered.
+  return (
+    isStarterMissingRunAsInvoker(statuses, "kakaogames") &&
+    !isAnyStarterRunAsInvokerEnabled(statuses)
+  );
+}
+
 export function getKakaoGameStarterMigrationRequest(
   starters: readonly ResolvedKakaoGameStarter[],
 ): KakaoGameStarterMigrationRequest | null {

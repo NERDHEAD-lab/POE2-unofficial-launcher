@@ -2,10 +2,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_CONFIG } from "../../shared/config";
 import {
   promotionScheduleKey,
   promotionNotificationKey,
 } from "../../shared/promotions";
+import { useLauncherConfig } from "../hooks/useLauncherConfig";
+import { useUacSuggestion, uacSuggestion } from "../hooks/useUacSuggestion";
 import WindowControls from "./WindowControls";
 
 import type {
@@ -66,6 +69,206 @@ describe("WindowControls notifications", () => {
     container.remove();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("offers one tip across games and ignores stale eligibility checks", async () => {
+    const check = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    window.electronAPI.canSuggestUacBypass = check;
+    function Fixture({
+      ready = true,
+      enabled = false,
+      onboarding = false,
+      hidden = false,
+      ggg = false,
+      poe2 = false,
+    }) {
+      const notice = useUacSuggestion(
+        {
+          ...DEFAULT_CONFIG,
+          showOnboarding: onboarding,
+          serviceChannel: ggg ? "GGG" : "Kakao Games",
+          activeGame: poe2 ? "POE2" : "POE1",
+          skipDaumGameStarterUac: enabled,
+          hideUacBypassSuggestion: hidden,
+        },
+        ready,
+      );
+      return <span>{notice?.id}</span>;
+    }
+    for (const element of [
+      <Fixture ready={false} />,
+      <Fixture enabled />,
+      <Fixture onboarding />,
+      <Fixture hidden />,
+      <Fixture ggg />,
+    ]) {
+      await act(async () => root.render(element));
+    }
+    expect(check).not.toHaveBeenCalled();
+    const pending = Promise.withResolvers<boolean>();
+    check.mockReturnValueOnce(pending.promise);
+    await act(async () => root.render(<Fixture />));
+    await act(async () => root.render(<Fixture hidden />));
+    await act(async () => pending.resolve(true));
+    expect(container.textContent).toBe("");
+    check.mockRejectedValueOnce(new Error("unavailable"));
+    await act(async () => root.render(<Fixture />));
+    expect(container.textContent).toBe("");
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(container.textContent).toBe(uacSuggestion.id);
+    await act(async () => root.render(<Fixture poe2 />));
+    expect(container.textContent).toBe(uacSuggestion.id);
+    expect(check).toHaveBeenCalledTimes(3);
+    await act(async () => root.render(<Fixture enabled />));
+    expect(container.textContent).toBe("");
+  });
+
+  it("reads the tip across restarts without muting it or changing the starter", async () => {
+    const onClick = vi.fn();
+    const renderTip = async (key: string) => {
+      await act(async () =>
+        root.render(
+          <WindowControls
+            key={key}
+            devMode={false}
+            debugConsole={false}
+            operationalNotifications={[uacSuggestion, uacSuggestion]}
+            onOperationalNotificationClick={onClick}
+          />,
+        ),
+      );
+    };
+    const toggle = () =>
+      container.querySelector<HTMLButtonElement>("[data-notification-toggle]")!;
+    await renderTip("first");
+    expect(toggle().textContent).toContain("notifications");
+    expect(toggle().title).toBe("알림 1건 확인");
+    await act(async () => toggle().click());
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>("[data-notification-id]")!
+        .click(),
+    );
+    expect(onClick).toHaveBeenCalledWith(uacSuggestion);
+    expect(window.electronAPI.setConfig).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-notification-panel]")).toBeNull();
+    await act(async () => root.unmount());
+    window.sessionStorage.clear();
+    root = createRoot(container);
+    await renderTip("restart");
+    expect(toggle().title).toBe("알림 확인");
+    await act(async () => toggle().click());
+    expect(
+      container.querySelector(".notification-read")?.textContent,
+    ).toContain(uacSuggestion.title);
+  });
+
+  it.each([
+    uacSuggestion,
+    {
+      id: "test-keywords",
+      level: "info",
+      tone: "blue",
+      action: "open-setting",
+      settingId: "newsKeywordPreferences",
+      settingLabel: "관심 키워드",
+      title: "관심 키워드",
+      message: "관심 키워드를 등록하세요.",
+    },
+  ] satisfies OperationalNotification[])(
+    "opens $settingId from the shortcut without changing preferences",
+    async (item) => {
+      const onClick = vi.fn();
+      await act(async () =>
+        root.render(
+          <WindowControls
+            devMode={false}
+            debugConsole={false}
+            operationalNotifications={[warning, item]}
+            onOperationalNotificationClick={onClick}
+          />,
+        ),
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-notification-toggle]")!
+          .click(),
+      );
+      const shortcuts = container.querySelectorAll<HTMLButtonElement>(
+        `button[aria-label="${item.settingLabel} 설정 열기"]`,
+      );
+      expect(shortcuts).toHaveLength(1);
+      expect(shortcuts[0].title).toBe("설정 열기");
+      expect(shortcuts[0].textContent).not.toContain("설정 열기");
+      expect(shortcuts[0].querySelector('[aria-hidden="true"]')).not.toBeNull();
+      expect(container.textContent?.includes("다시 알리지 않음")).toBe(
+        item === uacSuggestion,
+      );
+      await act(async () => shortcuts[0].click());
+      expect(onClick).toHaveBeenCalledExactlyOnceWith(item);
+      expect(window.electronAPI.setConfig).not.toHaveBeenCalled();
+      expect(container.querySelector("[data-notification-panel]")).toBeNull();
+      expect(
+        container.querySelector("[data-notification-badge]")?.textContent,
+      ).toBe("1");
+    },
+  );
+
+  it("hides only the tip and never navigates when the dismiss button is used", async () => {
+    const onClick = vi.fn();
+    let changed: (key: string, value: unknown) => void;
+    window.electronAPI.onConfigChange = (listener) => {
+      changed = listener;
+      return vi.fn();
+    };
+    window.electronAPI.getConfig = vi
+      .fn()
+      .mockResolvedValue({ ...DEFAULT_CONFIG, showOnboarding: false });
+    window.electronAPI.canSuggestUacBypass = vi.fn().mockResolvedValue(true);
+    const save = vi.mocked(window.electronAPI.setConfig);
+    save
+      .mockRejectedValueOnce(new Error("not persisted"))
+      .mockImplementation(async (key, value) => changed(key, value));
+    function Fixture({ showWarning }: { showWarning: boolean }) {
+      const { config, isConfigLoaded } = useLauncherConfig();
+      const suggestion = useUacSuggestion(config, isConfigLoaded);
+      const items = showWarning ? [warning] : [];
+      return (
+        <WindowControls
+          devMode={false}
+          debugConsole={false}
+          operationalNotifications={suggestion ? [...items, suggestion] : items}
+          onOperationalNotificationClick={onClick}
+        />
+      );
+    }
+    await act(async () => root.render(<Fixture showWarning />));
+    const toggle = container.querySelector<HTMLButtonElement>(
+      "[data-notification-toggle]",
+    )!;
+    expect(toggle.textContent).toContain("warning");
+    await act(async () => toggle.click());
+    const button = container.querySelector<HTMLButtonElement>(
+      ".launcher-notice-actions button",
+    )!;
+    expect(button.textContent).toBe("다시 알리지 않음");
+    await act(async () => button.click());
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => button.click());
+    expect(save).toHaveBeenLastCalledWith("hideUacBypassSuggestion", true);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(toggle.title).toBe("알림 1건 확인");
+    expect(container.textContent).toContain(warning.title);
+    expect(container.textContent).not.toContain(uacSuggestion.title);
+    await act(async () => root.render(<Fixture showWarning={false} />));
+    expect(container.querySelector("[data-notification-toggle]")).toBeNull();
+    await act(async () => changed("hideUacBypassSuggestion", false));
+    expect(
+      container.querySelector("[data-notification-toggle]"),
+    ).not.toBeNull();
+    expect(container.querySelector("[data-notification-panel]")).toBeNull();
   });
 
   it("deduplicates an operational warning and sends its exact context without opening the exception report", async () => {

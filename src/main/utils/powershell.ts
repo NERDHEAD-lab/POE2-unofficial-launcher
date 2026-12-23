@@ -117,7 +117,7 @@ interface SessionState {
   rejectInit?: (reason: unknown) => void;
 }
 
-const quotePowerShellString = (value: string): string =>
+export const quotePowerShellString = (value: string): string =>
   `'${value.replace(/'/g, "''")}'`;
 
 const quotePowerShellArray = (values: string[]): string =>
@@ -551,7 +551,7 @@ export class PowerShellManager {
   public async execute(
     command: string,
     useAdmin: boolean = false,
-    silent: boolean = false,
+    silent: boolean | "redact" = false,
   ): Promise<PSResult> {
     const session = useAdmin ? this.adminSession : this.normalSession;
     return this.executeCommand(command, session, useAdmin, silent);
@@ -572,12 +572,14 @@ export class PowerShellManager {
     command: string,
     session: SessionState,
     isAdmin: boolean,
-    silent: boolean = false,
+    silent: boolean | "redact" = false,
   ): Promise<PSResult> {
     const logger = isAdmin ? this.adminLogger : this.normalLogger;
 
-    // Log Command Start
-    if (silent) {
+    // Registry lookups may contain a user's installation path on either side.
+    if (silent === "redact") {
+      logger.silent().log("> [redacted]");
+    } else if (silent) {
       logger.silent().log(`> ${command}`);
     } else {
       logger.log(`> ${command}`);
@@ -634,7 +636,7 @@ export class PowerShellManager {
         clearTimeout(timeout);
         if (isPowerShellBlockedReason(res.stderr || res.stdout, "command")) {
           const blockedError = createPowerShellBlockedException(
-            res.stderr || res.stdout,
+            silent === "redact" ? "[redacted]" : res.stderr || res.stdout,
           );
           blockedError.commandSubmitted = true;
           logger.error(blockedError.message);
@@ -642,7 +644,9 @@ export class PowerShellManager {
           return;
         }
         // Log Result
-        if (silent) {
+        if (silent === "redact") {
+          logger.silent().log(`[redacted] exit ${res.code}`);
+        } else if (silent) {
           if (res.stdout) logger.silent().log(res.stdout.trim());
           if (res.stderr) logger.silent().error(res.stderr.trim());
         } else {

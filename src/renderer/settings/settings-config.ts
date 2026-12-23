@@ -866,9 +866,9 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "check",
             label: "카카오게임즈 스타터 UAC 우회",
             description:
-              "카카오게임즈 서비스로 게임 실행 시 발생하는 '사용자 계정 컨트롤' 팝업을 제거합니다. (관리자 권한 불필요)",
+              "게임 실행 시 카카오게임즈 스타터의 관리자 권한 확인 창을 생략합니다.",
             icon: "speed",
-            infoImage: imgUacTooltip, // [Restore] UAC Explanation Tooltip Image
+            infoImage: imgUacTooltip,
             // [Sync] Explicitly handle init/change as requested
             onInit: async ({ setValue }) => {
               if (window.electronAPI) {
@@ -910,6 +910,12 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
                 })();
               }
             },
+          },
+          {
+            id: "hideUacBypassSuggestion",
+            type: "check",
+            label: "이 설정을 알림으로 제안하지 않음",
+            dependsOn: { key: "skipDaumGameStarterUac", value: false },
           },
         ],
       },

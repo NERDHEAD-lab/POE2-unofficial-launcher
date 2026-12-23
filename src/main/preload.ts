@@ -239,6 +239,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
 
   isUACBypassEnabled: () => ipcRenderer.invoke("uac:is-enabled"),
+  canSuggestUacBypass: () => ipcRenderer.invoke("uac:can-suggest"),
   enableUACBypass: () => ipcRenderer.invoke("uac:enable"),
   disableUACBypass: () => ipcRenderer.invoke("uac:disable"),
 
@@ -416,7 +417,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("kakao-starter-migration:request", handler);
     return () => ipcRenderer.off("kakao-starter-migration:request", handler);
   },
-  reportUacMigrationReady: () => ipcRenderer.send("uac-migration:ready"),
+  reportUacMigrationReady: () => ipcRenderer.invoke("uac-migration:ready"),
   confirmUacMigration: () => ipcRenderer.send("uac-migration:confirm"),
   confirmKakaoStarterUacBypass: () =>
     ipcRenderer.invoke("kakao-starter-uac:confirm"),

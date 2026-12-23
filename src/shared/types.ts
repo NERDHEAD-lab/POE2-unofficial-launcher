@@ -95,6 +95,7 @@ export interface AppConfig {
   launcherVersion: string;
   aggressivePatchMode: boolean;
   skipDaumGameStarterUac: boolean;
+  hideUacBypassSuggestion: boolean;
   autoResolution: boolean;
   resolutionMode: "1440x960" | "1080x720" | "fullscreen";
   // Account Caching
@@ -455,17 +456,27 @@ export type GameInstallPathRegisterResult =
       diagnostics?: GameInstallPathDiagnostics;
     };
 
-export interface OperationalNotification {
+export type OperationalNotification = {
   id: string;
-  contextKey: string;
-  level: "warn";
-  tone: "amber";
   title: string;
   message: string;
-  serviceId: AppConfig["serviceChannel"];
-  gameId: AppConfig["activeGame"];
-  action: "open-game-path-diagnostic";
-}
+} & (
+  | {
+      level: "warn";
+      tone: "amber";
+      action: "open-game-path-diagnostic";
+      contextKey: string;
+      serviceId: AppConfig["serviceChannel"];
+      gameId: AppConfig["activeGame"];
+    }
+  | {
+      level: "info";
+      tone: "blue";
+      action: "open-setting";
+      settingId: string;
+      settingLabel: string;
+    }
+);
 
 export interface PatchReservation {
   id: string; // 고유 ID (UUID 또는 timestamp)
@@ -934,6 +945,7 @@ export interface ElectronAPI {
 
   // [UAC Bypass API]
   isUACBypassEnabled: () => Promise<boolean>;
+  canSuggestUacBypass: () => Promise<boolean>;
   enableUACBypass: () => Promise<boolean>;
   disableUACBypass: () => Promise<boolean>;
 
@@ -977,7 +989,7 @@ export interface ElectronAPI {
   onKakaoStarterMigrationRequest: (
     callback: (request: KakaoGameStarterMigrationRequest) => void,
   ) => () => void;
-  reportUacMigrationReady: () => void;
+  reportUacMigrationReady: () => Promise<boolean>;
   confirmUacMigration: () => void;
   confirmKakaoStarterUacBypass: () => Promise<boolean>;
   declineKakaoStarterUacBypass: () => Promise<boolean>;

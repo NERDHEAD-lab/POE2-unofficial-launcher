@@ -17,6 +17,7 @@ import {
 import { DebugLogPayload, OperationalNotification } from "../../shared/types";
 import { usePromotions } from "../hooks/usePromotions";
 import { useReadNotifications } from "../hooks/useReadNotifications";
+import { uacSuggestion } from "../hooks/useUacSuggestion";
 import { dedupeOperationalNotifications } from "../utils/game-path-registry-warning";
 import PromotionDismissModal from "./modals/PromotionDismissModal";
 import { PromotionRow } from "./PromotionRow";
@@ -44,7 +45,9 @@ const WindowControls: React.FC<WindowControlsProps> = ({
 }) => {
   const [exceptionLogs, setExceptionLogs] = useState<DebugLogPayload[]>([]);
   const promotions = usePromotions();
-  const { readIds, markRead } = useReadNotifications();
+  const { readIds, markRead } = useReadNotifications(
+    `operational:${uacSuggestion.id}`,
+  );
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [dismissTarget, setDismissTarget] =
     useState<PromotionNotification | null>(null);
@@ -126,18 +129,21 @@ const WindowControls: React.FC<WindowControlsProps> = ({
     notificationLogs.length +
     operationalNotificationItems.length +
     promotions.length;
+  const unreadOperational = operationalNotificationItems.filter(
+    (item) => !readIds.has(`operational:${item.id}`),
+  );
   const unreadWarningCount =
     notificationLogs.filter(
       (log) => !readIds.has(`error:${getDebugLogNotificationId(log)}`),
-    ).length +
-    operationalNotificationItems.filter(
-      (item) => !readIds.has(`operational:${item.id}`),
-    ).length;
+    ).length + unreadOperational.filter((item) => item.level === "warn").length;
   const unreadCount =
     unreadWarningCount +
+    unreadOperational.filter((item) => item.level === "info").length +
     promotions.filter(
       (event) => !readIds.has(`promotion:${promotionNotificationKey(event)}`),
     ).length;
+  if (notificationCount === 0 && isNotificationOpen)
+    setIsNotificationOpen(false);
   const hasWarnings = unreadWarningCount > 0;
   const notificationColor =
     unreadCount === 0 ? "#888888" : hasWarnings ? "#ffb74d" : "#90bcee";
@@ -379,76 +385,57 @@ const WindowControls: React.FC<WindowControlsProps> = ({
             }}
           >
             {operationalNotificationItems.map((notification) => (
-              <button
+              <div
                 key={notification.id}
-                type="button"
-                data-notification-id={notification.id}
-                className={
-                  readIds.has(`operational:${notification.id}`)
-                    ? "notification-read"
-                    : undefined
-                }
-                onClick={() => handleOpenOperationalNotification(notification)}
-                style={{
-                  width: "100%",
-                  minHeight: "76px",
-                  display: "grid",
-                  gridTemplateColumns: "28px 1fr",
-                  gap: "8px",
-                  padding: "10px 8px",
-                  border: "none",
-                  borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
-                  borderRadius: "6px",
-                  background: "transparent",
-                  color: "#ddd",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "background 0.15s ease",
-                }}
-                onMouseEnter={(event) => {
-                  event.currentTarget.style.background =
-                    "rgba(255, 183, 77, 0.1)";
-                }}
-                onMouseLeave={(event) => {
-                  event.currentTarget.style.background = "transparent";
-                }}
+                className={`launcher-notice launcher-notice--${notification.level}`}
               >
-                <span
-                  className="material-symbols-outlined"
-                  style={{
-                    color: "#ffb74d",
-                    fontSize: "18px",
-                    lineHeight: "20px",
-                    marginTop: "1px",
-                  }}
+                <button
+                  type="button"
+                  data-notification-id={notification.id}
+                  className={
+                    readIds.has(`operational:${notification.id}`)
+                      ? "notification-read"
+                      : undefined
+                  }
+                  onClick={() =>
+                    handleOpenOperationalNotification(notification)
+                  }
                 >
-                  warning
-                </span>
-                <span style={{ minWidth: 0 }}>
                   <span
-                    style={{
-                      display: "block",
-                      color: "#f0d8a8",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      lineHeight: "1.35",
-                      marginBottom: "4px",
-                    }}
+                    className="material-symbols-outlined"
+                    aria-hidden="true"
                   >
-                    {notification.title}
+                    {notification.level === "info" ? "lightbulb" : "warning"}
                   </span>
-                  <span
-                    style={{
-                      display: "block",
-                      color: "#aaa",
-                      fontSize: "11px",
-                      lineHeight: "1.45",
-                    }}
-                  >
+                  <span>
+                    <strong>{notification.title}</strong>
                     {notification.message}
                   </span>
-                </span>
-              </button>
+                </button>
+                {notification.action === "open-setting" && (
+                  <>
+                    <button
+                      type="button"
+                      className="launcher-notice-settings"
+                      title="설정 열기"
+                      aria-label={`${notification.settingLabel} 설정 열기`}
+                      onClick={() =>
+                        handleOpenOperationalNotification(notification)
+                      }
+                    >
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        arrow_forward
+                      </span>
+                    </button>
+                    {notification.id === uacSuggestion.id && (
+                      <DismissUacSuggestion />
+                    )}
+                  </>
+                )}
+              </div>
             ))}
             {notificationLogs.map((log) => (
               <div
@@ -691,4 +678,25 @@ function saveDismissedNotificationIds(ids: Set<string>): void {
 function trimDismissedNotificationIds(ids: Set<string>): Set<string> {
   const values = [...ids];
   return new Set(values.slice(-MAX_DISMISSED_NOTIFICATION_IDS));
+}
+
+function DismissUacSuggestion() {
+  const [state, setState] = useState<"idle" | "saving" | "failed">("idle");
+  const dismiss = async () => {
+    setState("saving");
+    try {
+      await window.electronAPI.setConfig("hideUacBypassSuggestion", true);
+    } catch {
+      setState("failed");
+    }
+  };
+
+  return (
+    <div className="launcher-notice-actions">
+      {state === "failed" && <span role="alert">저장하지 못했습니다.</span>}
+      <button type="button" onClick={dismiss} disabled={state === "saving"}>
+        다시 알리지 않음
+      </button>
+    </div>
+  );
 }
