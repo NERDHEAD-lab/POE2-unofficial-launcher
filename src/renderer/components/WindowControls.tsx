@@ -412,13 +412,13 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                     {notification.message}
                   </span>
                 </button>
-                {notification.action === "open-uac-settings" && (
+                {notification.action === "open-setting" && (
                   <>
                     <button
                       type="button"
                       className="launcher-notice-settings"
                       title="설정 열기"
-                      aria-label="UAC 설정 열기"
+                      aria-label={`${notification.settingLabel} 설정 열기`}
                       onClick={() =>
                         handleOpenOperationalNotification(notification)
                       }
@@ -430,7 +430,9 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                         arrow_forward
                       </span>
                     </button>
-                    <DismissUacSuggestion />
+                    {notification.id === uacSuggestion.id && (
+                      <DismissUacSuggestion />
+                    )}
                   </>
                 )}
               </div>

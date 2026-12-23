@@ -165,38 +165,56 @@ describe("WindowControls notifications", () => {
     ).toContain(uacSuggestion.title);
   });
 
-  it("opens UAC settings from the suggestion shortcut without changing preferences", async () => {
-    const onClick = vi.fn();
-    await act(async () =>
-      root.render(
-        <WindowControls
-          devMode={false}
-          debugConsole={false}
-          operationalNotifications={[warning, uacSuggestion]}
-          onOperationalNotificationClick={onClick}
-        />,
-      ),
-    );
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>("[data-notification-toggle]")!
-        .click(),
-    );
-    const shortcuts = container.querySelectorAll<HTMLButtonElement>(
-      'button[aria-label="UAC 설정 열기"]',
-    );
-    expect(shortcuts).toHaveLength(1);
-    expect(shortcuts[0].title).toBe("설정 열기");
-    expect(shortcuts[0].textContent).not.toContain("설정 열기");
-    expect(shortcuts[0].querySelector('[aria-hidden="true"]')).not.toBeNull();
-    await act(async () => shortcuts[0].click());
-    expect(onClick).toHaveBeenCalledExactlyOnceWith(uacSuggestion);
-    expect(window.electronAPI.setConfig).not.toHaveBeenCalled();
-    expect(container.querySelector("[data-notification-panel]")).toBeNull();
-    expect(
-      container.querySelector("[data-notification-badge]")?.textContent,
-    ).toBe("1");
-  });
+  it.each([
+    uacSuggestion,
+    {
+      id: "test-keywords",
+      level: "info",
+      tone: "blue",
+      action: "open-setting",
+      settingId: "newsKeywordPreferences",
+      settingLabel: "관심 키워드",
+      title: "관심 키워드",
+      message: "관심 키워드를 등록하세요.",
+    },
+  ] satisfies OperationalNotification[])(
+    "opens $settingId from the shortcut without changing preferences",
+    async (item) => {
+      const onClick = vi.fn();
+      await act(async () =>
+        root.render(
+          <WindowControls
+            devMode={false}
+            debugConsole={false}
+            operationalNotifications={[warning, item]}
+            onOperationalNotificationClick={onClick}
+          />,
+        ),
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-notification-toggle]")!
+          .click(),
+      );
+      const shortcuts = container.querySelectorAll<HTMLButtonElement>(
+        `button[aria-label="${item.settingLabel} 설정 열기"]`,
+      );
+      expect(shortcuts).toHaveLength(1);
+      expect(shortcuts[0].title).toBe("설정 열기");
+      expect(shortcuts[0].textContent).not.toContain("설정 열기");
+      expect(shortcuts[0].querySelector('[aria-hidden="true"]')).not.toBeNull();
+      expect(container.textContent?.includes("다시 알리지 않음")).toBe(
+        item === uacSuggestion,
+      );
+      await act(async () => shortcuts[0].click());
+      expect(onClick).toHaveBeenCalledExactlyOnceWith(item);
+      expect(window.electronAPI.setConfig).not.toHaveBeenCalled();
+      expect(container.querySelector("[data-notification-panel]")).toBeNull();
+      expect(
+        container.querySelector("[data-notification-badge]")?.textContent,
+      ).toBe("1");
+    },
+  );
 
   it("hides only the tip and never navigates when the dismiss button is used", async () => {
     const onClick = vi.fn();

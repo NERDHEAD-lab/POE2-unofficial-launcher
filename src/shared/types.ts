@@ -472,7 +472,9 @@ export type OperationalNotification = {
   | {
       level: "info";
       tone: "blue";
-      action: "open-uac-settings";
+      action: "open-setting";
+      settingId: string;
+      settingLabel: string;
     }
 );
 

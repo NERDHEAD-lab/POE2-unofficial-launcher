@@ -1257,8 +1257,8 @@ function App() {
 
   const handleOperationalNotificationClick = useCallback(
     (notification: OperationalNotification) => {
-      if (notification.action === "open-uac-settings") {
-        openSettingsWithFocus(CONFIG_KEYS.SKIP_DAUM_GAME_STARTER_UAC);
+      if (notification.action === "open-setting") {
+        openSettingsWithFocus(notification.settingId);
         return;
       }
       void openGamePathModal(
