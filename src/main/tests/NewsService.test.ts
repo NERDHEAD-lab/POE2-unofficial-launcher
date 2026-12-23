@@ -56,6 +56,7 @@ const gggPoe2 = { game: "POE2", service: "GGG" } as const;
 const kakaoPoe1 = { game: "POE1", service: "Kakao Games" } as const;
 const kakaoPoe2 = { game: "POE2", service: "Kakao Games" } as const;
 const gggPatch = { ...gggPoe1, category: "patch-notes" } as const;
+const kakaoForumNotice = { ...kakaoPoe1, category: "notice" } as const;
 const kakaoNotice = { ...kakaoPoe2, category: "notice" } as const;
 const key = (source: NewsSource) =>
   [source.service, source.game, source.category].join("-");
@@ -120,7 +121,8 @@ function defaultResponse(url: string) {
   return forum();
 }
 
-function seedBoard(source: NewsSource, posts: Row[]) {
+function seedBoard(source: NewsSource, posts: Row[], legacy = false) {
+  const community = source.game === "POE2" && !legacy;
   const serviceKey = source.service === "GGG" ? "ggg" : "kakao";
   const origin =
     source.service === "GGG"
@@ -128,9 +130,19 @@ function seedBoard(source: NewsSource, posts: Row[]) {
       : "https://poe.kakaogames.com";
   (store.state.items as Record<string, unknown>)[key(source)] = posts.map(
     ({ id, pinned }) => ({
-      id: serviceKey === "ggg" ? gggForumId(id) : kakaoForumId(id),
+      id: community
+        ? "community:" + serviceKey + ":" + id
+        : serviceKey === "ggg"
+          ? gggForumId(id)
+          : kakaoForumId(id),
       title: "Cached post " + id,
-      link: origin + "/forum/view-thread/" + id,
+      link: community
+        ? (source.service === "GGG"
+            ? "https://pathofexile2.com/en"
+            : "https://poe2.kakaogames.com") +
+          "/community/post/" +
+          id
+        : origin + "/forum/view-thread/" + id,
       date: "2026-12-10",
       type: source.category,
       isSticky: pinned,
@@ -201,7 +213,7 @@ describe("NewsService", () => {
       await service.reportDisplayed({
         ...source,
         ...hidden,
-        ids: [gggForumId(100)],
+        ids: ["community:ggg:100"],
       }),
     ).toBe(false);
 
@@ -209,7 +221,7 @@ describe("NewsService", () => {
     const reported = service.reportDisplayed({
       ...source,
       ...first,
-      ids: [gggForumId(100), gggForumId(999)],
+      ids: ["community:ggg:100", "community:ggg:999"],
     });
     await vi.advanceTimersByTimeAsync(100);
     expect(await reported).toBe(true);
@@ -224,7 +236,7 @@ describe("NewsService", () => {
       await service.reportDisplayed({
         ...source,
         ...first,
-        ids: [gggForumId(101)],
+        ids: ["community:ggg:101"],
       }),
     ).toBe(false);
     expect(activate(source).notices.map((item) => item.isNew)).toEqual([
@@ -235,7 +247,7 @@ describe("NewsService", () => {
       await service.reportDisplayed({
         ...source,
         ...first,
-        ids: [gggForumId(101)],
+        ids: ["community:ggg:101"],
       }),
     ).toBe(false);
 
@@ -261,10 +273,10 @@ describe("NewsService", () => {
       await service.reportDisplayed({
         ...source,
         ...view,
-        ids: [gggForumId(200)],
+        ids: ["community:ggg:200"],
       }),
     ).toBe(false);
-    service.markAsRead(gggForumId(200), source);
+    service.markAsRead("community:ggg:200", source);
     expect(service.getView("POE2", "GGG").notices[0].isNew).toBe(false);
     expect(service.getView("POE2", "GGG").patchNotes[0].isNew).toBe(true);
     expect(service.getView("POE1", "GGG").notices[0].isNew).toBe(true);
@@ -371,7 +383,7 @@ describe("NewsService", () => {
     expect(store.state.contents).toEqual({});
   });
 
-  it("preserves an archived identity and body across upgrades without giving its history to the same community ID", async () => {
+  it("keeps retired forum reads and bodies separate from community posts with the same number", async () => {
     const oldLink = "https://poe.kakaogames.com/forum/view-thread/1442";
     store.state.items = {
       [key(kakaoNotice)]: [
@@ -421,14 +433,7 @@ describe("NewsService", () => {
         : [],
       next: null,
     }));
-    fetchBoard.mockImplementation(async (url) =>
-      String(url).endsWith("/news2")
-        ? forum([
-            { id: 1442, title: "Polls?" },
-            { id: 4020067, title: "상품 가격 정기 조정 안내" },
-          ])
-        : defaultResponse(String(url)),
-    );
+    expect(service.getView("POE2", "Kakao Games").notices).toEqual([]);
 
     const items = await service.fetchNewsList(
       kakaoNotice.game,
@@ -438,15 +443,13 @@ describe("NewsService", () => {
     expect(items.map(({ id, isNew }) => [id, isNew])).toEqual([
       ["community:kakao:1442", true],
       ["community:kakao:1294", true],
-      ["forum:kakao:1442", false],
-      ["forum:kakao:4020067", true],
     ]);
     expect(
       service.getContentFromCache(kakaoNotice, "community:kakao:1442"),
     ).toBeNull();
     expect(
       service.getContentFromCache(kakaoNotice, "forum:kakao:1442"),
-    ).toContain('href="https://poe.kakaogames.com/forum"');
+    ).toBeNull();
     await expect(
       service.fetchNewsContent(kakaoNotice, "community:kakao:1442"),
     ).resolves.toContain("Community body");
@@ -457,12 +460,12 @@ describe("NewsService", () => {
     const restarted = new NewsService({ list, article });
     expect(
       restarted.getContentFromCache(kakaoNotice, "forum:kakao:1442"),
-    ).toContain("Poll archive");
+    ).toBeNull();
     expect(
       restarted
         .getView("POE2", "Kakao Games")
-        .notices.find(({ id }) => id === "forum:kakao:1442")?.isNew,
-    ).toBe(false);
+        .notices.find(({ id }) => id === "forum:kakao:1442"),
+    ).toBeUndefined();
   });
 
   it("shows a missing post immediately without replacing cached content or blocking a later read", async () => {
@@ -492,135 +495,116 @@ describe("NewsService", () => {
     expect(service.getContentFromCache(kakaoNotice, id)).toBe(restored);
   });
 
-  it("keeps a confirmed cross-site forwarding thread only while its new target is absent", async () => {
-    fetchBoard.mockImplementation(async () =>
-      forum([{ id: 4023062 }, { id: 4023063 }]),
-    );
-    list.mockImplementation(async (url) => ({
-      url,
-      rows: [
-        {
-          href: "/en/community/post/683",
-          title: "Release patch notes",
-          date: "December 10, 2026 at 9:00:00 AM",
-          pinned: false,
-        },
-      ],
-      next: null,
-    }));
-    const items = await service.fetchNewsList("POE2", "GGG", "patch-notes");
-    expect(items.map(({ id }) => id)).toEqual([
-      "community:ggg:683",
-      "forum:ggg:4023063",
-    ]);
-  });
-
-  it("loads lower-priority forum pins even when current announcements fill the first page", async () => {
-    const pinned = rows(2000, 7).map((row) => ({ ...row, pinned: true }));
-    const unpinned = rows(2100, 8);
-    let fail = false;
-    let pins = pinned;
-    let failTail = false;
-    let inspectionMessage = "";
-    list.mockImplementation(async (url) => ({
-      url,
-      rows: url.includes("announcement")
-        ? rows(1000, 17).map(({ id }) => ({
-            href: "/kr/community/post/" + id,
-            title: "Current announcement " + id,
-            date: "2026년 12월 11일 오전 10:00:00",
-            pinned: false,
-          }))
-        : [],
-      next: null,
-    }));
-    fetchBoard.mockImplementation(async (url) => {
-      const route = new URL(String(url)).pathname;
-      if (route.endsWith("/news2/page/2"))
-        return inspection("후속 페이지 점검");
-      if (route.endsWith("/news2")) {
-        if (inspectionMessage) return inspection(inspectionMessage);
-        if (fail) return new Response(null, { status: 403 });
-        if (failTail) return forum([...pins, unpinned[0]], route + "/page/2");
-        return forum([...pins, ...unpinned]);
+  it.each([kakaoPoe2, gggPoe2])(
+    "excludes retired forum pins from all $service boards before refresh, on failure and after restart",
+    async (selection) => {
+      seedFreshTimestamps();
+      for (const category of ["notice", "patch-notes", "events"] as const) {
+        seedBoard(
+          { ...selection, category },
+          [{ id: 1, pinned: true }, { id: 2 }],
+          true,
+        );
       }
-      return defaultResponse(String(url));
-    });
+      service = new NewsService({ list, article });
+      const snapshot = (instance: NewsService) =>
+        instance.getView(selection.game, selection.service);
+      const empty = { notices: [], patchNotes: [], events: [] };
+      expect(snapshot(service)).toMatchObject(empty);
+      list.mockRejectedValue(new Error("offline"));
+      activate(selection);
+      expect(service.nextAutomaticRefreshAt()).toBe(Date.now());
+      await service.refreshDue();
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(snapshot(service)).toMatchObject(empty);
+      expect(service.nextAutomaticRefreshAt()).toBeGreaterThan(Date.now());
+      const restarted = new NewsService({ list, article });
+      expect(snapshot(restarted)).toMatchObject(empty);
+      list.mockImplementation(async (url) => ({
+        url,
+        rows: [
+          {
+            href: "/community/post/1442",
+            title: "Launch event",
+            date: "December 12, 2026",
+            pinned: false,
+          },
+        ],
+        next: null,
+      }));
+      restarted.setActive(true, selection);
+      await restarted.refreshDue();
+      const current = snapshot(restarted);
+      for (const items of [current.notices, current.events, current.patchNotes])
+        expect(items.map((item) => item.title)).toEqual(["Launch event"]);
+      restarted.stop();
+      expect(
+        fetchBoard.mock.calls.map(([url]) => String(url)),
+      ).not.toContainEqual(expect.stringContaining("/forum/"));
+    },
+  );
 
-    activate(kakaoNotice);
-    await service.refreshDue();
-    const snapshot = () => service.getView("POE2", "Kakao Games").notices;
-    const ids = (items: ReturnType<typeof snapshot>, sticky: boolean) =>
-      items.filter((item) => !!item.isSticky === sticky).map(({ id }) => id);
-    const expectedPins = pinned.map(({ id }) => kakaoForumId(id));
-    expect(ids(snapshot(), true)).toEqual(expectedPins);
-    expect(ids(snapshot(), false)).toEqual(
-      rows(1000, 15).map(({ id }) => "community:kakao:" + id),
-    );
-    const restarted = new NewsService({ list, article });
-    expect(ids(restarted.getView("POE2", "Kakao Games").notices, true)).toEqual(
-      expectedPins,
-    );
-
-    await expect(service.loadMore(requestMore(kakaoNotice, 20))).resolves.toBe(
-      true,
-    );
-    expect(ids(snapshot(), true)).toEqual(expectedPins);
-    expect(ids(snapshot(), false)).toEqual([
-      ...rows(1000, 17).map(({ id }) => "community:kakao:" + id),
-      ...unpinned.slice(0, 3).map(({ id }) => kakaoForumId(id)),
-    ]);
-
-    fail = true;
-    await service.refreshDue({ force: true });
-    expect(ids(snapshot(), true)).toEqual(expectedPins);
-    fail = false;
-    failTail = true;
-    pins = pinned.slice(1);
-    await service.refreshDue({ force: true });
-    expect(ids(snapshot(), true)).toEqual(expectedPins.slice(1));
-    expect(ids(snapshot(), false)).toHaveLength(20);
-    expect(service.getView("POE2", "Kakao Games").boards.notice).toMatchObject({
-      failed: true,
-      hasMore: true,
-    });
-    expect(
-      snapshot().some(({ id }) => id.startsWith("kakao-maintenance")),
-    ).toBe(false);
-
-    inspectionMessage = "처음 점검";
-    await service.refreshDue({ force: true });
-    const firstMaintenance = ids(snapshot(), true).filter((id) =>
-      id.startsWith("kakao-maintenance"),
-    );
-    expect(firstMaintenance).toHaveLength(1);
-    inspectionMessage = "변경된 점검";
-    await service.refreshDue({ force: true });
-    const secondMaintenance = ids(snapshot(), true).filter((id) =>
-      id.startsWith("kakao-maintenance"),
-    );
-    expect(secondMaintenance).toHaveLength(1);
-    expect(secondMaintenance).not.toEqual(firstMaintenance);
-    expect(
-      ids(snapshot(), true).filter((id) => id.startsWith("forum:")),
-    ).toEqual(expectedPins.slice(1));
-  });
+  it.each([kakaoPoe2, gggPoe2])(
+    "reads only dedicated $service community posts and keeps pins across paging and refresh failures",
+    async (selection) => {
+      const source = { ...selection, category: "patch-notes" } as const;
+      let pinned = true;
+      list.mockImplementation(async (url, offset) => ({
+        url,
+        rows: url.includes("patch-notes")
+          ? rows(1000 + offset, offset ? 5 : 16).map(({ id }) => ({
+              href: "/community/post/" + id,
+              title: "Patch " + id,
+              date: "December 17, 2026 at 10:00:00 AM",
+              pinned: pinned && id === 1000,
+            }))
+          : [],
+        next: !offset && url.includes("patch-notes") ? 16 : null,
+      }));
+      const view = () =>
+        service.getView(selection.game, selection.service).patchNotes;
+      activate(selection);
+      await service.refreshDue();
+      expect(view()).toHaveLength(16);
+      expect(view()[0].isSticky).toBe(true);
+      await expect(service.loadMore(requestMore(source, 20))).resolves.toBe(
+        true,
+      );
+      expect(view()).toHaveLength(21);
+      list.mockRejectedValueOnce(new Error("offline"));
+      vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+      await service.fetchNewsList(
+        selection.game,
+        selection.service,
+        "patch-notes",
+      );
+      expect(view()[0].isSticky).toBe(true);
+      pinned = false;
+      await service.refreshDue({ force: true });
+      expect(view().some((item) => item.isSticky)).toBe(false);
+      expect(
+        fetchBoard.mock.calls.map(([url]) => String(url)),
+      ).not.toContainEqual(expect.stringContaining("/forum/"));
+    },
+  );
 
   it("reads the Kakao inspection notice from a confirmed official redirect", async () => {
-    fetchBoard.mockResolvedValue(inspection("서비스 전환을 위한 점검"));
-    const [item] = await service.fetchNewsList("POE2", "Kakao Games", "notice");
+    fetchBoard.mockImplementation(async () =>
+      inspection("서비스 전환을 위한 점검"),
+    );
+    const [item] = await service.fetchNewsList("POE1", "Kakao Games", "notice");
     expect(item).toMatchObject({
       title: "카카오게임즈 점검 안내",
       date: "2026년 06월 17일",
       isSticky: true,
     });
-    expect(service.getContentFromCache(kakaoNotice, item.id)).toContain(
+    expect(service.getContentFromCache(kakaoForumNotice, item.id)).toContain(
       "서비스 전환",
     );
   });
 
   it("does not classify a missing maintenance page as a missing article", async () => {
-    seedBoard(kakaoNotice, [{ id: 333 }]);
+    seedBoard(kakaoForumNotice, [{ id: 333 }]);
     service = new NewsService({ list, article });
     fetchBoard
       .mockResolvedValueOnce(
@@ -628,7 +612,7 @@ describe("NewsService", () => {
       )
       .mockResolvedValueOnce(new Response(null, { status: 404 }));
     await expect(
-      service.fetchNewsContent(kakaoNotice, kakaoForumId(333)),
+      service.fetchNewsContent(kakaoForumNotice, kakaoForumId(333)),
     ).resolves.toContain("불러오는 데 실패했습니다");
     expect(fetchBoard).toHaveBeenCalledTimes(2);
   });
@@ -1093,7 +1077,7 @@ describe("NewsService", () => {
     expect(service.getLastUpdatedAt(gggPatch)).toBeNull();
   });
 
-  it("shares running Kakao event pages and bodies across games, and publishes the final manual timestamp", async () => {
+  it("shares running Kakao event pages and bodies across manual and automatic refreshes, and publishes the final manual timestamp", async () => {
     const shared = Promise.withResolvers<Response>();
     const body = Promise.withResolvers<Response>();
     const last = Promise.withResolvers<Response>();
@@ -1103,7 +1087,7 @@ describe("NewsService", () => {
       const path = new URL(String(url)).pathname;
       if (path.endsWith("/view-forum/event")) return shared.promise;
       if (path.endsWith("/4023119")) return body.promise;
-      if (path.endsWith("/view-forum/2212")) return last.promise;
+      if (path.endsWith("poe2EaLandingPage")) return last.promise;
       return defaultResponse(String(url));
     });
     activate(kakaoPoe1);
@@ -1126,12 +1110,12 @@ describe("NewsService", () => {
     await automatic;
     await vi.advanceTimersByTimeAsync(10);
     updated.mockClear();
-    last.resolve(forum());
+    last.resolve(Response.json({ news: [] }));
     await manual;
     expect(updated).toHaveBeenCalled();
     expect(service.getLatestUpdatedAt()).toBe(Date.now());
     expect(service.getView("POE1", "Kakao Games").events).toHaveLength(0);
-    expect(service.getView("POE2", "Kakao Games").events).toHaveLength(1);
+    expect(service.getView("POE2", "Kakao Games").events).toHaveLength(0);
   });
 
   it("keeps scanning the shared event board after an empty filtered page and ignores common eligibility footers", async () => {
@@ -1177,11 +1161,7 @@ describe("NewsService", () => {
       kakaoForumId(2687383),
       kakaoForumId(3983200),
     ]);
-    expect(second.map(({ id }) => id)).toEqual([
-      kakaoForumId(4023119),
-      kakaoForumId(4016240),
-      kakaoForumId(2687383),
-    ]);
+    expect(second).toEqual([]);
   });
 
   it("attributes only undetermined legacy Kakao events to POE1, respecting explicit games and missing dates", async () => {
@@ -1209,50 +1189,88 @@ describe("NewsService", () => {
         (post) => post.id,
       );
     expect(await ids("POE1")).toEqual([kakaoForumId(2)]);
-    expect(await ids("POE2")).toEqual([kakaoForumId(3)]);
+    expect(await ids("POE2")).toEqual([]);
   });
 
-  it("uses the official original date for a Kakao home card also found in the event forum", async () => {
-    fetchBoard.mockImplementation(async (url) => {
-      const path = new URL(String(url)).pathname;
-      if (path.endsWith("/event"))
-        return forum([
+  it("keeps community event dates and pins, includes home-only events and rejects old forum cards", async () => {
+    list.mockImplementation(async (url) => ({
+      url,
+      next: null,
+      rows: [
+        "《 그림자 속 보스를 찾아라! 》이벤트 안내",
+        "스타터 빌드 콘테스트(with 게이머비누)",
+        "패스 오브 엑자일 2 친구 초대 캠페인 안내",
+        "정식 출시 기념 Discord 퀘스트 안내",
+        "패스 오브 엑자일 2 정식 출시 기념 – PC방 공짜 오픈런!",
+        "게임 내 친구 초대 페이지 연결 오류 안내",
+        "PC방 혜택 미스터리 박스 오류 안내",
+        "패스 오브 엑자일 1 이벤트",
+        "콘테스트 점검 안내",
+      ].map((title, index) => ({
+        href: "/community/post/" + (20260 + index),
+        title,
+        date: "2026년 12월 21일 오전 9:00:00",
+        pinned: index === 0,
+      })),
+    }));
+    fetchBoard.mockImplementation(async () =>
+      Response.json({
+        news: [
           {
-            id: 3999106,
-            title: "패스 오브 엑자일 2 - 사전예약 인증 이벤트",
-            date: "2026. 8. 26. 오전 10:00:00",
+            category: "event",
+            title: "그림자 속 보스를 찾아라!",
+            link: "https://poe2.kakaogames.com/kr/community/post/20260",
+            startDttm: "2026-12-21T02:00:00Z",
           },
-        ]);
-      if (path.endsWith("poe2EaLandingPage"))
-        return Response.json({
-          news: [
-            {
-              title: "사전예약 인증 이벤트",
-              category: "event",
-              link: "https://poe.kakaogames.com/forum/view-thread/3999106",
-              startDttm: "2026-11-04T00:00:00Z",
-            },
-            {
-              title: "정식 출시 기념 Discord 퀘스트",
-              category: "event",
-              link: "https://poe2.kakaogames.com/kr/community/post/1389",
-              startDttm: "2026-12-10T21:05:00Z",
-            },
-            {
-              title: "일반 공지",
-              category: "notice",
-              link: "https://poe2.kakaogames.com/kr/community/post/1442",
-              startDttm: "2026-12-10T21:05:00Z",
-            },
-          ],
-        });
-      return defaultResponse(String(url));
-    });
+          {
+            category: "event",
+            title: "사전예약 인증 이벤트",
+            link: "https://poe.kakaogames.com/forum/view-thread/3999106",
+          },
+          {
+            category: "event",
+            title: "프리미엄 PC방 혜택 안내",
+            link: "https://poe2.kakaogames.com/community/post/2853",
+            startDttm: "2026-12-12T07:30:00Z",
+          },
+          {
+            category: "news",
+            title: "일반 공지",
+            link: "https://poe2.kakaogames.com/community/post/1442",
+          },
+        ],
+      }),
+    );
     const items = await service.fetchNewsList("POE2", "Kakao Games", "events");
-    expect(items.map(({ id, date }) => [id, date])).toEqual([
-      ["community:kakao:1389", expect.stringContaining("공식 홈 게시")],
-      [kakaoForumId(3999106), "2026. 8. 26. 오전 10:00:00"],
-    ]);
+    expect(items.map((item) => item.id)).toEqual(
+      [20260, 20261, 20262, 20263, 20264, 2853].map(
+        (id) => "community:kakao:" + id,
+      ),
+    );
+    expect(items[0]).toMatchObject({
+      isSticky: true,
+      date: "2026년 12월 21일 오전 9:00:00",
+    });
+    expect(items.at(-1)?.date).toContain("공식 홈 게시");
+    expect(fetchBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it("includes GGG's Refer a Friend campaign without mixing in release news", async () => {
+    list.mockImplementation(async (url) => ({
+      url,
+      next: null,
+      rows: [
+        "Path of Exile 2 Refer a Friend",
+        "Path of Exile 2 Full Release - Live Updates",
+      ].map((title, i) => ({
+        href: "/en/community/post/" + (2204 + i),
+        title,
+        date: "December 12, 2026",
+        pinned: false,
+      })),
+    }));
+    const items = await service.fetchNewsList("POE2", "GGG", "events");
+    expect(items.map((item) => item.id)).toEqual(["community:ggg:2204"]);
   });
 
   it("fills a sparse GGG PoE1 event list from the public news archive without including clearly PoE2-only campaigns", async () => {
@@ -1442,14 +1460,10 @@ describe("NewsService", () => {
   });
 
   it("reopens a cancelled shared page when focus returns before another board finishes", async () => {
-    const patch = Promise.withResolvers<Response>();
-    fetchBoard.mockImplementation(async (url) =>
-      String(url).endsWith("/patch-notes2")
-        ? patch.promise
-        : defaultResponse(String(url)),
-    );
+    const patch = Promise.withResolvers<void>();
     let announcements = 0;
     list.mockImplementation(async (url) => {
+      if (url.includes("/patch-notes/")) await patch.promise;
       if (url.includes("/announcement/") && ++announcements === 1)
         throw Object.assign(new Error("lost"), {
           code: "ERR_CONNECTION_RESET",
@@ -1464,7 +1478,7 @@ describe("NewsService", () => {
     expect(announcements).toBe(1);
     activate(kakaoPoe2);
     await vi.advanceTimersByTimeAsync(0);
-    patch.resolve(forum());
+    patch.resolve();
     await pending;
     expect(announcements).toBe(2);
     expect(service.getLastUpdatedAt(kakaoNotice)).not.toBeNull();

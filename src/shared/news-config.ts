@@ -43,7 +43,6 @@ export interface NewsFeed {
   kind: "forum" | "community" | "landing" | "archive";
   url: string;
   filter?: "event-topic" | "shared-event";
-  priority: number;
 }
 
 export function getNewsFeeds({
@@ -56,16 +55,11 @@ export function getNewsFeeds({
   const community = kakao
     ? "https://poe2.kakaogames.com"
     : "https://pathofexile2.com/en";
-  const forumFeed = (
-    slug: string,
-    filter?: NewsFeed["filter"],
-    priority = 0,
-  ): NewsFeed => ({
+  const forumFeed = (slug: string, filter?: NewsFeed["filter"]): NewsFeed => ({
     kind: "forum",
     id: `forum:${slug}`,
     url: `${forum}/${slug}`,
     filter,
-    priority,
   });
   const communityFeed = (
     slug: string,
@@ -75,7 +69,6 @@ export function getNewsFeeds({
     id: `community:${slug}`,
     url: `${community}/community/${slug}/new`,
     filter,
-    priority: 0,
   });
 
   if (game === "POE1") {
@@ -89,7 +82,6 @@ export function getNewsFeeds({
               id: "archive:news",
               kind: "archive",
               url: "https://www.pathofexile.com/news/archive",
-              priority: 0,
             },
           ];
     return kakao
@@ -97,28 +89,15 @@ export function getNewsFeeds({
       : [forumFeed("news")];
   }
 
-  const archiveNews = kakao ? "news2" : "2211";
-  if (category === "notice")
-    return [
-      communityFeed("announcement"),
-      forumFeed(archiveNews, undefined, 1),
-    ];
-  if (category === "patch-notes")
-    return [
-      communityFeed("patch-notes"),
-      forumFeed(kakao ? "patch-notes2" : "2212", undefined, 1),
-    ];
+  if (category === "notice") return [communityFeed("announcement")];
+  if (category === "patch-notes") return [communityFeed("patch-notes")];
 
-  const feeds = [
-    communityFeed("announcement", "event-topic"),
-    forumFeed(archiveNews, "event-topic"),
-  ];
+  const feeds = [communityFeed("announcement", "event-topic")];
   if (kakao) {
-    feeds.push(forumFeed("event", "shared-event"), {
+    feeds.push({
       id: "landing:events",
       kind: "landing",
       url: "https://web-contents-api.pcpf.kakaogames.com/contents/poe2EaLandingPage",
-      priority: 0,
     });
   }
   return feeds;

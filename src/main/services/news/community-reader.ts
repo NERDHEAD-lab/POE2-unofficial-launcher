@@ -48,7 +48,10 @@ function readListDom() {
     href: anchor.getAttribute("href") ?? "",
     title: anchor.querySelector(".default-feed__title")?.textContent ?? "",
     date: anchor.querySelector("span[title]")?.getAttribute("title") ?? "",
-    pinned: !!anchor.closest(".feed-item--pinned, .feed-item--sticky"),
+    pinned:
+      !!anchor.querySelector(
+        ":scope > .default-feed__author > .feed-author__pin",
+      ) || !!anchor.closest(".feed-item--pinned, .feed-item--sticky"),
   }));
   const hasMore =
     feed?.lastElementChild?.classList.contains("loading-indicator") ?? false;
@@ -90,7 +93,9 @@ function readArticleDom() {
     ),
     date:
       post
-        ?.querySelector(".author-footer .author-footer__author > span[title]")
+        ?.querySelector(
+          ":scope > .author-footer .author-footer__author > span[title], :scope > .patch-notes-footer .patch-notes-footer__author > span[title]",
+        )
         ?.getAttribute("title") ?? "",
   };
 }
@@ -174,6 +179,7 @@ async function readInCommunityWindow<T>(
   url: string,
   validUrl: (value: string) => boolean,
   read: (contents: Electron.WebContents) => Promise<T>,
+  offscreen = false,
 ): Promise<T> {
   const invalidUrl = () =>
     new NewsFetchError(
@@ -189,6 +195,8 @@ async function readInCommunityWindow<T>(
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
+      // The infinite scroll sentinel needs a rendered viewport even in a detached view.
+      offscreen,
     },
   });
   view.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
@@ -275,28 +283,34 @@ export const communityReader: CommunityReader = {
         route(target.pathname) === route(start.pathname)
       );
     };
-    return readInCommunityWindow(url, validUrl, async (contents) => {
-      while (!contents.isDestroyed()) {
-        const { rows, hasMore, explicitlyEmpty } = await evaluate(
-          contents,
-          readListDom,
-        );
-        if (
-          rows.length > offset ||
-          explicitlyEmpty ||
-          (rows.length > 0 && !hasMore)
-        ) {
-          return {
-            rows: rows.slice(offset),
-            next: hasMore ? rows.length : null,
-            url: contents.getURL(),
-          };
+    return readInCommunityWindow(
+      url,
+      validUrl,
+      async (contents) => {
+        while (!contents.isDestroyed()) {
+          const { rows, hasMore, explicitlyEmpty } = await evaluate(
+            contents,
+            readListDom,
+          );
+          if (
+            rows.length > offset ||
+            explicitlyEmpty ||
+            (rows.length > 0 && !hasMore)
+          ) {
+            return {
+              rows: rows.slice(offset),
+              next: hasMore ? rows.length : null,
+              url: contents.getURL(),
+            };
+          }
+          if (rows.length > 0 && hasMore)
+            await evaluate(contents, scrollListDom);
+          await pollDelay();
         }
-        if (rows.length > 0 && hasMore) await evaluate(contents, scrollListDom);
-        await pollDelay();
-      }
-      throw new Error("Community list closed");
-    });
+        throw new Error("Community list closed");
+      },
+      offset > 0,
+    );
   },
   async article(url, service) {
     const start = parseArticleLink(url, service);
