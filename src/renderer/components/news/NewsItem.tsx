@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import itemBg from "../../assets/layout/img-news-bg.png";
 import { logger } from "../../utils/logger";
 import { BoardTooltip } from "./BoardTooltip";
+import { CommunityUpdatesLoading } from "./CommunityUpdatesLoading";
 import { getNewsContentClassName, renderNewsContentHtml } from "./news-content";
 import { scrollExpandedNewsItemIntoView } from "./news-scroll";
 
@@ -81,6 +82,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
     if (nextExpanded) {
       onRead(item.id);
       pendingOpenScrollRef.current = true;
+      setContent(null);
       setIsLoading(true);
     } else {
       pendingOpenScrollRef.current = false;
@@ -190,6 +192,7 @@ const NewsItem: React.FC<NewsItemProps> = ({
                 }}
               />
             )}
+            {isLoading && content && <CommunityUpdatesLoading item={item} />}
           </div>
         </div>
       )}
