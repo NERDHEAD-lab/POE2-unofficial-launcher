@@ -182,10 +182,13 @@ describe("WindowControls notifications", () => {
         .querySelector<HTMLButtonElement>("[data-notification-toggle]")!
         .click(),
     );
-    const shortcuts = [...container.querySelectorAll("button")].filter(
-      (button) => button.textContent?.trim() === "설정 열기",
+    const shortcuts = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="UAC 설정 열기"]',
     );
     expect(shortcuts).toHaveLength(1);
+    expect(shortcuts[0].title).toBe("설정 열기");
+    expect(shortcuts[0].textContent).not.toContain("설정 열기");
+    expect(shortcuts[0].querySelector('[aria-hidden="true"]')).not.toBeNull();
     await act(async () => shortcuts[0].click());
     expect(onClick).toHaveBeenCalledExactlyOnceWith(uacSuggestion);
     expect(window.electronAPI.setConfig).not.toHaveBeenCalled();

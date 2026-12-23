@@ -417,11 +417,18 @@ const WindowControls: React.FC<WindowControlsProps> = ({
                     <button
                       type="button"
                       className="launcher-notice-settings"
+                      title="설정 열기"
+                      aria-label="UAC 설정 열기"
                       onClick={() =>
                         handleOpenOperationalNotification(notification)
                       }
                     >
-                      설정 열기
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        arrow_forward
+                      </span>
                     </button>
                     <DismissUacSuggestion />
                   </>

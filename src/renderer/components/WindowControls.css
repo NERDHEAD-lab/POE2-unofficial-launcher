@@ -57,21 +57,17 @@
   color: var(--notice-title);
 }
 
-.launcher-notice .launcher-notice-settings {
-  margin-right: 8px;
-  padding: 6px 10px;
-  background: color-mix(in srgb, var(--notice-color) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--notice-color) 42%, transparent);
-  color: var(--notice-title);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+.launcher-notice-settings {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 4px;
+  padding: 0;
 }
 
-.launcher-notice .launcher-notice-settings:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--notice-color) 24%, transparent);
-  border-color: var(--notice-color);
+.launcher-notice-settings .material-symbols-outlined {
+  font-size: 20px;
 }
 
 .launcher-notice-actions {
