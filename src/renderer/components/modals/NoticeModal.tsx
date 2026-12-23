@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import "github-markdown-css/github-markdown-dark.css";
 
+import { CommunityUpdatesLoading } from "../news/CommunityUpdatesLoading";
 import {
   getNewsContentClassName,
   getNewsTypeLabel,
@@ -162,6 +163,9 @@ const NoticeModal: React.FC<NoticeModalProps> = ({ article, onClose }) => {
                 }}
               />
             </div>
+          )}
+          {isLoading && content && item && (
+            <CommunityUpdatesLoading item={item} />
           )}
         </div>
 

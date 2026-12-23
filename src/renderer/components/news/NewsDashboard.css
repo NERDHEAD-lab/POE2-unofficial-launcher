@@ -429,11 +429,42 @@
   margin: 8px 0;
 }
 
+.community-updates-loading,
 .forum-content .community-staff-updates {
   margin-top: 1.5em;
   padding-top: 1em;
   border-top: 1px solid
     color-mix(in srgb, var(--theme-accent, #dfcf99) 32%, transparent);
+}
+
+.community-updates-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--theme-accent, #dfcf99);
+  font-size: 14px;
+}
+
+.news-scroll-view .community-updates-loading {
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .community-updates-loading::before {
+    content: "";
+    width: 0.8em;
+    height: 0.8em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: community-updates-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes community-updates-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .forum-content .community-staff-updates > h2 {
