@@ -1,4 +1,9 @@
-import { SHOP_SOURCES, isCalendarDate, parseStashSales } from "./contract.mjs";
+import {
+  allDrops,
+  SHOP_SOURCES,
+  isCalendarDate,
+  parseStashSales,
+} from "./contract.mjs";
 import manualSeed from "./stash-seed.json" with { type: "json" };
 
 const DAY = 86400_000;
@@ -296,7 +301,7 @@ export function collectionSummary(feed, reports, warnings) {
   );
   return [
     "## Promotion collection",
-    `Generated: ${feed.generatedAt}; Twitch drops: ${feed.events.length}`,
+    `Generated: ${feed.generatedAt}; Twitch drops: ${allDrops(feed).length}`,
     "",
     "| Source | Status | Last successful check (first failure: attempt) | Personal products | Discounted product IDs | Evidence |",
     "| --- | --- | --- | --- | --- | --- |",

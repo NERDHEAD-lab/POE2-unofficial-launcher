@@ -54,6 +54,10 @@ const shopReply = (url) =>
           meta: {},
         },
   );
+const emptyCommunity = JSON.stringify({
+  data: [],
+  meta: { pagination: { total: 0, count: 0 } },
+});
 const options = {
   previous,
   overrides: { events: [], disabledIds: [] },
@@ -168,6 +172,7 @@ test("OFF removes a validated source while failed or invalid sources retain thei
         ],
       },
       fetchText: async (url) => {
+        if (url.includes("/community/posts?")) return emptyCommunity;
         if (url.includes("/api/")) return shopReply(url);
         if (url.endsWith("/rss")) return rss;
         if (url.includes("view-forum")) return emptyForum;
@@ -191,6 +196,7 @@ test("bootstrap finds page-two schedules with a hard three-page bound", async ()
     ...options,
     previous: null,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       calls.push(url);
       if (url.endsWith("/rss")) return rss;
@@ -201,20 +207,22 @@ test("bootstrap finds page-two schedules with a hard three-page bound", async ()
     },
   });
   assert.equal(feed.events[0]?.kind, "twitch-drops");
-  assert.equal(calls.filter((url) => url.includes("view-forum")).length, 6);
+  assert.equal(calls.filter((url) => url.includes("view-forum")).length, 3);
+  assert.ok(calls.every((url) => !url.includes("/2211")));
   assert.ok(calls.every((url) => !url.endsWith("/page/4")));
 });
 
 test("fresh and stale feeds retain the same bounded discovery window", async () => {
   for (const [generatedAt, expectedPages] of [
-    ["2026-09-04T00:00:00Z", 6],
-    ["2026-08-01T00:00:00Z", 6],
+    ["2026-09-04T00:00:00Z", 3],
+    ["2026-08-01T00:00:00Z", 3],
   ]) {
     const calls = [];
     await collect({
       ...options,
       previous: { ...previous, generatedAt },
       fetchText: async (url) => {
+        if (url.includes("/community/posts?")) return emptyCommunity;
         if (url.includes("/api/")) return shopReply(url);
         calls.push(url);
         if (url.endsWith("/rss")) return rss;
@@ -235,6 +243,7 @@ test("a failed page-two source is rediscovered on the next scheduled run", async
     ...options,
     previous: null,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss")) return rss;
       if (url.endsWith("/news"))
@@ -265,6 +274,7 @@ test("a failed bootstrap discovery page still allows successful shop observation
     ...options,
     previous: null,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss")) return rss;
       if (url.endsWith("/page/2")) throw new Error("HTTP 503");
@@ -282,6 +292,7 @@ test("a failed source is preserved while a different source advances", async () 
   const { feed, warnings } = await collect({
     ...options,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss")) return rss;
       if (url.includes("view-forum"))
@@ -304,6 +315,7 @@ test("a latest source retained under an older post ID survives its fetch failure
     ...options,
     previous: null,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss"))
         return `<rss><channel><item><title>Twitch Drops</title><link>https://www.pathofexile.com/forum/view-thread/${phase === 1 ? 2 : 1}</link><pubDate>${phase === 1 ? "Thu, 03" : "Tue, 01"} Sep 2026 00:00:00 GMT</pubDate></item></channel></rss>`;
@@ -342,6 +354,7 @@ test("failed active source preserves last known events and reports the source", 
   const { feed, warnings } = await collect({
     ...options,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss"))
         return "<rss><channel><item><title>Build Showcase</title></item></channel></rss>";
@@ -361,6 +374,7 @@ test("disabled official source is rechecked so a repost stays disabled on later 
     previous: null,
     overrides: { events: [], disabledIds: ["ggg-1-twitch-370116f319"] },
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       calls.push(url);
       if (url.endsWith("/rss")) return rss;
@@ -384,6 +398,7 @@ test("an unavailable disabled source cannot silently re-enable its reposts", asy
     ...options,
     overrides: { events: [], disabledIds: ["ggg-1-twitch-370116f319"] },
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss")) return rss;
       if (url.includes("view-forum")) return emptyForum;
@@ -402,6 +417,7 @@ test("legacy stash events and stash-only forum announcements do not enter the dr
       events: [{ ...previous.events[0], kind: "stash-sale", game: "both" }],
     },
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) return shopReply(url);
       if (url.endsWith("/rss"))
         return "<rss><channel><item><title>Stash Tab Sale</title></item></channel></rss>";
@@ -419,6 +435,7 @@ test("unavailable shop APIs cannot block newly discovered drops", async () => {
     ...options,
     previous: null,
     fetchText: async (url) => {
+      if (url.includes("/community/posts?")) return emptyCommunity;
       if (url.includes("/api/")) throw new Error("HTTP 403");
       if (url.endsWith("/rss")) return rss;
       if (url.includes("view-forum"))

@@ -5,7 +5,11 @@ import { extname, resolve } from "node:path";
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { parsePromotionFeed } from "./contract.mjs";
-import { parseArticle, compileGameRules } from "./collector.mjs";
+import {
+  parseArticle,
+  compileGameRules,
+  mergePromotions,
+} from "./collector.mjs";
 import samples from "./fixtures/stash-sales-contract.json" with { type: "json" };
 import { parsePromotionFeed as parseLegacy } from "./fixtures/legacy-contract-v1.mjs";
 import watchUrls from "./fixtures/watch-urls.json" with { type: "json" };
@@ -24,6 +28,95 @@ const feed = {
   generatedAt: "2026-09-04T08:00:00Z",
   events: [event],
 };
+const communityEvent = {
+  ...event,
+  id: "ggg-community-113-twitch-aabbccddee",
+  sourceGroupId: "ggg-community-113-twitch-aabbccddee",
+  game: "poe2",
+  sourceUrl: "https://pathofexile2.com/en/community/post/113",
+};
+const mixed = { ...feed, communityDrops: [communityEvent] };
+function checkCommunity(parse) {
+  assert.deepEqual(parse(mixed), mixed);
+  for (const change of [
+    { id: event.id },
+    { kind: "stash-sale" },
+    { sourceGroupId: undefined },
+    { sourceGroupId: "ggg-community-19-twitch-aabbccddee" },
+    { sourceUrl: event.sourceUrl },
+    { sourceUrl: communityEvent.sourceUrl.replace(".com/", ".com.evil.test/") },
+    { sourceUrl: communityEvent.sourceUrl + "?redirect=1" },
+  ])
+    assert.throws(() =>
+      parse({ ...feed, communityDrops: [{ ...communityEvent, ...change }] }),
+    );
+  assert.throws(() => parse({ ...feed, events: [communityEvent] }));
+  assert.throws(() => parse({ ...feed, communityDrops: null }));
+  assert.throws(() =>
+    parse({
+      ...feed,
+      communityDrops: Array.from({ length: 200 }, (_, i) => ({
+        ...communityEvent,
+        id: String(i),
+      })),
+    }),
+  );
+}
+
+test("community drops stay separate from the shipped reader's events", () => {
+  checkCommunity(parsePromotionFeed);
+  assert.deepEqual(parseLegacy(mixed), feed);
+  const newer = {
+    ...communityEvent,
+    game: event.game,
+    sourcePublishedAt: feed.generatedAt,
+  };
+  for (const [previous, events] of [
+    [null, [event, newer]],
+    [{ ...feed, events: [], communityDrops: [newer] }, [event]],
+  ]) {
+    const result = mergePromotions(
+      previous,
+      events,
+      { disabledIds: [], events: [] },
+      new Date(feed.generatedAt),
+    );
+    assert.deepEqual(result, {
+      ...feed,
+      events: [{ ...event, id: previous ? newer.id : event.id }],
+      generatedAt: new Date(feed.generatedAt).toISOString(),
+    });
+  }
+});
+
+test("duplicate labelled forum periods preserve later disabled IDs", () => {
+  const pair = (day) =>
+    "Start Time: Sep " +
+    day +
+    ", 2026 1AM UTC<br>End Time: Sep " +
+    day +
+    ", 2026 2AM UTC<br>";
+  const parse = (middle) =>
+    parseArticle(
+      '<table><tr class="newsPost"><td><div class="content">Twitch Drops<br>Path of Exile category<br>' +
+        pair(1) +
+        pair(middle) +
+        pair(3) +
+        '</div></td></tr><tr class="newsPostInfo"><td><span class="staff"></span></td></tr></table>',
+      event.sourceUrl,
+    );
+  const id = parse(2)[2].id;
+  const repeated = parse(1);
+  assert.equal(repeated[2].id, id);
+  const active = mergePromotions(
+    null,
+    repeated,
+    { events: [], disabledIds: [id] },
+    new Date("2026-09-01T00:00:00Z"),
+  );
+  assert.deepEqual(active.events, [repeated[0]]);
+});
+
 const invalidTitles = [
   null,
   1,
@@ -304,6 +397,15 @@ test("producer payloads retain the actual launcher's common contract when availa
   });
   t.after(() => hooks.deregister());
   const consumer = await import(pathToFileURL(path).href);
+  if (!process.env.PROMOTIONS_CONSUMER_MODULE) {
+    checkCommunity(consumer.parsePromotionFeed);
+    assert.deepEqual(
+      consumer.getPromotionEvents(consumer.parsePromotionFeed(mixed)),
+      [event, communityEvent],
+    );
+  } else {
+    assert.deepEqual(consumer.parsePromotionFeed(mixed).events, feed.events);
+  }
   // A shipped consumer ignores optional title. New-app title preservation and
   // validation have their own app gate; this bridge proves safe staged delivery.
   const withoutDisplayMetadata = (value) => ({

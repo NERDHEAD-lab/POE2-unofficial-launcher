@@ -10,11 +10,22 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import defaultGameRules from "./game-rules.json" with { type: "json" };
-import { parsePromotionFeed } from "./contract.mjs";
+import {
+  communityUrl,
+  discoverCommunity,
+  readCommunity,
+} from "./community.mjs";
+import {
+  allDrops,
+  splitDrops,
+  communitySource,
+  parsePromotionFeed,
+} from "./contract.mjs";
 import { collectStashSales, collectionSummary } from "./stash-sales.mjs";
 import {
   canonicalSource,
   parseArticle,
+  parseCommunityArticle,
   parseForum,
   parseRss,
   mergePromotions,
@@ -86,10 +97,12 @@ export async function collect({
   });
   const completedAt = clock();
   const feed = parsePromotionFeed({
-    ...drops.feed,
+    schemaVersion: 1,
     generatedAt: completedAt.toISOString(),
-    events: drops.feed.events.filter(
-      (event) => Date.parse(event.endsAt) > completedAt.getTime(),
+    ...splitDrops(
+      allDrops(drops.feed).filter(
+        (event) => Date.parse(event.endsAt) > completedAt.getTime(),
+      ),
     ),
     stashSales: shop.stashSales,
   });
@@ -109,16 +122,16 @@ async function collectDrops({
   now,
   rules,
 }) {
-  if (previous)
-    previous = {
-      ...previous,
-      events: previous.events.filter((event) => event.kind === "twitch-drops"),
-    };
+  const prior = previous
+    ? allDrops(previous).filter((event) => event.kind === "twitch-drops")
+    : [];
   // Validate controls before requests. Disabled official IDs retain their source
   // as a candidate even after the published feed no longer contains the event.
   mergePromotions(previous, [], overrides, now);
   const disabledSources = new Set(
     overrides.disabledIds.flatMap((id) => {
+      const post = /^ggg-community-([1-9]\d*)-/.exec(id);
+      if (post) return [communityUrl(post[1])];
       const match = /^ggg-(\d+)-/.exec(id);
       return match
         ? [`https://www.pathofexile.com/forum/view-thread/${match[1]}`]
@@ -130,24 +143,31 @@ async function collectDrops({
     for (const item of items)
       candidates.set(item.url, { ...candidates.get(item.url), ...item });
   };
-  // Fail this source on discovery failure; an error page is not an empty feed.
-  discover(parseRss(await fetchText("https://www.pathofexile.com/news/rss")));
-  // Keep the bounded window on every run so an initially failed page-two source
-  // is retried even when other successful sources advance generatedAt.
+  // The two announcement sites can fail independently. Keep the same bounded
+  // retry window on every run, including after partial successes.
+  const warnings = [];
   const pages = 3;
-  for (const board of ["news", "2211"]) {
+  try {
+    discover(parseRss(await fetchText("https://www.pathofexile.com/news/rss")));
     for (let page = 1; page <= pages; page++) {
       await pause();
       discover(
         parseForum(
           await fetchText(
-            `https://www.pathofexile.com/forum/view-forum/${board}${page === 1 ? "" : `/page/${page}`}`,
+            `https://www.pathofexile.com/forum/view-forum/news${page === 1 ? "" : `/page/${page}`}`,
           ),
         ),
       );
     }
+  } catch (error) {
+    warnings.push("GGG forum: " + error.message);
   }
-  for (const event of previous?.events ?? []) {
+  try {
+    await discoverCommunity(fetchText, pause, discover, pages);
+  } catch (error) {
+    warnings.push("PoE 2 community: " + error.message);
+  }
+  for (const event of prior) {
     if (Date.parse(event.endsAt) > now.getTime()) {
       const url = canonicalSource(event.sourceUrl);
       if (!candidates.has(url)) candidates.set(url, { url });
@@ -158,12 +178,10 @@ async function collectDrops({
   if (candidates.size > 60) throw new Error("Unexpected candidate volume");
   const parsed = [];
   const successfulSources = [];
-  const warnings = [];
   for (const item of candidates.values()) {
-    const known =
-      previous?.events.filter(
-        (event) => canonicalSource(event.sourceUrl) === item.url,
-      ) ?? [];
+    const known = prior.filter(
+      (event) => canonicalSource(event.sourceUrl) === item.url,
+    );
     if (
       !disabledSources.has(item.url) &&
       known.length &&
@@ -173,12 +191,18 @@ async function collectDrops({
     await pause();
     try {
       parsed.push(
-        ...parseArticle(
-          await fetchText(`${item.url}/filter-account-type/staff`),
-          item.url,
-          item.publishedAt,
-          rules,
-        ),
+        ...(communitySource.test(item.url)
+          ? parseCommunityArticle(
+              await readCommunity(item.url, fetchText),
+              item.url,
+              rules,
+            )
+          : parseArticle(
+              await fetchText(`${item.url}/filter-account-type/staff`),
+              item.url,
+              item.publishedAt,
+              rules,
+            )),
       );
       successfulSources.push(item.url);
     } catch (error) {
@@ -190,7 +214,7 @@ async function collectDrops({
       warnings.push(`${item.url}: ${error.message}`);
     }
   }
-  if (warnings.length && !successfulSources.length && !previous?.events.length)
+  if (warnings.length && !successfulSources.length && !prior.length)
     throw new Error(`No validated promotions: ${warnings.join("; ")}`);
   return {
     feed: mergePromotions(previous, parsed, overrides, now, successfulSources),
@@ -249,7 +273,7 @@ async function main() {
       ? resolve(option("--previous"))
       : output,
   });
-  console.log(`Validated ${feed.events.length} events -> ${output}`);
+  console.log(`Validated ${allDrops(feed).length} events -> ${output}`);
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY)
     await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);

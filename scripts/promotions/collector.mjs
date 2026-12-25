@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { parse } from "node-html-parser";
+import { communityRanges, communitySections } from "./community.mjs";
 import gameRules from "./game-rules.json" with { type: "json" };
 import {
+  communitySource,
+  allDrops,
+  splitDrops,
   isTwitchWatchUrl,
   parsePromotionFeed,
   scheduleKey,
@@ -12,6 +16,7 @@ const candidate = /\btwitch\s+drops?\b/i;
 const text = (html) =>
   parse(`<div>${html.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")}</div>`).text;
 export function canonicalSource(url) {
+  if (communitySource.test(url)) return url;
   const match =
     /^https:\/\/www\.pathofexile\.com\/forum\/view-thread\/(\d+)(?:\/filter-account-type\/staff)?$/.exec(
       url,
@@ -98,6 +103,8 @@ function offsetMinutes(zone, instant) {
 }
 
 function calendarTime(value, reference, fallbackZone) {
+  const iso = /^\s*(\d{4}-\d\d-\d\dT\S+)/.exec(value)?.[1];
+  if (iso && isUtcInstant(iso)) return new Date(iso).toISOString();
   const match = datePattern.exec(value);
   if (!match) throw new Error("Missing explicit date");
   const [
@@ -183,14 +190,16 @@ export function compileGameRules(value) {
 
 const defaultGameRules = compileGameRules(gameRules);
 
-function twitchGames(section, rules) {
+function twitchGames(section, rules, community) {
   const rule = rules.find((entry) => entry.matches(section));
   return rule
     ? { games: rule.games, unknown: false }
-    : { games: ["poe1", "poe2"], unknown: true };
+    : community
+      ? { games: ["poe2"], unknown: false }
+      : { games: ["poe1", "poe2"], unknown: true };
 }
 
-function markWatchLinks(content) {
+function markWatchLinks(content, community) {
   const links = [];
   for (const anchor of content.querySelectorAll("a[href]")) {
     const href = anchor.getAttribute("href");
@@ -207,7 +216,11 @@ function markWatchLinks(content) {
       !/^\/(?:directory|drops|settings|login|signup|subscriptions|wallet|inventory|dashboard)\/?$/i.test(
         url.pathname,
       ) &&
-      /twitch\.tv\/|stream|broadcast|watch|live/i.test(anchor.text);
+      (/twitch\.tv\/|stream|broadcast|watch|live/i.test(anchor.text) ||
+        (community &&
+          /\b(?:tune in to|watch(?:ing)?)\s*$/i.test(
+            anchor.previousSibling?.text ?? "",
+          )));
     if (!category && !channel) continue;
     anchor.insertAdjacentHTML("afterend", ` @@TwitchLink${links.length}@@`);
     links.push({ url: href, category });
@@ -287,12 +300,57 @@ export function parseArticle(
       }
     }
   }
+  return parseDrops(content, sourceUrl, sourcePublishedAt, rules, zone);
+}
+
+export function parseCommunityArticle(
+  article,
+  sourceUrl,
+  rules = defaultGameRules,
+) {
+  if (!communitySource.test(sourceUrl)) throw new Error("Invalid PoE 2 source");
+  return parseDrops(
+    parse(article.html),
+    sourceUrl,
+    article.publishedAt,
+    rules,
+    undefined,
+    article,
+  );
+}
+
+function* forumSections(chunks) {
+  let excluded = false;
+  let heading = "drops";
+  for (const chunk of chunks) {
+    const title = /^\s*@@[1-6]:([^\n]+)/
+      .exec(chunk)?.[1]
+      ?.replace(/ @@TwitchLink\d+@@/g, "");
+    if (title) {
+      heading = title;
+      if (/support a streamer|discord|quest|how do|faq/i.test(title))
+        excluded = true;
+      else if (/twitch|drops?|week\s*\d/i.test(title)) excluded = false;
+    }
+    if (!excluded) yield { heading, chunk, context: chunk };
+  }
+}
+
+function parseDrops(
+  content,
+  sourceUrl,
+  sourcePublishedAt,
+  rules,
+  zone,
+  article,
+) {
+  const community = article !== undefined;
   const published = sourcePublishedAt ?? Date.now();
   for (const node of content.querySelectorAll(
     ".forum-faq, .forum-faq-show-all, script, style",
   ))
     node.remove();
-  const watchLinks = markWatchLinks(content);
+  const watchLinks = markWatchLinks(content, community);
   const body = text(
     content.innerHTML
       .replace(
@@ -301,7 +359,7 @@ export function parseArticle(
       )
       .replace(/<br\s*\/?>/gi, "\n"),
   );
-  const thread = /\d+$/.exec(sourceUrl)[0];
+  const thread = (community ? "community-" : "") + /\d+$/.exec(sourceUrl)[0];
   const events = [];
   let validatedDrops = 0;
   const add = (
@@ -339,7 +397,7 @@ export function parseArticle(
     parsePromotionFeed({
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
-      events: [candidate],
+      ...splitDrops([candidate]),
     });
     validatedDrops++;
     const { games } = classification;
@@ -352,59 +410,68 @@ export function parseArticle(
     }
   };
 
-  if (/twitch\s+drops?/i.test(body)) {
-    // Keep section headings so Support-a-Streamer and quest ranges cannot become drops.
+  if (
+    candidate.test(body) ||
+    candidate.test(article?.title) ||
+    candidate.test(article?.leadIn)
+  ) {
     const chunks = body.split(/(?=\n@@[1-6]:)/);
-    let excluded = false;
-    let heading = "drops";
-    for (const chunk of chunks) {
-      const title = /^\s*@@[1-6]:([^\n]+)/
-        .exec(chunk)?.[1]
-        ?.replace(/ @@TwitchLink\d+@@/g, "");
-      if (title) {
-        heading = title;
-        if (/support a streamer|discord|quest|how do|faq/i.test(title))
-          excluded = true;
-        else if (/twitch|drops?|week\s*\d/i.test(title)) excluded = false;
+    const sections = community
+      ? communitySections(chunks, article)
+      : forumSections(chunks);
+    const counts = new Map();
+    for (const { heading, chunk, context } of sections) {
+      const displayTitle = twitchDisplayTitle(heading, chunk, body);
+      const name =
+        community && displayTitle === "트위치 드롭스"
+          ? twitchDisplayTitle(article.title, chunk, body)
+          : displayTitle;
+      const seen = new Set();
+      const recordRange = (startsAt, endsAt, labelled = false) => {
+        const period = startsAt + "/" + endsAt;
+        // Forum IDs count every labelled pair, even if a period is repeated.
+        if (community) {
+          if (seen.has(period)) return;
+          seen.add(period);
+        }
+        const key = heading.toLowerCase().trim();
+        const index = counts.get(key) ?? 0;
+        counts.set(key, index + 1);
+        add(
+          "twitch-drops",
+          twitchGames(context, rules, community),
+          startsAt,
+          endsAt,
+          community || labelled ? heading + ":" + index : heading,
+          twitchWatchUrl(chunk, watchLinks) ??
+            twitchWatchUrl(context, watchLinks),
+          "exact",
+          name,
+        );
+      };
+      const labelled = community
+        ? communityRanges(chunk)
+        : [
+            ...chunk.matchAll(
+              /Start Time:\s*([^\n]+)[\s\S]*?End Time:\s*([^\n]+)/gi,
+            ),
+          ].map(([, start, end]) => [start, end]);
+      for (const [start, end] of labelled) {
+        const starts = calendarTime(start, published, zone);
+        recordRange(starts, calendarTime(end, starts, zone), true);
       }
-      if (excluded) continue;
-      const labelled = [
+      if (!community && labelled.length) continue;
+      const ranges = [
         ...chunk.matchAll(
-          /Start Time:\s*([^\n]+)[\s\S]*?End Time:\s*([^\n]+)/gi,
+          /Drops?\s+will\s+be\s+enabled\s+from\s+(.+?)\s+until\s+([^\n]+?)(?=\bDrops?\s+will\s+be\s+enabled\s+from\s+|\n|$)/gi,
         ),
       ];
-      for (const [index, match] of labelled.entries()) {
-        const starts = calendarTime(match[1], published, zone);
-        add(
-          "twitch-drops",
-          twitchGames(chunk, rules),
-          starts,
-          calendarTime(match[2], starts, zone),
-          `${heading}:${index}`,
-          twitchWatchUrl(chunk, watchLinks),
-          "exact",
-          twitchDisplayTitle(heading, chunk, body),
-        );
+      for (const [, start, end] of ranges) {
+        const starts = calendarTime(start, published, zone);
+        recordRange(starts, calendarTime(end, starts, zone));
+        if (!community) break;
       }
-      if (labelled.length) continue;
-      const range =
-        /Drops?\s+will\s+be\s+enabled\s+from\s+(.+?)\s+until\s+([^\n]+)/i.exec(
-          chunk,
-        );
-      if (range) {
-        const starts = calendarTime(range[1], published, zone);
-        add(
-          "twitch-drops",
-          twitchGames(chunk, rules),
-          starts,
-          calendarTime(range[2], starts, zone),
-          heading,
-          twitchWatchUrl(chunk, watchLinks),
-          "exact",
-          twitchDisplayTitle(heading, chunk, body),
-        );
-        continue;
-      }
+      if (!community && ranges.length) continue;
       const duration =
         /Twitch Drops?\s+will\s+be\s+available\s+for\s+(\d+)\s+hours/i.exec(
           chunk,
@@ -413,26 +480,22 @@ export function parseArticle(
       if (duration && ending && +duration[1] <= 168) {
         // These posts supply an explicit local date with UTC offset after "or".
         const end = calendarTime(ending[1], published, zone);
-        add(
-          "twitch-drops",
-          twitchGames(chunk, rules),
+        recordRange(
           new Date(Date.parse(end) - +duration[1] * 3600_000).toISOString(),
           end,
-          heading,
-          twitchWatchUrl(chunk, watchLinks),
-          "exact",
-          twitchDisplayTitle(heading, chunk, body),
         );
       }
     }
     if (!validatedDrops) throw new Error("No supported Twitch date range");
   }
   if (!validatedDrops) throw new Error("No supported promotion");
-  return parsePromotionFeed({
-    schemaVersion: 1,
-    generatedAt: new Date().toISOString(),
-    events,
-  }).events;
+  return allDrops(
+    parsePromotionFeed({
+      schemaVersion: 1,
+      generatedAt: new Date().toISOString(),
+      ...splitDrops(events),
+    }),
+  );
 }
 
 export function mergePromotions(
@@ -450,24 +513,34 @@ export function mergePromotions(
   )
     throw new Error("Invalid overrides");
   const validate = (events) =>
-    parsePromotionFeed({
-      schemaVersion: 1,
-      generatedAt: now.toISOString(),
-      events,
-    }).events;
+    allDrops(
+      parsePromotionFeed({
+        schemaVersion: 1,
+        generatedAt: now.toISOString(),
+        ...splitDrops(events),
+      }),
+    );
   parsed = validate(parsed);
   const manual = validate(overrides.events);
   if (manual.some((event) => event.precision !== "manual"))
     throw new Error("Overrides require manual precision");
-  const old = previous ? parsePromotionFeed(previous).events : [];
-  const preferred = (event, earlier) =>
-    !earlier ||
-    event.precision === "manual" ||
-    (earlier.precision !== "manual" &&
+  const old = previous ? allDrops(parsePromotionFeed(previous)) : [];
+  const preferred = (event, earlier) => {
+    if (!earlier || event.precision === "manual") return true;
+    if (earlier.precision === "manual") return false;
+    // Identical cross-posts should stay visible to older readers.
+    if (
+      communitySource.test(event.sourceUrl) !==
+      communitySource.test(earlier.sourceUrl)
+    )
+      return !communitySource.test(event.sourceUrl);
+    return (
       event.sourcePublishedAt !== undefined &&
       (earlier.sourcePublishedAt === undefined ||
         Date.parse(event.sourcePublishedAt) >
-          Date.parse(earlier.sourcePublishedAt)));
+          Date.parse(earlier.sourcePublishedAt))
+    );
+  };
   const byId = new Map(old.map((event) => [event.id, event]));
   // A successfully reparsed source replaces all its sections (including deleted weeks).
   for (const source of new Set([
@@ -516,9 +589,11 @@ export function mergePromotions(
   return parsePromotionFeed({
     schemaVersion: 1,
     generatedAt: now.toISOString(),
-    events: result
-      .filter((event) => event.kind === "twitch-drops")
-      .filter((event) => Date.parse(event.endsAt) > now.getTime())
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    ...splitDrops(
+      result
+        .filter((event) => event.kind === "twitch-drops")
+        .filter((event) => Date.parse(event.endsAt) > now.getTime())
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    ),
   });
 }
