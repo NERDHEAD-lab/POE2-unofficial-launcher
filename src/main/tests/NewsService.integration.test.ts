@@ -1,74 +1,53 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+// @vitest-environment node
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 
-import { NewsService } from "../services/NewsService";
+import { build } from "vite";
+import { afterAll, beforeAll, describe, it } from "vitest";
 
-// Mock electron-store to avoid "projectName" error in Vitest
-vi.mock("electron-store", () => {
-  return {
-    default: class {
-      data: Record<string, unknown> = {};
-      constructor(options: { defaults?: Record<string, unknown> }) {
-        this.data = structuredClone(options.defaults || {});
-      }
-      get store() {
-        return structuredClone(this.data);
-      }
-      get(key: string) {
-        return this.data[key];
-      }
-      set(key: string, value: unknown) {
-        this.data[key] = value;
-      }
-    },
-  };
-});
+import { NEWS_REFRESH_SOURCES } from "../../shared/news-config";
 
-// Integration test for live crawling
+// Community lists need a real WebContentsView. Running the production service
+// in an empty profile also prevents an old disk cache from passing a live test.
 describe("NewsService Integration (Live)", () => {
-  let service: NewsService;
+  const electron = createRequire(import.meta.url)("electron") as string;
+  let dir: string;
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "poe2-news-live-"));
+    await build({
+      configFile: false,
+      publicDir: false,
+      logLevel: "error",
+      define: { __APP_AUTHOR_EMAIL__: JSON.stringify("test@example.com") },
+      ssr: { noExternal: true, external: ["electron"] },
+      build: {
+        ssr: "src/main/tests/news-live-electron.ts",
+        outDir: dir,
+        rolldownOptions: { output: { entryFileNames: "live.mjs" } },
+      },
+    });
+  }, 20_000);
 
-  beforeEach(() => {
-    service = new NewsService();
+  afterAll(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  const testConfigs = [
-    { game: "POE2", service: "GGG", category: "notice" },
-    { game: "POE2", service: "GGG", category: "patch-notes" },
-    { game: "POE2", service: "Kakao Games", category: "notice" },
-    { game: "POE2", service: "Kakao Games", category: "patch-notes" },
-    { game: "POE1", service: "GGG", category: "notice" },
-    { game: "POE1", service: "GGG", category: "patch-notes" },
-    { game: "POE1", service: "Kakao Games", category: "notice" },
-    { game: "POE1", service: "Kakao Games", category: "patch-notes" },
-  ] as const;
-
-  testConfigs.forEach(({ game, service: srv, category }) => {
-    it(`should fetch live news for ${srv} - ${game} - ${category}`, async () => {
-      const items = await service.fetchNewsList(game, srv, category);
-
-      console.log(
-        `[Test] Fetched ${items.length} items for ${srv} ${game} ${category}`,
+  for (const [index, source] of NEWS_REFRESH_SOURCES.entries()) {
+    if (source.game === "POE1" && source.category === "events") continue;
+    it(`reads ${source.service} ${source.game} ${source.category} and the first article`, async () => {
+      await promisify(execFile)(
+        electron,
+        [
+          "--user-data-dir=" + join(dir, String(index)),
+          join(dir, "live.mjs"),
+          String(index),
+        ],
+        { windowsHide: true, timeout: 65_000 },
       );
-
-      // We expect at least some items on actual forum pages
-      expect(items.length).toBeGreaterThan(0);
-
-      const firstItem = items[0];
-      expect(firstItem.title).toBeTruthy();
-      expect(firstItem.link).toContain("http");
-      expect(firstItem.id).toBeTruthy();
-
-      // Test content fetching for the first item
-      const content = await service.fetchNewsContent(
-        { game, service: srv, category },
-        firstItem.id,
-      );
-      expect(content).not.toContain("내용을 불러올 수 없습니다");
-      expect(content).not.toContain("실패했습니다");
-      expect(
-        content.length,
-        `[Test] ${srv} ${game} ${category} content[${content}] is less than 50. link: ${firstItem.link}`,
-      ).toBeGreaterThan(50);
-    }, 20000); // 20s timeout per live test
-  });
+    }, 70_000);
+  }
 });

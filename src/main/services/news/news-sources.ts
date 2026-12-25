@@ -283,7 +283,7 @@ export function parseKakaoLandingEvents(
       source.service,
       "https://poe2.kakaogames.com",
     );
-    if (!article) return [];
+    if (article?.kind !== "community") return [];
     const publishedAt =
       typeof startDttm === "string" ? parseNewsDate(startDttm) : undefined;
     const date =
@@ -301,13 +301,18 @@ export function parseKakaoLandingEvents(
   return { items, next: null };
 }
 
-export function isEventTopic(title: string): boolean {
+export function isEventTopic(title: string, game: Game = "POE1"): boolean {
   const topic =
     /(?:\b(?:twitch|discord|youtube)\s+drops?\b|\bdiscord quest\b|\b(?:race|racing|tournament|gauntlet|giveaway|contest|competition|event|events)\b|이벤트|드롭스|디스코드\s*퀘스트|레이스|대회|시청\s*보상|라이브\s*방송)/i;
   // "Drop rate" and game events in patch/maintenance notices are ordinary news.
   const maintenance =
     /(?:\b(?:scheduled maintenance|server maintenance|patch notes)\b|점검|패치\s*노트)/i;
-  return topic.test(title) && !maintenance.test(title);
+  const communityCampaign =
+    /(?:\brefer a friend\b|친구\s*초대\s*캠페인|콘테스트|Discord\s*퀘스트|PC방\s*공짜\s*오픈런)/i;
+  return (
+    !maintenance.test(title) &&
+    (topic.test(title) || (game === "POE2" && communityCampaign.test(title)))
+  );
 }
 
 // Kakao's shared event board starts its POE2 launch events on this date
@@ -353,14 +358,6 @@ export function forumArticleBody(html: string): HTMLElement[] {
     root.querySelector(".newsPost .content") ??
     root.querySelector(".content-container .content");
   return content ? [content] : root.querySelectorAll(".lbox-container");
-}
-
-export function forumArticlePublication(html: string): number | undefined {
-  const date = parse(html)
-    .querySelector("tr.newsPost.newsPostInfo .posted-by > span.post_date")
-    ?.text.trim()
-    .replace(/^,\s*/, "");
-  return date ? parseNewsDate(date) : undefined;
 }
 
 export function prepareArticleHtml(parts: HTMLElement[], url: string): string {

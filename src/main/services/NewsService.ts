@@ -26,7 +26,6 @@ import {
   boardHasMore,
   copyNewsBoard,
   fillNewsBoard,
-  FORWARDED_FORUM_POSTS,
   openNewsBoard,
   publishedBoardItems,
   retainNewsBoardPages,
@@ -44,7 +43,6 @@ import {
   eventGames,
   sharedEventGames,
   forumArticleBody,
-  forumArticlePublication,
   isEventTopic,
   parseArticleLink,
   parseCommunityPage,
@@ -198,6 +196,7 @@ export class NewsService {
   private manualRefresh?: Promise<boolean>;
   private selectionTimer?: ReturnType<typeof setTimeout>;
   private lastFailedAt = new Map<string, number>();
+  private readonly retiredBoards = new Set<string>();
   private boards = new Map<string, NewsBoard>();
   private boardRevisions = new Map<string, number>();
   private extensions = new Map<string, Promise<boolean>>();
@@ -253,6 +252,15 @@ export class NewsService {
     const items = this.store.get("items") || {};
     const legacy = new Set(this.store.get("lastReadIds") || []);
     for (const source of NEWS_REFRESH_SOURCES) {
+      // A recently checked forum cache still needs a first community refresh.
+      if (
+        source.game === "POE2" &&
+        items[boardKey(source)]?.some(
+          (item) =>
+            parseArticleLink(item.link, source.service)?.kind !== "community",
+        )
+      )
+        this.retiredBoards.add(boardKey(source));
       for (const key of this.legacyReadKeys(
         source,
         items,
@@ -383,7 +391,7 @@ export class NewsService {
     service: NewsSource["service"],
   ): NewsViewSnapshot {
     const items = this.store.get("items") || {};
-    const lastUpdated = this.store.get("lastUpdatedAt") || {};
+    const lastUpdated = this.currentUpdates();
     return {
       game,
       service,
@@ -538,16 +546,8 @@ export class NewsService {
 
   private wasRead(source: NewsSource, id: string): boolean {
     const key = boardKey(source);
-    const has = (identity: string) =>
-      this.explicitReads.has(readKey(key, identity)) ||
-      this.baselineRead.has(readKey(key, identity));
-    return (
-      has(id) ||
-      Object.entries(FORWARDED_FORUM_POSTS).some(
-        ([thread, post]) =>
-          (post === id && has(thread)) || (thread === id && has(post)),
-      )
-    );
+    const identity = readKey(key, id);
+    return this.explicitReads.has(identity) || this.baselineRead.has(identity);
   }
 
   async refreshDue(context?: Partial<NewsRefreshContext>): Promise<boolean> {
@@ -642,9 +642,17 @@ export class NewsService {
     return this.manualRefresh;
   }
 
+  private currentUpdates() {
+    const updates = this.store.get("lastUpdatedAt") || {};
+    if (!this.retiredBoards.size) return updates;
+    const valid = { ...updates };
+    for (const key of this.retiredBoards) delete valid[key];
+    return valid;
+  }
+
   private isRefreshDue(key: string): boolean {
     const lastAttempt = Math.max(
-      this.store.get("lastUpdatedAt")?.[key] ?? -Infinity,
+      this.getLastUpdatedAt(key) ?? -Infinity,
       this.lastFailedAt.get(key) ?? -Infinity,
     );
     return Date.now() - lastAttempt >= NEWS_REFRESH_INTERVAL;
@@ -666,7 +674,7 @@ export class NewsService {
   }
 
   private nextRefreshAt(selection: NewsSelection): number {
-    const lastUpdatedAt = this.store.get("lastUpdatedAt") || {};
+    const lastUpdatedAt = this.currentUpdates();
     const times = NEWS_BOARD_CATEGORIES.map((category) => {
       const key = boardKey({ ...selection, category });
       return Math.max(lastUpdatedAt[key] ?? 0, this.lastFailedAt.get(key) ?? 0);
@@ -920,6 +928,7 @@ export class NewsService {
           ...this.store.get("lastUpdatedAt"),
           [key]: Date.now(),
         });
+        this.retiredBoards.delete(key);
         this.lastFailedAt.delete(key);
         return { changed, observation };
       }
@@ -1125,6 +1134,12 @@ export class NewsService {
           new Set(this.store.get("lastReadIds") || []),
         ),
       );
+      // Once the last forum row is replaced, a restart cannot detect its stale timestamp.
+      if (this.retiredBoards.has(key)) {
+        const times = { ...this.store.get("lastUpdatedAt") };
+        delete times[key];
+        this.store.set("lastUpdatedAt", times);
+      }
       const next = { ...previous, [key]: items };
       this.store.set("items", next);
       this.collectOldContents(next);
@@ -1259,7 +1274,10 @@ export class NewsService {
       if (feed.filter === "event-topic")
         page.items = page.items.filter(({ title }) => {
           const games = eventGames(title);
-          return isEventTopic(title) && (!games.size || games.has(source.game));
+          return (
+            isEventTopic(title, source.game) &&
+            (!games.size || games.has(source.game))
+          );
         });
       else
         Object.assign(
@@ -1326,14 +1344,14 @@ export class NewsService {
 
   getLastUpdatedAt(source: NewsSource | string): number | null {
     return (
-      this.store.get("lastUpdatedAt")?.[
+      this.currentUpdates()[
         typeof source === "string" ? source : boardKey(source)
       ] ?? null
     );
   }
 
   getLatestUpdatedAt(): number | null {
-    const updated = this.store.get("lastUpdatedAt") || {};
+    const updated = this.currentUpdates();
     const times = NEWS_REFRESH_SOURCES.flatMap((source) => {
       const value = updated[boardKey(source)];
       return typeof value === "number" && Number.isFinite(value) ? [value] : [];
@@ -1454,6 +1472,7 @@ export class NewsService {
   ): NewsItem[] {
     return (items[boardKey(source)] || []).flatMap((item) => {
       const article = parseArticleLink(item.link, source.service);
+      if (source.game === "POE2" && article?.kind !== "community") return [];
       if (article) {
         return [
           {
@@ -1568,22 +1587,16 @@ export class NewsService {
     item: NewsItem,
   ): Promise<number | "missing" | undefined> {
     const article = parseArticleLink(item.link, source.service);
-    if (!article || article.id !== item.id) return undefined;
+    if (article?.kind !== "community" || article.id !== item.id)
+      return undefined;
     try {
-      if (article.kind === "community") {
-        return (
-          await this.readCommunityArticle(
-            article.id,
-            article.url.href,
-            source.service,
-          )
-        ).publishedAt;
-      }
-      const { body } = await this.fetchWithRetry(
-        article.url.href,
-        (target) => parseArticleLink(target, source.service)?.id === article.id,
-      );
-      return forumArticlePublication(body);
+      return (
+        await this.readCommunityArticle(
+          article.id,
+          article.url.href,
+          source.service,
+        )
+      ).publishedAt;
     } catch (error) {
       return error instanceof NewsNotFoundError ? "missing" : undefined;
     }

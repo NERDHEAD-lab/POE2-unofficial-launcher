@@ -53,6 +53,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("recognizes community author pins but ignores icons inside post content", async () => {
+  const url = "https://poe2.kakaogames.com/community/patch-notes/new";
+  const row = (id: number, author: string, body = "", extra = "") => `
+    <div class="feed-item feed__post ${extra}"><a class="default-feed" href="/community/post/${id}">
+      <div class="feed-author default-feed__author">${author}<span title="2026년 12월 17일 오전 10:21:12"></span></div>
+      <div class="default-feed__title">Patch ${id}</div><div class="user-content">${body}</div>
+    </a></div>`;
+  const icon = '<svg class="poe-icon feed-author__pin"></svg>';
+  document.body.innerHTML = `<div class="feed">${row(12991, icon)}${row(15423, "", icon)}${row(12964, "", "", "feed-item--sticky")}</div>`;
+  const { rows, next } = await communityReader.list(url, 0);
+  expect(rows.map(({ title, pinned }) => [title, pinned])).toEqual([
+    ["Patch 12991", true],
+    ["Patch 15423", false],
+    ["Patch 12964", true],
+  ]);
+  expect(next).toBeNull();
+});
+
 it.each([
   missing,
   "The resource you are looking for does not exist or has been removed.",
@@ -72,16 +90,17 @@ it("continues loading on a temporary error and accepts a post quoting the missin
   document.body.innerHTML = errorPage("잠시 후 다시 시도해 주세요.");
   const result = communityReader.article(url, "Kakao Games");
   await vi.advanceTimersByTimeAsync(200);
-  document.body.innerHTML = `<main class="poe2-community"><div class="post"><div class="user-content"><p class="error-section__content">${missing}</p></div></div></main>`;
+  document.body.innerHTML = `<main class="poe2-community"><div class="post"><div class="user-content"><p class="error-section__content">${missing}</p></div><div class="author-footer"><div class="author-footer__author"><span title="2026년 12월 12일 오후 1:23:00"></span></div></div></div></main>`;
   await vi.advanceTimersByTimeAsync(200);
   await expect(result).resolves.toMatchObject({
     html: expect.stringContaining(missing),
+    publishedAt: new Date(2026, 11, 12, 13, 23).getTime(),
   });
 });
 
 const post = (comments: string) =>
   `<main><div class="post"><div class="patch-notes"><div class="user-content patch-notes__content"><p>통합 안내</p></div></div>
-    <div class="author-footer"><div class="author-footer__author"><span title="2026년 12월 17일 오전 10:21:12"></span></div></div>
+    <div class="patch-notes-footer"><div class="patch-notes-footer__author"><span title="2026년 12월 17일 오전 10:21:12"></span></div></div>
     <div class="post__locked"></div><div class="comment-list" id="comments">${comments}</div></div></main>`;
 
 const reply = (content: string, staff = true) =>

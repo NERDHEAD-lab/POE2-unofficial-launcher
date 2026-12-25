@@ -543,17 +543,7 @@ describe("scheduled news and Windows keyword notifications", () => {
       const path = new URL(String(url)).pathname;
       if (path.endsWith("poe2EaLandingPage"))
         return Response.json({ news: cards });
-      if (path.endsWith("/3999106")) {
-        return new Response(
-          '<table class="forumTable forumPostListTable"><tr class="newsPost"><td>' +
-            '<time datetime="2030-01-01T00:00:00Z">Event time</time></td></tr></table>' +
-            '<tr class="newsPost newsPostInfo"><td colspan="2"><div class="posted-by">' +
-            '<a class="posted-by-link">글 작성자:</a><br>' +
-            '<span class="post_date">, ' +
-            new Date(startTime + 2000).toISOString() +
-            "</span></div></td></tr>",
-        );
-      }
+
       return forum();
     });
     await start();
@@ -577,11 +567,11 @@ describe("scheduled news and Windows keyword notifications", () => {
       fixture.show.mock.calls
         .map(([notice]) => notice.body.split("\n")[0])
         .sort(),
-    ).toEqual([
-      "Drops original on the Korean forum",
-      "Twitch Drops also in official news",
-    ]);
+    ).toEqual(["Twitch Drops also in official news"]);
 
+    expect(
+      fetchBoard.mock.calls.some(([url]) => String(url).includes("/forum/")),
+    ).toBe(false);
     publicationReady = true;
     await tick();
     expect(article.mock.calls.map(([url]) => url.split("/").at(-1))).toEqual([
@@ -589,7 +579,7 @@ describe("scheduled news and Windows keyword notifications", () => {
       "1389",
       "1389",
     ]);
-    expect(fixture.show).toHaveBeenCalledTimes(3);
+    expect(fixture.show).toHaveBeenCalledTimes(2);
     expect(fixture.show.mock.calls.at(-1)?.[0].body).toContain(
       "home-only original",
     );
@@ -601,7 +591,7 @@ describe("scheduled news and Windows keyword notifications", () => {
     resetSchedule();
     await start();
     await tick();
-    expect(fixture.show).toHaveBeenCalledTimes(3);
+    expect(fixture.show).toHaveBeenCalledTimes(2);
     expect(article).toHaveBeenCalledTimes(3);
   });
 

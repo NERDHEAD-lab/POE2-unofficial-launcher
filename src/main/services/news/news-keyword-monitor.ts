@@ -3,7 +3,6 @@ import {
   newsKeywordKey,
   type NewsKeywordPreferences,
 } from "../../../shared/news-keywords";
-import { FORWARDED_FORUM_POSTS } from "./news-board";
 
 import type { NewsItem, NewsSource } from "../../../shared/types";
 import type { NewsFeedHead, NewsSelection } from "../NewsService";
@@ -38,8 +37,6 @@ const MAX_SEEN_ARTICLES = 1024;
 const MAX_LANDING_LOOKUPS_PER_POLL = 3;
 const selectionKey = ({ game, service }: NewsSelection) =>
   JSON.stringify([game, service]);
-const articleKey = (item: NewsItem) =>
-  FORWARDED_FORUM_POSTS[item.id] ?? item.id;
 
 class SelectionBaseline {
   primed = new Set<string>();
@@ -169,7 +166,7 @@ export class NewsKeywordMonitor {
       for (const item of items) {
         const date = item.publishedAt;
         if (!/^(?:forum|community):/.test(item.id)) continue;
-        const id = articleKey(item);
+        const id = item.id;
         if (date === undefined || !Number.isFinite(date)) continue;
         newIdentities.add(id);
         official.set(id, item);
@@ -186,7 +183,7 @@ export class NewsKeywordMonitor {
         }
       }
       const identities = new Set(
-        items.filter(({ isSticky }) => !isSticky).map(articleKey),
+        items.filter(({ isSticky }) => !isSticky).map(({ id }) => id),
       );
       this.current.feeds.set(key, {
         newest: latest,
@@ -207,12 +204,12 @@ export class NewsKeywordMonitor {
         ),
         keywords: new Set(this.keywords.keys()),
       };
-      const current = new Set(items.map(articleKey));
+      const current = new Set(items.map(({ id }) => id));
       for (const id of this.current.pendingLanding.keys()) {
         if (!current.has(id)) this.current.pendingLanding.delete(id);
       }
       for (const item of items) {
-        const id = articleKey(item);
+        const id = item.id;
         if (previouslySeen.has(id)) {
           this.current.pendingLanding.delete(id);
           continue;
@@ -269,7 +266,7 @@ export class NewsKeywordMonitor {
     publishedAt: number | "missing" | undefined,
   ): KeywordNewsAlert | undefined {
     lookup.inFlight = false;
-    const id = articleKey(lookup.item);
+    const id = lookup.item.id;
     if (!this.accepts(token) || this.current.pendingLanding.get(id) !== lookup)
       return undefined;
     if (publishedAt === "missing") {
