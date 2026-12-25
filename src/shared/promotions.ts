@@ -56,6 +56,8 @@ export interface PromotionFeed {
   schemaVersion: 1;
   generatedAt: string;
   events: PromotionEvent[];
+  /** Older clients reject the entire feed if a community URL appears in events. */
+  communityDrops?: PromotionEvent[];
   stashSales?: StashSales;
 }
 
@@ -299,6 +301,9 @@ export function isUtcInstant(value: unknown): value is string {
   );
 }
 
+const communitySource =
+  /^https:\/\/pathofexile2\.com\/en\/community\/post\/([1-9]\d*)$/;
+
 function isSourceGroup(
   value: unknown,
   sourceUrl: unknown,
@@ -310,6 +315,12 @@ function isSourceGroup(
     kind !== "twitch-drops"
   )
     return false;
+  const post = communitySource.exec(sourceUrl);
+  if (post)
+    return (
+      /^ggg-community-([1-9]\d*)-twitch-[a-f0-9]{10}$/.exec(value)?.[1] ===
+      post[1]
+    );
   const group = /^ggg-(\d+)-twitch-[a-f0-9]{10}$/.exec(value);
   return (
     !!group &&
@@ -321,76 +332,88 @@ function isSourceGroup(
 
 export function parsePromotionFeed(value: unknown): PromotionFeed {
   const feed = record(value);
+  const communityDrops =
+    feed.communityDrops === undefined ? [] : feed.communityDrops;
   if (
     feed.schemaVersion !== 1 ||
     !isUtcInstant(feed.generatedAt) ||
     !Array.isArray(feed.events) ||
-    feed.events.length > 200
+    !Array.isArray(communityDrops) ||
+    feed.events.length + communityDrops.length > 200
   ) {
     throw new Error("Invalid promotion feed");
   }
   const ids = new Set<string>();
-  const events = feed.events.map((entry): PromotionEvent => {
-    const item = record(entry);
-    const title =
-      item.title === undefined ? undefined : parseEventTitle(item.title);
-    if (
-      typeof item.id !== "string" ||
-      !/^[a-z0-9:-]{1,160}$/.test(item.id) ||
-      ids.has(item.id) ||
-      !["twitch-drops", "stash-sale"].includes(item.kind as string) ||
-      !["poe1", "poe2", "both"].includes(item.game as string) ||
-      (item.kind === "twitch-drops" && item.game === "both") ||
-      (item.gameUnknown !== undefined &&
-        typeof item.gameUnknown !== "boolean") ||
-      (item.sourcePublishedAt !== undefined &&
-        !isUtcInstant(item.sourcePublishedAt)) ||
-      (item.sourceGroupId !== undefined &&
-        !isSourceGroup(item.sourceGroupId, item.sourceUrl, item.kind)) ||
-      (item.watchUrl !== undefined &&
-        (item.kind !== "twitch-drops" || !isTwitchWatchUrl(item.watchUrl))) ||
-      !["exact", "derived-start", "manual"].includes(
-        item.precision as string,
-      ) ||
-      !isUtcInstant(item.startsAt) ||
-      !isUtcInstant(item.endsAt) ||
-      Date.parse(item.endsAt) <= Date.parse(item.startsAt) ||
-      Date.parse(item.endsAt) - Date.parse(item.startsAt) > 90 * 86400_000 ||
-      typeof item.sourceUrl !== "string" ||
-      !/^https:\/\/www\.pathofexile\.com\/forum\/view-thread\/\d+(?:\/filter-account-type\/staff)?$/.test(
-        item.sourceUrl,
-      )
-    ) {
-      throw new Error("Invalid promotion event");
-    }
-    ids.add(item.id);
-    return {
-      id: item.id,
-      kind: item.kind as PromotionEvent["kind"],
-      game: item.game as PromotionEvent["game"],
-      startsAt: item.startsAt,
-      endsAt: item.endsAt,
-      sourceUrl: item.sourceUrl,
-      ...(item.sourceGroupId === undefined
-        ? {}
-        : { sourceGroupId: item.sourceGroupId as string }),
-      ...(item.sourcePublishedAt === undefined
-        ? {}
-        : { sourcePublishedAt: item.sourcePublishedAt as string }),
-      ...(title === undefined ? {} : { title }),
-      ...(item.gameUnknown === undefined
-        ? {}
-        : { gameUnknown: item.gameUnknown as boolean }),
-      ...(item.watchUrl === undefined
-        ? {}
-        : { watchUrl: item.watchUrl as string }),
-      precision: item.precision as PromotionEvent["precision"],
-    };
-  });
+  const legacy = feed.events;
+  const events = [...legacy, ...communityDrops].map(
+    (entry, index): PromotionEvent => {
+      const item = record(entry);
+      const community = index >= legacy.length;
+      const title =
+        item.title === undefined ? undefined : parseEventTitle(item.title);
+      if (
+        typeof item.id !== "string" ||
+        !/^[a-z0-9:-]{1,160}$/.test(item.id) ||
+        ids.has(item.id) ||
+        !["twitch-drops", "stash-sale"].includes(item.kind as string) ||
+        !["poe1", "poe2", "both"].includes(item.game as string) ||
+        (item.kind === "twitch-drops" && item.game === "both") ||
+        (item.gameUnknown !== undefined &&
+          typeof item.gameUnknown !== "boolean") ||
+        (item.sourcePublishedAt !== undefined &&
+          !isUtcInstant(item.sourcePublishedAt)) ||
+        ((community || item.sourceGroupId !== undefined) &&
+          !isSourceGroup(item.sourceGroupId, item.sourceUrl, item.kind)) ||
+        (item.watchUrl !== undefined &&
+          (item.kind !== "twitch-drops" || !isTwitchWatchUrl(item.watchUrl))) ||
+        !["exact", "derived-start", "manual"].includes(
+          item.precision as string,
+        ) ||
+        !isUtcInstant(item.startsAt) ||
+        !isUtcInstant(item.endsAt) ||
+        Date.parse(item.endsAt) <= Date.parse(item.startsAt) ||
+        Date.parse(item.endsAt) - Date.parse(item.startsAt) > 90 * 86400_000 ||
+        typeof item.sourceUrl !== "string" ||
+        (community
+          ? !communitySource.test(item.sourceUrl)
+          : !/^https:\/\/www\.pathofexile\.com\/forum\/view-thread\/\d+(?:\/filter-account-type\/staff)?$/.test(
+              item.sourceUrl,
+            ))
+      ) {
+        throw new Error("Invalid promotion event");
+      }
+      ids.add(item.id);
+      return {
+        id: item.id,
+        kind: item.kind as PromotionEvent["kind"],
+        game: item.game as PromotionEvent["game"],
+        startsAt: item.startsAt,
+        endsAt: item.endsAt,
+        sourceUrl: item.sourceUrl,
+        ...(item.sourceGroupId === undefined
+          ? {}
+          : { sourceGroupId: item.sourceGroupId as string }),
+        ...(item.sourcePublishedAt === undefined
+          ? {}
+          : { sourcePublishedAt: item.sourcePublishedAt as string }),
+        ...(title === undefined ? {} : { title }),
+        ...(item.gameUnknown === undefined
+          ? {}
+          : { gameUnknown: item.gameUnknown as boolean }),
+        ...(item.watchUrl === undefined
+          ? {}
+          : { watchUrl: item.watchUrl as string }),
+        precision: item.precision as PromotionEvent["precision"],
+      };
+    },
+  );
   return {
     schemaVersion: 1,
     generatedAt: feed.generatedAt,
-    events,
+    events: events.slice(0, legacy.length),
+    ...(communityDrops.length
+      ? { communityDrops: events.slice(legacy.length) }
+      : {}),
     ...(feed.stashSales === undefined
       ? {}
       : { stashSales: parseStashSales(feed.stashSales, isUtcInstant) }),
@@ -428,7 +451,7 @@ export function getPromotionEvents(
       });
     }
   }
-  return [...feed.events, ...groups.values()];
+  return [...feed.events, ...(feed.communityDrops ?? []), ...groups.values()];
 }
 
 export function promotionMatchesTarget(

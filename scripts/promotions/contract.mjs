@@ -54,6 +54,9 @@ export function isUtcInstant(value) {
   );
 }
 
+export const communitySource =
+  /^https:\/\/pathofexile2\.com\/en\/community\/post\/([1-9]\d*)$/;
+
 function isSourceGroup(value, sourceUrl, kind) {
   if (
     typeof value !== "string" ||
@@ -61,6 +64,12 @@ function isSourceGroup(value, sourceUrl, kind) {
     kind !== "twitch-drops"
   )
     return false;
+  const post = communitySource.exec(sourceUrl);
+  if (post)
+    return (
+      /^ggg-community-([1-9]\d*)-twitch-[a-f0-9]{10}$/.exec(value)?.[1] ===
+      post[1]
+    );
   const group = /^ggg-(\d+)-twitch-[a-f0-9]{10}$/.exec(value);
   return (
     !!group &&
@@ -70,19 +79,37 @@ function isSourceGroup(value, sourceUrl, kind) {
   );
 }
 
+export function allDrops(feed) {
+  return [...feed.events, ...(feed.communityDrops ?? [])];
+}
+
+// Older clients recognize forum URLs only and reject an entire mixed events array.
+export function splitDrops(items) {
+  const events = [],
+    communityDrops = [];
+  for (const item of items)
+    (communitySource.test(item.sourceUrl) ? communityDrops : events).push(item);
+  return { events, ...(communityDrops.length ? { communityDrops } : {}) };
+}
+
 export function parsePromotionFeed(value) {
   const feed = record(value);
+  const communityDrops =
+    feed.communityDrops === undefined ? [] : feed.communityDrops;
   if (
     feed.schemaVersion !== 1 ||
     !isUtcInstant(feed.generatedAt) ||
     !Array.isArray(feed.events) ||
-    feed.events.length > 200
+    !Array.isArray(communityDrops) ||
+    feed.events.length + communityDrops.length > 200
   ) {
     throw new Error("Invalid promotion feed");
   }
   const ids = new Set();
-  const events = feed.events.map((entry) => {
+  const legacy = feed.events;
+  const events = [...legacy, ...communityDrops].map((entry, index) => {
     const item = record(entry);
+    const community = index >= legacy.length;
     const title =
       item.title === undefined ? undefined : parseEventTitle(item.title);
     if (
@@ -96,7 +123,7 @@ export function parsePromotionFeed(value) {
         typeof item.gameUnknown !== "boolean") ||
       (item.sourcePublishedAt !== undefined &&
         !isUtcInstant(item.sourcePublishedAt)) ||
-      (item.sourceGroupId !== undefined &&
+      ((community || item.sourceGroupId !== undefined) &&
         !isSourceGroup(item.sourceGroupId, item.sourceUrl, item.kind)) ||
       (item.watchUrl !== undefined &&
         (item.kind !== "twitch-drops" || !isTwitchWatchUrl(item.watchUrl))) ||
@@ -106,9 +133,11 @@ export function parsePromotionFeed(value) {
       Date.parse(item.endsAt) <= Date.parse(item.startsAt) ||
       Date.parse(item.endsAt) - Date.parse(item.startsAt) > 90 * 86400_000 ||
       typeof item.sourceUrl !== "string" ||
-      !/^https:\/\/www\.pathofexile\.com\/forum\/view-thread\/\d+(?:\/filter-account-type\/staff)?$/.test(
-        item.sourceUrl,
-      )
+      (community
+        ? !communitySource.test(item.sourceUrl)
+        : !/^https:\/\/www\.pathofexile\.com\/forum\/view-thread\/\d+(?:\/filter-account-type\/staff)?$/.test(
+            item.sourceUrl,
+          ))
     )
       throw new Error("Invalid promotion event");
     ids.add(item.id);
@@ -136,7 +165,10 @@ export function parsePromotionFeed(value) {
   return {
     schemaVersion: 1,
     generatedAt: feed.generatedAt,
-    events,
+    events: events.slice(0, legacy.length),
+    ...(communityDrops.length
+      ? { communityDrops: events.slice(legacy.length) }
+      : {}),
     ...("stashSales" in feed
       ? { stashSales: parseStashSales(feed.stashSales) }
       : {}),
