@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.12.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.11.0...1.12.0) (2026-12-25)
+
+
+### Features
+
+* 카카오게임즈 스타터 UAC 우회 설정 안내와 바로가기 추가 ([#383](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/383)) ([245e036](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/245e03651eaa978c9595ac08beb699ab1077bb03))
+* 커뮤니티 게시글 하단에 운영진의 추가 안내 표시 ([#385](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/385)) ([13182ef](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/13182ef9aad9c2271f3246b497ead0527adeed43))
+
+
+### Bug Fixes
+
+* PoE 2 게시판에 이전 포럼 글이 섞이거나 최신 고정글이 누락되는 문제 수정 ([#386](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/386)) ([127e61c](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/127e61c2ac647205dc7164462c03821c94541b7d))
+* PoE 2 전용 게시판에 올라온 트위치 드롭스 일정이 누락되는 문제 수정 ([#387](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/387)) ([cdcfa61](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/cdcfa61c3b1dd2a0de6846d4b17a1c51e22773c5))
+
 ## [1.11.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.10.1...1.11.0) (2026-12-21)
 
 
