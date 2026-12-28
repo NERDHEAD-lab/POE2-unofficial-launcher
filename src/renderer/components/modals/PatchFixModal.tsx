@@ -103,7 +103,7 @@ export const PatchFixModal: React.FC<PatchFixModalProps> = ({
             </div>
           )}
 
-        <div className="patch-body">
+        <div className="patch-fix-body">
           {initialMode === "confirm" && (
             <>
               <p>
@@ -131,7 +131,9 @@ export const PatchFixModal: React.FC<PatchFixModalProps> = ({
                       className={`file-item-bar-layout ${file.status}`}
                     >
                       <div className="file-info-row">
-                        <span className="name">{file.fileName}</span>
+                        <span className="name" title={file.fileName}>
+                          {file.fileName}
+                        </span>
                         <span className="status-text">
                           {file.status === "downloading" && `${file.progress}%`}
                           {file.status === "waiting" && "대기 중"}
@@ -156,18 +158,14 @@ export const PatchFixModal: React.FC<PatchFixModalProps> = ({
           {initialMode === "error" && initialProgress?.error && (
             <div className="error-message">
               <p>{initialProgress.error}</p>
-              <p className="sub-text">
+              <p className="patch-fix-hint">
                 잠시 후 다시 시도하거나 수동으로 해결해주세요.
               </p>
             </div>
           )}
 
           {initialMode === "done" && (
-            <p className="success-message">
-              모든 패치 파일이 정상적으로 복구되었습니다.
-              <br />
-              이제 게임을 실행하실 수 있습니다.
-            </p>
+            <p className="success-message">이제 게임을 실행할 수 있습니다.</p>
           )}
         </div>
 
