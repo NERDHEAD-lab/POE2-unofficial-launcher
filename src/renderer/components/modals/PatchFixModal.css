@@ -58,8 +58,8 @@
 
 .header-progress-info {
   font-size: 12px;
-  color: #888;
-  font-family: monospace;
+  color: #aaa;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Overall Progress Bar (Slim) */
@@ -76,14 +76,29 @@
   transition: width 0.3s ease;
 }
 
-.patch-body {
-  padding: 20px;
+.patch-fix-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 20px 24px;
   color: #ccc;
   font-size: 14px;
   line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   max-height: 400px;
   overflow-y: auto;
   background: #1a1a1a;
+}
+
+.patch-fix-body p {
+  margin: 0;
+}
+
+.patch-fix-body .patch-fix-hint {
+  margin-top: 8px;
+  color: #aaa;
+  font-size: 13px;
 }
 
 /* File Queue List Container */
@@ -91,7 +106,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 10px;
 }
 
 /* File Item Layout (Bar Style) */
@@ -105,6 +119,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   font-size: 13px;
 }
 
@@ -114,13 +129,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 300px;
+  min-width: 0;
 }
 
 .file-info-row .status-text {
-  color: #666;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: #aaa;
   font-size: 12px;
-  font-family: monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .file-progress-bg {
@@ -225,16 +242,16 @@
 }
 
 /* Scrollbar */
-.patch-body::-webkit-scrollbar {
+.patch-fix-body::-webkit-scrollbar {
   width: 6px;
 }
-.patch-body::-webkit-scrollbar-track {
+.patch-fix-body::-webkit-scrollbar-track {
   background: #1a1a1a;
 }
-.patch-body::-webkit-scrollbar-thumb {
+.patch-fix-body::-webkit-scrollbar-thumb {
   background: #444;
   border-radius: 3px;
 }
-.patch-body::-webkit-scrollbar-thumb:hover {
+.patch-fix-body::-webkit-scrollbar-thumb:hover {
   background: #555;
 }
