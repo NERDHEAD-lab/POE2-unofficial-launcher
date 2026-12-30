@@ -26,6 +26,7 @@ export const SwitchItem: React.FC<Props> = ({ item, value, onChange }) => {
     <div className="setting-control switch-control">
       <label className="toggle-switch-wrapper">
         <SwitchInput
+          aria-label={item.label}
           checked={value}
           onChange={(e) => onChange(item.id, e.target.checked)}
           disabled={item.disabled}

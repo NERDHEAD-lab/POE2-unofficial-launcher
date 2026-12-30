@@ -104,6 +104,7 @@ export interface AppConfig {
   aggressivePatchMode: boolean;
   skipDaumGameStarterUac: boolean;
   hideUacBypassSuggestion: boolean;
+  hardwareAcceleration: boolean;
   autoResolution: boolean;
   resolutionMode: "1440x960" | "1080x720" | "fullscreen";
   // Account Caching

@@ -217,6 +217,11 @@ import type {
 import type { GameVersionContext, RemoteWebRootPayload } from "../shared/types";
 import type { TwitchRewardService } from "./services/TwitchRewardService";
 
+// Electron only accepts this preference before app readiness.
+if (getConfig("hardwareAcceleration") === false) {
+  app.disableHardwareAcceleration();
+}
+
 // Set App Name explicitly for Windows Branding
 // Dynamically set in broadcastTitleUpdate
 // app.setName("POE2 Unofficial Launcher");
@@ -2534,33 +2539,11 @@ const mainEventHandlers = [
     targetEvent: EventType.CONFIG_CHANGE,
     condition: (event: ConfigChangeEvent) =>
       event.payload.key === "autoResolution" ||
-      event.payload.key === "resolutionMode",
-    handle: async (event: ConfigChangeEvent, context: AppContext) => {
-      // Typed
-      const { mainWindow } = context;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        const config = getConfig() as AppConfig;
-        logger.log(
-          `[Main] Display Config Changed: ${event.payload.key} -> ${event.payload.newValue}`,
-        );
-        const changed = applyResolutionRules(mainWindow, config, (mode) => {
-          // Sync back to config if auto-resolution is ON and mode changed
-          if (config.autoResolution && config.resolutionMode !== mode) {
-            logger.log(`[Main] Syncing auto-determined resolution: ${mode}`);
-            setConfigWithEvent("resolutionMode", mode);
-            // Optional: Emit event to sync UI (Renderer needs to know to update the select box value)
-            eventBus.emit(EventType.CONFIG_CHANGE, context, {
-              key: "resolutionMode",
-              oldValue: config.resolutionMode,
-              newValue: mode,
-            });
-          }
-        });
-        if (changed) {
-          eventBus.emit(EventType.UPDATE_WINDOW_TITLE, context, undefined);
-        }
-        syncDebugWindow("ConfigChange");
-      }
+      // In auto mode, resolutionMode reports the result of a resize.
+      (event.payload.key === "resolutionMode" &&
+        getConfig("autoResolution") === false),
+    handle: async (_event: ConfigChangeEvent, context: AppContext) => {
+      applyIntelligentConstraints(context.mainWindow);
     },
   },
 ];
@@ -2627,15 +2610,13 @@ const BASE_HEIGHT = 960;
 function applyIntelligentConstraints(win: BrowserWindow | null) {
   if (!win || win.isDestroyed()) return;
   const config = getConfig() as AppConfig;
-  const changed = applyResolutionRules(win, config, (mode) => {
+  applyResolutionRules(win, config, (mode) => {
     if (config.autoResolution && config.resolutionMode !== mode) {
       logger.log(`[Main] Syncing auto-determined resolution (Intell): ${mode}`);
       setConfigWithEvent("resolutionMode", mode);
     }
   });
-  if (changed && appContext) {
-    eventBus.emit(EventType.UPDATE_WINDOW_TITLE, appContext, undefined);
-  }
+  // WindowTitleSyncManager handles the resulting resolutionMode change.
   syncDebugWindow("IntelligentConstraints");
 }
 

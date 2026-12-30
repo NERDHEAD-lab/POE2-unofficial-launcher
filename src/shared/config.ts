@@ -211,17 +211,23 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     description:
       "Daum Game Starter가 관리자 권한을 요구하지 않도록 레지스트리를 수정하여 실행합니다. (권장)",
   },
+  HARDWARE_ACCELERATION: {
+    key: "hardwareAcceleration",
+    name: "Hardware Acceleration",
+    category: "Display",
+    description: "런처 화면을 그릴 때 하드웨어 가속을 사용합니다.",
+  },
   AUTO_RESOLUTION: {
     key: "autoResolution",
     name: "Automatic Resolution",
     category: "Display",
-    description: "게임 실행 시 화면 해상도를 자동으로 조정할지 설정합니다.",
+    description: "화면 크기에 맞춰 런처 창 크기를 자동으로 조정합니다.",
   },
   RESOLUTION_MODE: {
     key: "resolutionMode",
     name: "Resolution Mode",
     category: "Display",
-    description: "자동 해상도 조정 시 사용할 해상도를 선택합니다.",
+    description: "런처 창 크기 또는 전체 화면 모드를 지정합니다.",
   },
   ASK_TO_SAVE_KAKAO_LOGIN: {
     key: "askToSaveKakaoLogin",
@@ -400,6 +406,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   aggressivePatchMode: false,
   skipDaumGameStarterUac: false,
   hideUacBypassSuggestion: false,
+  hardwareAcceleration: true,
   autoResolution: true,
   resolutionMode: "1440x960",
   knownGameVersions: {},

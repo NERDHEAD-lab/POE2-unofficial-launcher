@@ -9,6 +9,8 @@ import SettingsContent from "./SettingsContent";
 import SettingsSidebar from "./SettingsSidebar";
 import { SettingScrollSuspended } from "./useScrollToSetting";
 
+import type { SettingValue } from "../../settings/types";
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
@@ -46,7 +48,13 @@ const SettingsModal: React.FC<Props> = ({
   }, [isOpen, initialSettingId, targetCategoryId]);
 
   const [isVisible, setIsVisible] = useState(false);
-  const [isRestartNeeded, setIsRestartNeeded] = useState(false);
+  // Keep the original values across category changes and "나중에".
+  const [restartOriginals, setRestartOriginals] = useState(
+    () => new Map<string, SettingValue>(),
+  );
+  const [restartSaving, setRestartSaving] = useState(false);
+  const [restartDeferred, setRestartDeferred] = useState(false);
+  const isRestartNeeded = restartOriginals.size > 0 && !restartDeferred;
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
 
   // Toast State (Lifted)
@@ -95,12 +103,13 @@ const SettingsModal: React.FC<Props> = ({
   };
 
   const handleCloseAttempt = useCallback(() => {
+    if (restartSaving) return;
     if (isRestartNeeded) {
       setShowRestartConfirm(true);
     } else {
       onClose();
     }
-  }, [isRestartNeeded, onClose]);
+  }, [isRestartNeeded, restartSaving, onClose]);
 
   if (!isVisible && !isOpen) return null;
 
@@ -128,6 +137,7 @@ const SettingsModal: React.FC<Props> = ({
     >
       <div
         className="settings-modal"
+        inert={restartSaving}
         ref={setModalContainer}
         onClick={handleModalClick}
       >
@@ -155,7 +165,18 @@ const SettingsModal: React.FC<Props> = ({
             category={activeCategory}
             onClose={handleCloseAttempt}
             onShowToast={showToast}
-            onRestartRequired={() => setIsRestartNeeded(true)}
+            restartRequired={isRestartNeeded}
+            onRestartSaving={setRestartSaving}
+            onRestartRequired={(id, previous, next) => {
+              setRestartOriginals((current) => {
+                const originals = new Map(current);
+                const original = originals.get(id) ?? previous;
+                if (next === original) originals.delete(id);
+                else originals.set(id, original);
+                return originals;
+              });
+              setRestartDeferred(false);
+            }}
             highlightSectionId={
               isOpen && navigation.settingId === initialSettingId
                 ? target?.kind === "section"
@@ -182,14 +203,14 @@ const SettingsModal: React.FC<Props> = ({
             <div className="confirm-modal" onClick={(e) => e.stopPropagation()}>
               <div className="confirm-header">재시작 필요</div>
               <div className="confirm-body">
-                일부 설정을 적용하려면 프로그램 재시작이 필요합니다. 지금
-                재시작하시겠습니까?
+                변경 사항을 적용하려면 런처를 다시 시작해 주세요.
               </div>
               <div className="confirm-footer">
                 <button
                   className="confirm-btn cancel"
                   onClick={() => {
                     setShowRestartConfirm(false);
+                    setRestartDeferred(true);
                     onClose(); // Just close, will apply on next manual restart
                   }}
                 >
