@@ -667,6 +667,7 @@ export interface ChangelogItem {
 }
 
 export interface AccountUpdateData {
+  status?: "logging-in" | "checking" | "error";
   id?: string;
   loginRequired?: boolean;
 }

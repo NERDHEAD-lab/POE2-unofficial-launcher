@@ -249,6 +249,11 @@
   filter: grayscale(100%);
 }
 
+.setting-item.is-disabled:has(.setting-btn[aria-busy="true"]) {
+  opacity: 1;
+  filter: none;
+}
+
 .setting-item.is-hidden {
   display: none !important;
 }

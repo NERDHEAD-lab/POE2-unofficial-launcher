@@ -15,6 +15,7 @@ export const ButtonItem: React.FC<Props> = ({ item, onClick }) => {
         type="button"
         onClick={(event) => onClick(event.currentTarget)}
         disabled={item.disabled}
+        aria-busy={item.busyWhenDisabled && item.disabled}
       >
         {item.buttonText}
       </button>

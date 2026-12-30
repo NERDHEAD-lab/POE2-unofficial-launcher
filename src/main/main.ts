@@ -31,6 +31,10 @@ import {
   summarizeKakaoDiagnosticUrl,
   type KakaoDiagnosticFields,
 } from "../shared/kakao-diagnostics";
+import {
+  KAKAO_ACCOUNTS_ORIGIN,
+  isKakaoMemberUrl,
+} from "../shared/kakao-url-policy";
 import { getGameName, getLauncherTitle, getAppName } from "../shared/naming";
 import {
   NEWS_INITIAL_COUNT,
@@ -39,6 +43,7 @@ import {
 } from "../shared/news-config";
 import {
   ACTIVE_GAMES,
+  type AccountUpdateData,
   AppConfig,
   DebugLogPayload,
   FatalErrorPayload,
@@ -688,30 +693,12 @@ function setValidationMode(active: boolean) {
         kakaoChallengeGate.taskBlocked(validationOwnerWebContentsId)
       )
         return;
-      const currentUrl =
-        gameWindow && !gameWindow.isDestroyed()
-          ? gameWindow.webContents.getURL()
-          : "Unknown (Window closed)";
-
-      // Ignore timeout if the window is cleanly reset or still loading about:blank
-      if (currentUrl === "about:blank") {
-        logger.log(
-          "[Account] Ignoring validation timeout on about:blank window.",
-        );
-        return;
-      }
-
+      if (accountAttempt?.status !== "checking") return;
       logKakaoDiagnostic(validationOwnerWebContentsId, "account.result", {
         accountResult: "timeout",
       });
-      logger.error(
-        `[Account] Validation timed out at: ${summarizeKakaoDiagnosticUrl(currentUrl)}`,
-      );
-
-      setValidationMode(false);
-      if (gameWindow && !gameWindow.isDestroyed()) {
-        gameWindow.close();
-      }
+      logger.error("[Account] Validation timed out.");
+      finishAccountAttempt({ status: "error" });
     }, VALIDATION_TIMEOUT_MS);
   }
 }
@@ -1708,6 +1695,8 @@ ipcMain.on("admin:relaunch", () => relaunchAsAdmin());
 
 ipcMain.handle("session:logout", async () => {
   loginCredentials.discard();
+  accountAttempt = null;
+  setValidationMode(false);
   try {
     serviceManager
       .get<TwitchRewardService>("TwitchRewardService")
@@ -1743,12 +1732,7 @@ ipcMain.handle("session:logout", async () => {
 
     // 4. Clear Account Cache & Notify Renderer
     setConfigWithEvent("kakaoAccountId", null);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("account:updated", {
-        id: null,
-        loginRequired: true,
-      });
-    }
+    notifyAccount({ loginRequired: true });
 
     return true;
   } catch (error) {
@@ -1983,83 +1967,149 @@ const loginCredentials = registerKakaoLoginCredentialIpc({
       ?.contextIsolation === true,
 });
 
-function activeManualLogin() {
-  if (!gameWindow || gameWindow.isDestroyed()) return null;
-  const id = gameWindow.webContents.id;
-  return getNavigationTrigger(id) === "ACCOUNT_MANUAL_LOGIN" &&
-    !kakaoChallengeGate.isRetired(id)
-    ? gameWindow
-    : null;
+type AccountProgress = "logging-in" | "checking";
+let accountAttempt: {
+  window: BrowserWindow;
+  task: number;
+  status: AccountProgress;
+} | null = null;
+
+function notifyAccount(data: AccountUpdateData) {
+  if (mainWindow && !mainWindow.isDestroyed() && !isShutdownRequested()) {
+    mainWindow.webContents.send("account:updated", data);
+  }
 }
 
-// Track navigation status for each service to prevent concurrent loadURL calls
-const isNavigating = new Set<string>();
+function finishAccountAttempt(data: AccountUpdateData, close = true) {
+  const attempt = accountAttempt;
+  if (!attempt) return;
+  // Retire before closing. An already verified result must not start a second check.
+  accountAttempt = null;
+  setValidationMode(false);
+  notifyAccount(data);
+  if (close && !attempt.window.isDestroyed()) attempt.window.close();
+}
 
-// --- Account Validation Engine ---
-
-async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
+function openAccountWindow(
+  serviceId: AppConfig["serviceChannel"],
+  status: AccountProgress,
+) {
   if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
-
-  // Reopening Settings must not navigate away from an ongoing manual login.
-  if (activeManualLogin()) {
-    if (mainWindow && !mainWindow.isDestroyed())
-      mainWindow.webContents.send("account:updated", { loginRequired: true });
+  // Reopening Settings must neither replace the form nor start another check.
+  if (accountAttempt) {
+    notifyAccount({ status: accountAttempt.status });
     return;
   }
-
   if (
-    isNavigating.has(serviceId) ||
-    kakaoChallengeGate.hasChallenge("ACCOUNT_VALIDATION")
+    ACTIVE_GAMES.some((game) => {
+      const { status } = getGameStatus(game, serviceId);
+      // The web launcher can still be waiting for its start button at ready.
+      return status === "ready" || isAutomationWindowDependentStatus(status);
+    })
   ) {
-    logger.log(
-      `[Account] Validation already in progress for ${serviceId}. Ignoring.`,
-    );
+    notifyAccount({ status: "error" });
     return;
   }
 
-  logger.log(`[Account] Triggering validation for ${serviceId}...`);
-  isNavigating.add(serviceId);
-
-  if (!appContext) {
-    isNavigating.delete(serviceId);
+  const gw = appContext.ensureGameWindow({ service: serviceId });
+  if (!gw || gw.isDestroyed()) {
+    notifyAccount({ status: "error" });
     return;
   }
-
-  const targetUrl = `${BASE_URLS["Kakao Games"].POE1}#validateLogin`;
-  const gw = appContext.ensureGameWindow({ service: "Kakao Games" });
-
-  // Mark the game window for validation
-  if (gw && !gw.isDestroyed()) {
-    setNavigationTrigger(gw.webContents.id, "ACCOUNT_VALIDATION");
+  const manual = status === "logging-in";
+  const id = gw.webContents.id;
+  setNavigationTrigger(
+    id,
+    manual ? "ACCOUNT_MANUAL_LOGIN" : "ACCOUNT_VALIDATION",
+  );
+  const task = kakaoChallengeGate.taskId(id);
+  if (task === undefined) {
+    notifyAccount({ status: "error" });
+    return;
+  }
+  const attempt = { window: gw, task, status };
+  accountAttempt = attempt;
+  notifyAccount({ status });
+  if (!manual) {
     loginCredentials.discard();
-    validationOwnerWebContentsId = gw.webContents.id;
+    validationOwnerWebContentsId = id;
     setValidationMode(true);
-
-    try {
-      // DO NOT show window yet
-      await gw.loadURL(targetUrl);
-    } catch (error: unknown) {
-      if (isShutdownRequested()) return;
-      const err = error as NodeJS.ErrnoException;
-      // Error code -3 is ERR_ABORTED, -2 is ERR_FAILED
-      if (
-        err.code === "ERR_ABORTED" ||
-        err.errno === -3 ||
-        err.code === "ERR_FAILED" ||
-        err.errno === -2
-      ) {
-        logger.log(
-          `[Account] Navigation interrupted for ${serviceId} (expected during background automation).`,
-        );
-      } else {
-        logger.error(`[Account] Failed to load validation URL: ${targetUrl}`);
-      }
-    } finally {
-      isNavigating.delete(serviceId);
-    }
-  } else {
-    isNavigating.delete(serviceId);
   }
+
+  // A direct close without a confirmed account needs one silent session check.
+  gw.once("closed", () => {
+    if (accountAttempt !== attempt || isShutdownRequested()) return;
+    accountAttempt = null;
+    setValidationMode(false);
+    if (manual) {
+      loginCredentials.discard();
+      openAccountWindow(serviceId, "checking");
+    } else {
+      notifyAccount({ status: "error" });
+    }
+  });
+
+  // Start at the official entry point so the member callback stays in this window.
+  const home = BASE_URLS[serviceId].POE1;
+  gw.loadURL(manual ? home : home + "#validateLogin").catch(
+    (error: unknown) => {
+      if (
+        accountAttempt !== attempt ||
+        isShutdownRequested() ||
+        isExpectedNavigationAbort(error)
+      )
+        return;
+      logger.error("[Account] Failed to open account page.");
+      finishAccountAttempt({ status: "error" });
+    },
+  );
+}
+
+function watchAccountLoginPopup(popup: BrowserWindow) {
+  const attempt = accountAttempt;
+  if (
+    attempt?.status !== "logging-in" ||
+    kakaoChallengeGate.taskId(popup.webContents.id) !== attempt.task
+  )
+    return;
+
+  let closingLogin = false;
+  popup.on("close", () => {
+    const url = URL.parse(popup.webContents.getURL());
+    closingLogin =
+      !!url &&
+      popup.isVisible() &&
+      ((url.origin === KAKAO_ACCOUNTS_ORIGIN &&
+        /^\/(?:login|qr_login)(?:\/|$)/.test(url.pathname)) ||
+        (isKakaoMemberUrl(url) &&
+          url.pathname.replace(/\/+$/, "") === "/login"));
+  });
+  popup.once("closed", () => {
+    if (
+      !closingLogin ||
+      accountAttempt !== attempt ||
+      isShutdownRequested() ||
+      attempt.window.isDestroyed()
+    )
+      return;
+    const root = attempt.window.webContents.id;
+    if (
+      kakaoChallengeGate.taskId(root) !== attempt.task ||
+      kakaoChallengeGate.taskBlocked(root)
+    )
+      return;
+    // Cancelling the only visible form can leave its hidden opener waiting
+    // forever. An auxiliary popup or a still-visible parent must not cancel it.
+    const hasVisibleWindow = kakaoChallengeGate.taskMembers(root).some((id) => {
+      const wc = webContents.fromId(id);
+      return (
+        wc &&
+        !wc.isDestroyed() &&
+        BrowserWindow.fromWebContents(wc)?.isVisible()
+      );
+    });
+    if (!hasVisibleWindow) attempt.window.close();
+  });
 }
 
 ipcMain.on(
@@ -2071,101 +2121,47 @@ ipcMain.on(
   ) => {
     if (!acceptsKakaoPage(event, documentId, "account:trigger-validation"))
       return;
-    runAccountValidation(serviceId).catch((err) =>
-      logger.error("[Account] Error running validation:", err),
-    );
+    openAccountWindow(serviceId, "checking");
   },
 );
 
-function showAccountLogin(serviceId: AppConfig["serviceChannel"]) {
-  if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
-  const existing = activeManualLogin();
-  if (existing) {
-    existing.show();
-    existing.focus();
-    return;
-  }
-
-  setValidationMode(false);
-  const gw = appContext.ensureGameWindow({ service: serviceId });
-  if (!gw || gw.isDestroyed()) return;
-
-  // Start at the official entry point. The member site needs the browser
-  // state it created in this window when the provider redirects back.
-  setNavigationTrigger(gw.webContents.id, "ACCOUNT_MANUAL_LOGIN");
-  const task = kakaoChallengeGate.taskId(gw.webContents.id);
-  gw.loadURL(BASE_URLS[serviceId].POE1).catch((error: unknown) => {
-    if (isShutdownRequested() || isExpectedNavigationAbort(error)) return;
-    if (
-      activeManualLogin() !== gw ||
-      kakaoChallengeGate.taskId(gw.webContents.id) !== task
-    )
-      return;
-    logger.error("[Account] Failed to open manual login.");
-    // Release the failed attempt so the next click can start over.
-    gw.close();
-  });
-}
-
 ipcMain.on("account:show-login-window", (_event, serviceId) =>
-  showAccountLogin(serviceId),
+  openAccountWindow(serviceId, "logging-in"),
 );
 
 ipcMain.on(
   "kakao:account-id-fetched",
   (event, id: string, documentId?: number | null) => {
-    if (!acceptsKakaoPage(event, documentId, "kakao:account-id-fetched"))
+    if (
+      !accountAttempt ||
+      kakaoChallengeGate.taskId(event.sender.id) !== accountAttempt.task ||
+      !acceptsKakaoPage(event, documentId, "kakao:account-id-fetched")
+    )
       return;
     loginCredentials.accountVerified(event, documentId, id);
     logger.log("[Account] Fetched Kakao account.");
-    setValidationMode(false);
-
-    // Update Config Cache
     const config = getConfig() as AppConfig;
     config.kakaoAccountId = id;
     setConfigWithEvent("kakaoAccountId", id);
-
-    // Notify Renderer
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("account:updated", { id });
-    }
-
-    // Close hidden window if successful
-    if (gameWindow && !gameWindow.isDestroyed()) {
-      gameWindow.close();
-    }
+    finishAccountAttempt({ id });
   },
 );
 
 ipcMain.on(
   "kakao:login-required",
   (event, data?: { url?: string }, documentId?: number | null) => {
-    if (!acceptsKakaoPage(event, documentId, "kakao:login-required", data?.url))
+    if (
+      !accountAttempt ||
+      kakaoChallengeGate.taskId(event.sender.id) !== accountAttempt.task ||
+      !acceptsKakaoPage(event, documentId, "kakao:login-required", data?.url)
+    )
       return;
     loginCredentials.discard();
     logger.log("[Account] Login required for Kakao.");
     serviceManager
       .get<TwitchRewardService>("TwitchRewardService")
       ?.loginRequired();
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("account:updated", { loginRequired: true });
-    }
-
-    // Explicitly disable timeout when login is required to allow user to interact
-    setValidationMode(false);
-
-    // [Refinement] Close the background validation window if it's no longer needed
-    // (User will explicitly open it via "Login" button if they want to)
-    if (gameWindow && !gameWindow.isDestroyed()) {
-      const context = getNavigationTrigger(gameWindow.webContents.id);
-      if (context === "ACCOUNT_VALIDATION") {
-        logger.log(
-          "[Account] Closing background validation window (Login Required).",
-        );
-        gameWindow.close();
-      }
-    }
+    finishAccountAttempt({ loginRequired: true });
   },
 );
 
@@ -2186,20 +2182,16 @@ ipcMain.on(
 
 ipcMain.on(
   "account:update-timeout",
-  (event, timeoutMs: number, documentId?: number | null) => {
+  (event, _timeoutMs: number, documentId?: number | null) => {
     if (!acceptsKakaoPage(event, documentId, "account:update-timeout")) return;
-    if (validationModeActive) {
-      validationOwnerWebContentsId = event.sender.id;
-      if (timeoutMs === -1) {
-        if (validationTimeout) {
-          clearTimeout(validationTimeout);
-          validationTimeout = null;
-        }
-        logger.log("[Account] Background validation timer paused.");
-      } else {
-        setValidationMode(true);
-        logger.log("[Account] Background validation timer refreshed.");
-      }
+    if (
+      validationModeActive &&
+      accountAttempt &&
+      accountAttempt.task === kakaoChallengeGate.taskId(event.sender.id)
+    ) {
+      // A hidden check must finish even when a page disables its interaction
+      // timeout. The challenge gate still suspends this deadline for verification.
+      setValidationMode(true);
     }
   },
 );
@@ -2462,7 +2454,7 @@ const context: AppContext = {
   launchPrompts,
   hasActiveLogin: () =>
     validationModeActive ||
-    isNavigating.size > 0 ||
+    accountAttempt !== null ||
     kakaoChallengeGate.hasChallenge("ACCOUNT_VALIDATION") ||
     kakaoChallengeGate.hasChallenge("ACCOUNT_MANUAL_LOGIN") ||
     Array.from(navigationTriggerContexts).some(
@@ -2471,6 +2463,8 @@ const context: AppContext = {
     ),
   disableValidationMode: () => {
     logger.log("[Account] Explicitly disabling validation mode.");
+    // The game now owns this window. Do not close it or revalidate on its exit.
+    finishAccountAttempt({ status: "error" }, false);
     setValidationMode(false);
     clearAutomationTimeout();
   },
@@ -3986,6 +3980,8 @@ app.on("web-contents-created", (_, wc) => {
         `[Context] Propagating trigger '${parentContext}' from ${wc.id} -> ${window.webContents.id}`,
       );
       setNavigationTrigger(window.webContents.id, parentContext, wc.id);
+      if (parentContext === "ACCOUNT_MANUAL_LOGIN")
+        watchAccountLoginPopup(window);
     }
   });
 });
