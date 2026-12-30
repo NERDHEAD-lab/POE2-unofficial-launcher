@@ -117,6 +117,69 @@ describe("Kakao windows during launcher shutdown", () => {
     },
   );
 
+  it.each([
+    ["POE1", StartPoe1KakaoHandler],
+    ["POE2", StartPoe2KakaoHandler],
+  ] as const)(
+    "does not start %s on a pending or failed logout",
+    async (gameId, handler) => {
+      const logout = Promise.withResolvers<boolean>();
+      const ensureGameWindow = vi.fn();
+      const context = {
+        kakaoLogout: { result: logout.promise, startQueued: false },
+        ensureGameWindow,
+      } as unknown as AppContext;
+      const pending = handler.handle(
+        {
+          type: EventType.UI_GAME_START_CLICK,
+          payload: { gameId, serviceId: "Kakao Games" },
+        },
+        context,
+      );
+      expect(ensureGameWindow).not.toHaveBeenCalled();
+      logout.resolve(false);
+      await pending;
+      expect(ensureGameWindow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("starts only the first queued game after successful logout", async () => {
+    const logout = Promise.withResolvers<boolean>();
+    const win = {
+      isDestroyed: () => false,
+      webContents: { id: 97, getURL: () => "", send: vi.fn() },
+      loadURL: vi.fn(async () => {}),
+    };
+    const ensureGameWindow = vi.fn(() => win);
+    const context = {
+      kakaoLogout: { result: logout.promise, startQueued: false },
+      ensureGameWindow,
+      disableValidationMode: vi.fn(),
+    } as unknown as AppContext;
+    const first = StartPoe1KakaoHandler.handle(
+      {
+        type: EventType.UI_GAME_START_CLICK,
+        payload: { gameId: "POE1", serviceId: "Kakao Games" },
+      },
+      context,
+    );
+    const second = StartPoe2KakaoHandler.handle(
+      {
+        type: EventType.UI_GAME_START_CLICK,
+        payload: { gameId: "POE2", serviceId: "Kakao Games" },
+      },
+      context,
+    );
+    expect(ensureGameWindow).not.toHaveBeenCalled();
+    logout.resolve(true);
+    await Promise.all([first, second]);
+    expect(ensureGameWindow).toHaveBeenCalledOnce();
+    expect(win.webContents.send).toHaveBeenCalledWith("execute-game-start", {
+      gameId: "POE1",
+      serviceId: "Kakao Games",
+    });
+  });
+
   it("does not restart a timed-out launch when a slow homepage finishes loading", async () => {
     let resolveLoad!: () => void;
     const win = {

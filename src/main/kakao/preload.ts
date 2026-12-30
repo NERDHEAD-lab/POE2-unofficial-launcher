@@ -42,6 +42,7 @@ import {
 // --- Interfaces ---
 
 interface HandlerContext {
+  manualLogin: boolean;
   setVisible: (visible: boolean) => void;
   getCurrentUrl: () => string;
 }
@@ -139,6 +140,7 @@ const memberAuthReturn =
   (new URLSearchParams(window.location.search).has("code") ||
     new URLSearchParams(window.location.search).has("error"));
 let isValidationMode = false;
+let explicitlySignedOut = false;
 let automationDocumentId: number | null = null;
 let pageDeferred = false;
 let pageStarted = false;
@@ -468,6 +470,17 @@ const AccountValidationHandler: PageHandler = {
           statusBarLoginBtn,
         } = findKakaoAccountValidationElements(document);
 
+        const accountId = getElementText(statusBarNickname);
+        if (
+          isValidationMode &&
+          explicitlySignedOut &&
+          ((!ggbNickname && ggbLoginBtn) ||
+            (ggbNickname && !accountId && statusBarLoginBtn))
+        ) {
+          sendPageMessage("kakao:login-required", { url: location.origin });
+          obs?.disconnect();
+          return true;
+        }
         if (!ggbNickname) {
           if (
             ggbLoginBtn &&
@@ -500,7 +513,6 @@ const AccountValidationHandler: PageHandler = {
         }
 
         // Found POE Account ID!
-        const accountId = getElementText(statusBarNickname);
         if (accountId) {
           logger.log(
             "[AccountValidationHandler] Tier 2 Success: POE account verified.",
@@ -950,13 +962,28 @@ const KakaoQRLoginHandler: PageHandler = {
 
 const KakaoSimpleLoginHandler: PageHandler = {
   name: "KakaoSimpleLoginHandler",
-  description: "Kakao Simple Login Page - Auto Click First Account",
+  description: "Kakao Simple Login Page",
   match: (url) =>
     url.hostname === "accounts.kakao.com" &&
     url.pathname.includes("/login/simple"),
-  triggeredBy: ["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_VALIDATION"],
-  execute: () => {
-    logger.log(`[Handler] Executing ${KakaoSimpleLoginHandler.name}`);
+  triggeredBy: [
+    "GAME_START_POE1",
+    "GAME_START_POE2",
+    "ACCOUNT_VALIDATION",
+    "ACCOUNT_MANUAL_LOGIN",
+  ],
+  execute: (context) => {
+    if (explicitlySignedOut || context.manualLogin) {
+      if (isValidationMode) {
+        sendPageMessage("kakao:login-required", {
+          url: location.origin + location.pathname,
+        });
+      } else {
+        sendPageMessage("automation:update-timeout", -1);
+        context.setVisible(true);
+      }
+      return;
+    }
     observeAndInteract((obs) => {
       // Try to click the first account in the list
       const firstItem = document.querySelector(
@@ -1354,6 +1381,7 @@ async function dispatchPageLogic(triggerContext?: string) {
   pageStarted = true;
   pageDeferred = false;
   automationDocumentId = page.documentId;
+  explicitlySignedOut = page.signedOut === true;
   const currentUrl = new URL(window.location.href);
   logger.log(
     `[Game Window] Logic Dispatcher: ${summarizeKakaoDiagnosticUrl(currentUrl.href)}`,
@@ -1421,6 +1449,7 @@ async function dispatchPageLogic(triggerContext?: string) {
       // 2. Execute Handler with Context
       try {
         const context: HandlerContext = {
+          manualLogin: triggerContext === "ACCOUNT_MANUAL_LOGIN",
           setVisible: (visible: boolean) => {
             requestWindowVisibility(visible);
           },

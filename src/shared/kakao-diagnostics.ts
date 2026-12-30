@@ -66,6 +66,7 @@ const ENUMS: Record<string, readonly string[]> = {
     "login-required-unknown",
     "timeout",
     "logout-cleared",
+    "logout-confirmed",
   ],
   reason: [
     "accepted",

@@ -14,9 +14,11 @@ async function loadPage(
   trigger: string,
   blocked: boolean,
   beforeReady?: () => void,
+  signedOut = false,
 ) {
   vi.mocked(ipcRenderer.invoke).mockImplementation(async (channel) => {
-    if (channel === "kakao:get-page-state") return { blocked, documentId: 7 };
+    if (channel === "kakao:get-page-state")
+      return { blocked, documentId: 7, signedOut };
     if (channel === "account:get-trigger-context") return trigger;
   });
   let ready: (() => Promise<void>) | undefined;
@@ -58,6 +60,77 @@ describe("Cloudflare preload dispatch", () => {
       jsdom.reconfigure({ url: originalUrl });
     }
   });
+
+  it("does not reconnect a signed-out PoE account through a remaining games session", async () => {
+    window.history.replaceState({}, "", "/");
+    const clicked = vi.fn();
+    await loadPage(
+      "ACCOUNT_VALIDATION",
+      false,
+      () => {
+        document.body.innerHTML =
+          '<div class="kg-ggb__btn--my-info"><em>user</em></div><div id="statusBar"><div class="statusItem loggedInStatus"><div class="profile-link"><a></a></div></div><div class="row2 loggedOut"><a class="statusItem">로그인</a></div></div>';
+        document.querySelector<HTMLElement>(".loggedOut a")!.onclick = clicked;
+      },
+      true,
+    );
+    expect(clicked).not.toHaveBeenCalled();
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "kakao:login-required",
+      { url: location.origin },
+      7,
+    );
+  });
+
+  it("does not start a login when settings reopen after an explicit logout", async () => {
+    window.history.replaceState({}, "", "/");
+    const clicked = vi.fn();
+    await loadPage(
+      "ACCOUNT_VALIDATION",
+      false,
+      () => {
+        document.body.innerHTML =
+          '<button class="kg-ggb__btn--login">로그인</button>';
+        document.querySelector("button")!.onclick = clicked;
+      },
+      true,
+    );
+    expect(clicked).not.toHaveBeenCalled();
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "kakao:login-required",
+      { url: location.origin },
+      7,
+    );
+  });
+
+  it.each(["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_MANUAL_LOGIN"])(
+    "leaves account choice to the user after logout (%s)",
+    async (trigger) => {
+      const originalUrl = location.href;
+      const clicked = vi.fn();
+      try {
+        jsdom.reconfigure({ url: "https://accounts.kakao.com/login/simple" });
+        await loadPage(
+          trigger,
+          false,
+          () => {
+            document.body.innerHTML =
+              '<ul class="list_easy"><li><a role="button">account</a></li></ul>';
+            document.querySelector("a")!.onclick = clicked;
+          },
+          true,
+        );
+        expect(clicked).not.toHaveBeenCalled();
+        expect(ipcRenderer.send).toHaveBeenCalledWith(
+          "window-visibility-request",
+          true,
+          7,
+        );
+      } finally {
+        jsdom.reconfigure({ url: originalUrl });
+      }
+    },
+  );
 
   it.each(["ACCOUNT_MANUAL_LOGIN", "ACCOUNT_VALIDATION"])(
     "enters login once on a signed-out home page despite repeated DOM updates (%s)",

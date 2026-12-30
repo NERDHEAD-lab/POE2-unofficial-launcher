@@ -45,6 +45,12 @@ export const StartPoe2KakaoHandler: EventHandler<UIEvent> = {
 
   // 'event' is automatically inferred as UIGameStartEvent
   handle: async (event, context) => {
+    const logout = context.kakaoLogout;
+    if (logout) {
+      if (logout.startQueued) return;
+      logout.startQueued = true;
+      if (!(await logout.result)) return;
+    }
     if (isShutdownRequested()) return;
     // Dynamically ensure game window exists
     // 2. Ensure Game Window (Kakao)

@@ -70,8 +70,16 @@ it("locks the login button through manual login and account confirmation", async
   await act(async () => update({ status: "checking" }));
   expectButton("확인 중...", true);
   await act(async () => update({ id: "fixture-account" }));
-  expectButton("연동 해제", false);
+  expectButton("로그아웃", false);
   expect(container.textContent).toContain("접속 계정: fixture-account");
+});
+
+it("locks the button during logout and displays the confirmed result", async () => {
+  await act(async () => update({ status: "logging-out" }));
+  expectButton("로그아웃 중...", true);
+  await act(async () => update({ loginRequired: true }));
+  expectButton("로그인", false);
+  expect(showLoginWindow).not.toHaveBeenCalled();
 });
 
 it("restores pending login on mount and allows retry after a failed check", async () => {

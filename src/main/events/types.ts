@@ -493,6 +493,7 @@ export interface AppContext {
   getConfig: (key?: string) => unknown;
   isForcedVisible?: (windowId: number) => boolean;
   hasActiveLogin?: () => boolean;
+  kakaoLogout?: { result: Promise<boolean>; startQueued: boolean };
   launchPrompts?: {
     authenticating: () => boolean;
     gameStarted: (pid: number, name: string) => void;

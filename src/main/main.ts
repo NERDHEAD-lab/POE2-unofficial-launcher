@@ -122,6 +122,7 @@ import {
   KakaoChallengeGate,
 } from "./kakao/cloudflare-challenge";
 import { registerKakaoLoginCredentialIpc } from "./kakao/login-credentials";
+import { logoutKakao } from "./kakao/logout";
 import { isExpectedNavigationAbort } from "./kakao/navigation-error";
 import { SecurityCenterWait } from "./kakao/security-center-wait";
 import {
@@ -1693,53 +1694,65 @@ ipcMain.handle("admin:ensure-session", () => ensureAdminSession());
 ipcMain.handle("admin:is-session-active", () => isAdminSessionActive());
 ipcMain.on("admin:relaunch", () => relaunchAsAdmin());
 
-ipcMain.handle("session:logout", async () => {
-  loginCredentials.discard();
-  accountAttempt = null;
-  setValidationMode(false);
+let logoutController: AbortController | null = null;
+// A timed-out request can still have reached the provider.
+let logoutUnconfirmed = false;
+
+function needsGameWindow() {
+  return ACTIVE_GAMES.some((game) => {
+    const { status } = getGameStatus(game, "Kakao Games");
+    return status === "ready" || isAutomationWindowDependentStatus(status);
+  });
+}
+
+ipcMain.handle("session:logout", async (event) => {
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    event.sender !== mainWindow.webContents ||
+    event.senderFrame !== event.sender.mainFrame ||
+    isShutdownRequested()
+  )
+    return false;
+  if (logoutController || accountAttempt || needsGameWindow()) return false;
+
+  const controller = new AbortController();
+  logoutController = controller;
+  logoutUnconfirmed = true;
   try {
+    const result = completeKakaoLogout(controller.signal);
+    context.kakaoLogout = { result, startQueued: false };
+    return await result;
+  } finally {
+    logoutController = null;
+    delete context.kakaoLogout;
+  }
+});
+
+async function completeKakaoLogout(signal: AbortSignal) {
+  loginCredentials.discard();
+  notifyAccount({ status: "logging-out" });
+  try {
+    const success = await logoutKakao(signal);
+    if (!success || signal.aborted || isShutdownRequested()) {
+      notifyAccount({ status: "error" });
+      return false;
+    }
     serviceManager
       .get<TwitchRewardService>("TwitchRewardService")
       ?.loginRequired();
-    // 1. Reset Context
-    gameSessionTracker.clear();
-
-    // 2. Close Game Window if exists (Prevents Auth Popups/Reloads)
-    if (gameWindow && !gameWindow.isDestroyed()) {
-      logger.log("[Main] Closing GameWindow for logout...");
-      gameWindow.close();
-      gameWindow = null;
-      context.gameWindow = null;
-    }
-
-    // 3. Clear Storage (Specified Partition)
-    const kakaoSession = session.fromPartition(PARTITIONS.KAKAO);
-    await kakaoSession.clearStorageData({
-      storages: [
-        "cookies",
-        "localstorage",
-        "cachestorage",
-        "indexdb",
-        "serviceworkers",
-      ],
-    });
-    logger.log(
-      `[Main] Session storage cleared for partition: ${PARTITIONS.KAKAO}`,
-    );
-    logKakaoDiagnostic(null, "account.result", {
-      accountResult: "logout-cleared",
-    });
-
-    // 4. Clear Account Cache & Notify Renderer
     setConfigWithEvent("kakaoAccountId", null);
+    logoutUnconfirmed = false;
+    logKakaoDiagnostic(null, "account.result", {
+      accountResult: "logout-confirmed",
+    });
     notifyAccount({ loginRequired: true });
-
     return true;
-  } catch (error) {
-    logger.error("[Main] Failed to clear session storage:", error);
+  } catch {
+    notifyAccount({ status: "error" });
     return false;
   }
-});
+}
 
 RemoteVersionResolver.setOnUpdated((entry) => {
   if (appContext)
@@ -1921,7 +1934,10 @@ ipcMain.handle("kakao:get-page-state", (event) => {
   ) {
     return { blocked: true, documentId: null };
   }
-  return kakaoChallengeGate.pageState(event.sender.id);
+  return {
+    ...kakaoChallengeGate.pageState(event.sender.id),
+    signedOut: logoutUnconfirmed || getConfig("kakaoAccountId") === null,
+  };
 });
 
 const launchPrompts = registerLauncherPrompts({
@@ -1995,18 +2011,16 @@ function openAccountWindow(
   status: AccountProgress,
 ) {
   if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
+  if (logoutController) {
+    notifyAccount({ status: "logging-out" });
+    return;
+  }
   // Reopening Settings must neither replace the form nor start another check.
   if (accountAttempt) {
     notifyAccount({ status: accountAttempt.status });
     return;
   }
-  if (
-    ACTIVE_GAMES.some((game) => {
-      const { status } = getGameStatus(game, serviceId);
-      // The web launcher can still be waiting for its start button at ready.
-      return status === "ready" || isAutomationWindowDependentStatus(status);
-    })
-  ) {
+  if (needsGameWindow()) {
     notifyAccount({ status: "error" });
     return;
   }
@@ -2139,6 +2153,7 @@ ipcMain.on(
     )
       return;
     loginCredentials.accountVerified(event, documentId, id);
+    if (accountAttempt.status === "logging-in") logoutUnconfirmed = false;
     logger.log("[Account] Fetched Kakao account.");
     const config = getConfig() as AppConfig;
     config.kakaoAccountId = id;
@@ -2453,6 +2468,7 @@ const context: AppContext = {
   getConfig: (key?: string) => getEffectiveConfig(key),
   launchPrompts,
   hasActiveLogin: () =>
+    logoutController !== null ||
     validationModeActive ||
     accountAttempt !== null ||
     kakaoChallengeGate.hasChallenge("ACCOUNT_VALIDATION") ||
@@ -4049,6 +4065,7 @@ registerShutdownHandlers(
   (quitting) => {
     isQuitting = quitting;
     if (quitting) {
+      logoutController?.abort();
       launchPrompts.dismiss();
       loginCredentials.discard();
       securityWait.clear();

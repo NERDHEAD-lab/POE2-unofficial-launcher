@@ -36,11 +36,18 @@ function showKakaoAccountStatus(
   data: AccountUpdateData,
 ) {
   control.resetDescription();
-  const pending = data.status === "logging-in" || data.status === "checking";
+  const pending =
+    data.status === "logging-in" ||
+    data.status === "logging-out" ||
+    data.status === "checking";
   control.setDisabled(pending);
   if (pending) {
-    const login = data.status === "logging-in";
     control.setVariant("default");
+    if (data.status === "logging-out") {
+      control.setButtonText("로그아웃 중...");
+      return;
+    }
+    const login = data.status === "logging-in";
     control.setButtonText(login ? "진행 중..." : "확인 중...");
     control.addDescription(
       login
@@ -49,7 +56,7 @@ function showKakaoAccountStatus(
     );
   } else if (data.id) {
     control.addDescription(`접속 계정: ${data.id}`);
-    control.setButtonText("연동 해제");
+    control.setButtonText("로그아웃");
     control.setVariant("danger");
   } else {
     control.addDescription(
@@ -758,30 +765,25 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
               } else if (mode === "다시 확인") {
                 showKakaoAccountStatus(control, { status: "checking" });
                 window.electronAPI.triggerAccountValidation("Kakao Games");
-              } else if (mode === "연동 해제") {
+              } else if (mode === "로그아웃") {
                 return new Promise<void>((resolve) => {
                   showConfirm({
                     title: "로그아웃 확인",
                     message:
-                      "카카오 계정 세션 정보를 삭제하고 로그아웃 하시겠습니까?",
+                      "카카오게임즈에서 로그아웃할까요? 이 PC에 저장된 로그인 정보는 유지됩니다.",
                     confirmText: "로그아웃",
                     variant: "danger",
                     onConfirm: async () => {
                       try {
-                        showToast("[로그아웃] 요청 중...");
                         const success =
                           await window.electronAPI!.logoutSession();
-                        if (success) {
-                          showToast("[로그아웃] 완료되었습니다.");
-                          // Note: Main process will likely trigger a reload or UI update if needed,
-                          // or we can manually reset state here if desired.
-                          // But logoutSession usually closes the window which clears things.
-                        } else {
-                          showToast("[로그아웃] 실패했습니다.");
-                        }
-                      } catch (err) {
-                        logger.error("[Settings] Logout error:", err);
-                        showToast("[로그아웃] 오류가 발생했습니다.");
+                        showToast(
+                          success
+                            ? "로그아웃했습니다."
+                            : "로그아웃을 확인하지 못했습니다.",
+                        );
+                      } catch {
+                        showToast("로그아웃을 확인하지 못했습니다.");
                       } finally {
                         resolve();
                       }

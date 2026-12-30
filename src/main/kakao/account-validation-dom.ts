@@ -1,5 +1,6 @@
 export const KAKAO_ACCOUNT_VALIDATION_SELECTORS = {
   GGB_NICKNAME: ".kg-ggb__btn--my-info em",
+  GGB_LOGOUT_BTN: ".kg-ggb__btn--logout",
   GGB_LOGIN_BTN: ".kg-ggb__btn--login",
   STATUS_NICKNAME: "#statusBar .statusItem.loggedInStatus .profile-link a",
   STATUS_LOGIN_BTN: "#statusBar .row2.loggedOut a.statusItem",
