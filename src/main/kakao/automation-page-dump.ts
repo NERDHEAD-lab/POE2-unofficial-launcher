@@ -4,6 +4,10 @@ import path from "node:path";
 import { app, type BrowserWindow } from "electron";
 import JSZip from "jszip";
 
+import {
+  isKakaoMemberUrl,
+  KAKAO_ACCOUNTS_ORIGIN,
+} from "../../shared/kakao-url-policy";
 import { logger } from "../utils/logger";
 
 import type { AppConfig, GameStatusState } from "../../shared/types";
@@ -235,13 +239,24 @@ export async function dumpAutomationPage(
   options: AutomationPageDumpOptions,
 ) {
   if (!isAutomationPageDumpEnabled()) return;
+  if (options.triggerContext === "ACCOUNT_MANUAL_LOGIN") return;
   if (win.isDestroyed()) return;
   if (options.mainWindow && win.id === options.mainWindow.id) return;
   if (options.debugWindow && win.id === options.debugWindow.id) return;
   if (win.webContents.isDestroyed()) return;
 
-  const url = win.webContents.getURL();
-  if (!url || url === "about:blank") return;
+  const contents = win.webContents;
+  const url = contents.getURL();
+  const pageUrl = URL.parse(url);
+  if (
+    !pageUrl ||
+    url === "about:blank" ||
+    pageUrl.origin === KAKAO_ACCOUNTS_ORIGIN ||
+    (isKakaoMemberUrl(pageUrl) &&
+      pageUrl.pathname.replace(/\/+$/, "") === "/login")
+  ) {
+    return;
+  }
 
   const key = `${win.id}:${options.reason}:${url}`;
   const now = Date.now();
@@ -259,14 +274,36 @@ export async function dumpAutomationPage(
     basePaths.push(path.join(output.mirrorDir, stem));
   }
 
+  let navigated = false;
+  const markNavigated = () => {
+    navigated = true;
+  };
+  const markMainNavigation = (
+    _event: Electron.Event,
+    _url: string,
+    _isInPlace: boolean,
+    isMainFrame: boolean,
+  ) => {
+    if (isMainFrame) markNavigated();
+  };
+  const documentChanged = () =>
+    navigated || contents.isDestroyed() || contents.getURL() !== url;
+  contents.on("did-start-navigation", markMainNavigation);
+  contents.on("did-navigate", markNavigated);
   try {
-    await Promise.all(
-      basePaths.map((basePath) =>
-        fs.mkdir(path.dirname(basePath), { recursive: true }),
-      ),
-    );
-
     const page = await getPageSnapshot(win);
+    if (documentChanged()) return;
+
+    let screenshot: Buffer | undefined;
+    try {
+      const image = await contents.capturePage();
+      if (documentChanged()) return;
+      screenshot = image.toPNG();
+    } catch (error) {
+      if (documentChanged()) return;
+      logger.warn(`[KakaoPageDump] Screenshot failed: ${String(error)}`);
+    }
+
     const metadata = {
       dumpedAt: new Date(now).toISOString(),
       sessionId: session.id,
@@ -287,6 +324,11 @@ export async function dumpAutomationPage(
       },
     };
 
+    await Promise.all(
+      basePaths.map((basePath) =>
+        fs.mkdir(path.dirname(basePath), { recursive: true }),
+      ),
+    );
     await writeDumpFile(
       basePaths,
       ".json",
@@ -299,17 +341,19 @@ export async function dumpAutomationPage(
       await writeDumpFile(basePaths, ".txt", page.bodyText, "utf-8");
     }
 
-    try {
-      const image = await win.webContents.capturePage();
-      await writeDumpFile(basePaths, ".png", image.toPNG());
-    } catch (error) {
-      logger.warn(`[KakaoPageDump] Screenshot failed: ${String(error)}`);
+    if (screenshot) {
+      await writeDumpFile(basePaths, ".png", screenshot);
     }
 
     session.dumpCount += 1;
     logger.log(`[KakaoPageDump] Dumped ${options.reason}: ${basePaths[0]}`);
   } catch (error) {
     logger.error("[KakaoPageDump] Failed to dump automation page:", error);
+  } finally {
+    if (!contents.isDestroyed()) {
+      contents.off("did-start-navigation", markMainNavigation);
+      contents.off("did-navigate", markNavigated);
+    }
   }
 }
 
@@ -496,7 +540,7 @@ async function getPageSnapshot(
 ): Promise<PageSnapshot | null> {
   try {
     return await win.webContents.executeJavaScript(
-      `(() => ({
+      `(() => location.origin === ${JSON.stringify(KAKAO_ACCOUNTS_ORIGIN)} ? null : ({
         title: document.title,
         url: location.href,
         readyState: document.readyState,

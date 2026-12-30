@@ -11,6 +11,16 @@ export const KAKAO_POE_INSPECTION_URL =
   "https://pathofexile.kakaogames.com/inspection";
 export const KAKAO_SERVICE_INSPECTION_URL =
   "https://service.kakaogames.com/inspection?game=all";
+export const KAKAO_ACCOUNTS_ORIGIN = "https://accounts.kakao.com";
+
+export function isKakaoPasswordLoginUrl(url: URL): boolean {
+  return (
+    url.origin === KAKAO_ACCOUNTS_ORIGIN &&
+    !url.username &&
+    !url.password &&
+    (url.pathname === "/login" || url.pathname === "/login/")
+  );
+}
 
 const KAKAO_GAME_START_PATHS = {
   POE1: "#autoStart",
