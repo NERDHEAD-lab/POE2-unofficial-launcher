@@ -4,7 +4,6 @@ import { DEBUG_APP_CONFIG } from "../../../shared/config";
 import { isShutdownRequested } from "../../app-shutdown";
 import { logger } from "../../utils/logger";
 import { AppContext, EventHandler, EventType, ProcessEvent } from "../types";
-import { getGameStartCloseWindow } from "./GameProcessStatusHandler";
 
 export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
   id: "CleanupLauncherWindowHandler",
@@ -17,13 +16,9 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
   },
 
   handle: async (event, context) => {
-    // This handler may run before the game-start handler reaches mainWindow.close().
-    if (
-      isShutdownRequested() ||
-      (getGameStartCloseWindow(context) &&
-        context.getConfig("closeAction") === "close")
-    )
-      return;
+    // A process event can arrive during an unrelated login or MFA challenge.
+    const protectedLogin = () => context.launchPrompts?.authenticating();
+    if (isShutdownRequested() || protectedLogin()) return;
 
     logger.log(
       `[CleanupHandler] Launcher Detected (${event.payload.name})! Cleaning up windows...`,
@@ -32,7 +27,7 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
     // Force cleanup all windows except mainWindow
     const allWindows = BrowserWindow.getAllWindows();
     for (const win of allWindows) {
-      if (isShutdownRequested()) return;
+      if (isShutdownRequested() || protectedLogin()) return;
       // 1. Skip Main Window
       if (win === context.mainWindow) continue;
 
@@ -49,7 +44,7 @@ export const CleanupLauncherWindowHandler: EventHandler<ProcessEvent> = {
               );
             }
           }
-          if (isShutdownRequested()) return;
+          if (isShutdownRequested() || protectedLogin()) return;
           if (!win.isDestroyed()) win.hide();
         }
         continue;

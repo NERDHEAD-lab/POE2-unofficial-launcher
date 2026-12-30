@@ -2498,7 +2498,7 @@ const context: AppContext = {
   hideAutomationWindow,
   ensureGameWindow: ensureGameWindow,
   getConfig: (key?: string) => getEffectiveConfig(key),
-  quitAfterGameStart,
+  launchPrompts,
   hasActiveLogin: () =>
     validationModeActive ||
     isNavigating.size > 0 ||

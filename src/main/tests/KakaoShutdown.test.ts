@@ -57,6 +57,11 @@ function setupProcessStart(closeAction: "minimize" | "close") {
   const context = {
     mainWindow,
     gameWindow,
+    launchPrompts: {
+      authenticating: () => false,
+      gameStarted: vi.fn(),
+      gameStopped: vi.fn(),
+    },
     getConfig: (key: keyof typeof config) => config[key],
   } as unknown as AppContext;
   mocks.getAllWindows.mockReturnValue([
@@ -144,40 +149,45 @@ describe("Kakao windows during launcher shutdown", () => {
 
   it("identifies a game-triggered quit even without a recognized GGG path", async () => {
     const { context, mainWindow } = setupProcessStart("close");
-    context.quitAfterGameStart = vi.fn(async () => {});
     await eventBus.emit<ProcessEvent>(EventType.PROCESS_START, context, {
       name: "PathOfExile.exe",
       pid: 78,
       path: "",
     });
-    expect(context.quitAfterGameStart).toHaveBeenCalledOnce();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      78,
+      "PathOfExile.exe",
+    );
     expect(mainWindow.close).not.toHaveBeenCalled();
   });
 
-  it("skips navigation before the concurrent game-start handler requests quit", async () => {
-    const { notify, mainWindow, gameWindow, auxiliaryWindow } =
+  it("resets the automation window while the close can still be cancelled", async () => {
+    const { notify, context, mainWindow, gameWindow, auxiliaryWindow } =
       setupProcessStart("close");
-    mainWindow.close.mockImplementation(() =>
-      mocks.isShutdownRequested.mockReturnValue(true),
+    await notify();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      launcher.pid,
+      launcher.name,
     );
-
-    await notify();
-
-    expect(mainWindow.close).toHaveBeenCalledOnce();
-    expect(gameWindow.loadURL).not.toHaveBeenCalled();
-    expect(auxiliaryWindow.close).not.toHaveBeenCalled();
-  });
-
-  it("still resets the automation window when game start only minimizes the launcher", async () => {
-    const { notify, mainWindow, gameWindow, auxiliaryWindow } =
-      setupProcessStart("minimize");
-
-    await notify();
-
-    expect(mainWindow.close).toHaveBeenCalledOnce();
+    expect(mainWindow.close).not.toHaveBeenCalled();
     expect(gameWindow.loadURL).toHaveBeenCalledWith("about:blank");
     expect(gameWindow.hide).toHaveBeenCalledOnce();
     expect(auxiliaryWindow.close).toHaveBeenCalledOnce();
+  });
+
+  it("preserves login, consent and MFA windows when the process is detected", async () => {
+    const { notify, context, mainWindow, gameWindow, auxiliaryWindow } =
+      setupProcessStart("minimize");
+    context.launchPrompts!.authenticating = () => true;
+    await notify();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      launcher.pid,
+      launcher.name,
+    );
+    expect(gameWindow.loadURL).not.toHaveBeenCalled();
+    expect(gameWindow.hide).not.toHaveBeenCalled();
+    expect(mainWindow.close).not.toHaveBeenCalled();
+    expect(auxiliaryWindow.close).not.toHaveBeenCalled();
   });
 
   it("leaves subsequent window cleanup to Electron if quit starts during a reset", async () => {

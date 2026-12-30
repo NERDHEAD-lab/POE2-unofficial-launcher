@@ -257,15 +257,6 @@ const isTargetProcess = (name: string) => {
   );
 };
 
-export function getGameStartCloseWindow(context: AppContext) {
-  const window = context.mainWindow;
-  return context.getConfig("quitOnGameStart") === true &&
-    window &&
-    !window.isDestroyed()
-    ? window
-    : null;
-}
-
 // --- Handlers ---
 
 export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
@@ -284,20 +275,7 @@ export const GameProcessStartHandler: EventHandler<ProcessEvent> = {
       await strategy.onStart(event, context);
     }
 
-    const window = getGameStartCloseWindow(context);
-    if (window) {
-      logger.log(
-        "[GameProcess] quitOnGameStart is enabled. Closing main window.",
-      );
-      if (
-        context.getConfig("closeAction") === "close" &&
-        context.quitAfterGameStart
-      ) {
-        await context.quitAfterGameStart();
-      } else {
-        window.close();
-      }
-    }
+    context.launchPrompts?.gameStarted(event.payload.pid, event.payload.name);
   },
 };
 
@@ -313,6 +291,7 @@ export const GameProcessStopHandler: EventHandler<ProcessEvent> = {
       (s) => s.processName.toLowerCase() === processName,
     );
 
+    context.launchPrompts?.gameStopped(event.payload.pid);
     if (strategy?.onStop) {
       await strategy.onStop(event, context);
     }
