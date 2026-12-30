@@ -417,7 +417,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
             type: "switch",
             label: "해상도 자동 조정 (권장)",
             description:
-              "모니터 크기에 맞춰 최적의 해상도(1440x960, 1080x720) 또는 전체 화면(저해상도)을 자동으로 적용합니다.",
+              "1440×960 또는 1080×720으로 맞추고, 더 작은 화면에서는 창을 최대화합니다.",
             onChangeListener: (val, { showToast }) => {
               if (val === false) {
                 showToast("현재 해상도가 수동 설정으로 유지됩니다.", "success");

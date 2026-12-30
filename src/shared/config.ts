@@ -221,13 +221,13 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     key: "autoResolution",
     name: "Automatic Resolution",
     category: "Display",
-    description: "게임 실행 시 화면 해상도를 자동으로 조정할지 설정합니다.",
+    description: "화면 크기에 맞춰 런처 창 크기를 자동으로 조정합니다.",
   },
   RESOLUTION_MODE: {
     key: "resolutionMode",
     name: "Resolution Mode",
     category: "Display",
-    description: "자동 해상도 조정 시 사용할 해상도를 선택합니다.",
+    description: "런처 창 크기 또는 전체 화면 모드를 지정합니다.",
   },
   ASK_TO_SAVE_KAKAO_LOGIN: {
     key: "askToSaveKakaoLogin",

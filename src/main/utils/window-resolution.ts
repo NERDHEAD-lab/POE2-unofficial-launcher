@@ -127,9 +127,6 @@ const applyFixedSize = (
     changed = true;
   }
 
-  // Unlock to set size
-  if (!win.isResizable()) win.setResizable(true);
-
   const [currW, currH] = win.getSize();
   logger.log(
     `[WindowResolution] Current: ${currW}x${currH}, Target: ${width}x${height}, Resizable: ${win.isResizable()}`,
@@ -137,15 +134,15 @@ const applyFixedSize = (
 
   if (!isCloseTo(currW, width) || !isCloseTo(currH, height)) {
     logger.log(`[WindowResolution] Resizing to fixed: ${width}x${height}`);
+    // Unlock only for a real resize. Toggling this refreshes the Windows frame.
+    if (!win.isResizable()) win.setResizable(true);
     win.setSize(width, height);
     win.center(); // Safe to center here as it's a discrete state change, not a move loop
     changed = true;
   }
 
-  // Lock
-  win.setResizable(false);
-  win.setMaximizable(false);
-  win.setAspectRatio(0); // Reset aspect ratio requirement since size is fixed
+  if (win.isResizable()) win.setResizable(false);
+  if (win.isMaximizable()) win.setMaximizable(false);
 
   return changed;
 };
