@@ -211,6 +211,12 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     description:
       "Daum Game Starter가 관리자 권한을 요구하지 않도록 레지스트리를 수정하여 실행합니다. (권장)",
   },
+  HARDWARE_ACCELERATION: {
+    key: "hardwareAcceleration",
+    name: "Hardware Acceleration",
+    category: "Display",
+    description: "런처 화면을 그릴 때 하드웨어 가속을 사용합니다.",
+  },
   AUTO_RESOLUTION: {
     key: "autoResolution",
     name: "Automatic Resolution",
@@ -400,6 +406,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   aggressivePatchMode: false,
   skipDaumGameStarterUac: false,
   hideUacBypassSuggestion: false,
+  hardwareAcceleration: true,
   autoResolution: true,
   resolutionMode: "1440x960",
   knownGameVersions: {},

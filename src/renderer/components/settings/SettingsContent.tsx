@@ -43,7 +43,13 @@ interface Props {
     msg: string,
     variant?: "success" | "white" | "error" | "warning",
   ) => void;
-  onRestartRequired: () => void;
+  restartRequired?: boolean;
+  onRestartSaving?: (saving: boolean) => void;
+  onRestartRequired: (
+    id: string,
+    previous: SettingValue,
+    next: SettingValue,
+  ) => void;
   highlightSettingId?: string;
   highlightSectionId?: string;
 }
@@ -73,7 +79,8 @@ const SettingItemRenderer: React.FC<{
   item: SettingItem;
   initialValue: SettingValue | undefined;
   config: Record<string, SettingValue>; // Pass config for dependsOn check
-  onRestartRequired: () => void;
+  onRestartRequired: Props["onRestartRequired"];
+  onRestartSaving: Props["onRestartSaving"];
   onShowToast: (
     msg: string,
     variant?: "success" | "white" | "error" | "warning",
@@ -87,6 +94,7 @@ const SettingItemRenderer: React.FC<{
   initialValue,
   config,
   onRestartRequired,
+  onRestartSaving,
   onShowToast,
   onValueChange,
   onShowConfirm,
@@ -299,6 +307,10 @@ const SettingItemRenderer: React.FC<{
       !("defaultValue" in item) || item.defaultValue === undefined;
 
     if (isStoreBacked && window.electronAPI) {
+      if (item.requiresRestart) {
+        setIsProcessing(true);
+        onRestartSaving?.(true);
+      }
       try {
         await window.electronAPI.setConfig(item.id, newValue);
       } catch {
@@ -316,11 +328,16 @@ const SettingItemRenderer: React.FC<{
         if (restored !== undefined) onValueChange(item.id, restored);
         onShowToast("설정을 저장하지 못했습니다. 다시 시도해 주세요.", "error");
         return;
+      } finally {
+        if (item.requiresRestart) {
+          setIsProcessing(false);
+          onRestartSaving?.(false);
+        }
       }
     }
 
-    if (item.requiresRestart) {
-      onRestartRequired();
+    if (item.requiresRestart && previousValue !== undefined) {
+      onRestartRequired(item.id, previousValue, newValue);
     }
 
     // Create full context for listeners
@@ -458,6 +475,7 @@ const SettingItemRenderer: React.FC<{
   const currentVal = val;
   const isDisabled =
     disabled ||
+    (item.requiresRestart && val === undefined) ||
     isProcessing ||
     (!!actionId && (!action || action.disabled === true));
 
@@ -679,13 +697,14 @@ export const SettingsContent: React.FC<Props> = ({
   category,
   onClose,
   onShowToast,
+  restartRequired,
   onRestartRequired,
+  onRestartSaving,
   highlightSettingId,
   highlightSectionId,
 }) => {
   // Global Config Sync State
   const [config, setConfig] = useState<Record<string, SettingValue>>({});
-  const [restartRequired, setRestartRequired] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(false);
 
   // Load Config and Sync with Main Process
@@ -758,11 +777,6 @@ export const SettingsContent: React.FC<Props> = ({
     setConfig((prev) => ({ ...prev, [id]: value }));
   }, []);
 
-  const handleRestartNotice = () => {
-    setRestartRequired(true);
-    onRestartRequired();
-  };
-
   return (
     <div
       className={`settings-content ${animationsEnabled ? "animations-enabled" : ""}`}
@@ -801,7 +815,8 @@ export const SettingsContent: React.FC<Props> = ({
                     item={item}
                     config={config}
                     initialValue={currentValue}
-                    onRestartRequired={handleRestartNotice}
+                    onRestartRequired={onRestartRequired}
+                    onRestartSaving={onRestartSaving}
                     onShowToast={onShowToast}
                     onValueChange={handleUpdateConfig}
                     onShowConfirm={(props) => setConfirmProps(props)}
@@ -825,7 +840,7 @@ export const SettingsContent: React.FC<Props> = ({
         <div className="restart-notice-wrapper">
           <div className="restart-notice">
             <span className="material-symbols-outlined">info</span>
-            <span>일부 설정은 앱을 재시작해야 적용됩니다.</span>
+            <span>런처를 다시 시작하면 변경 사항이 적용됩니다.</span>
           </div>
         </div>
       )}

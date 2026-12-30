@@ -477,6 +477,19 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
         ],
       },
       {
+        id: "graphics",
+        title: "그래픽",
+        items: [
+          {
+            id: "hardwareAcceleration",
+            type: "switch",
+            label: "하드웨어 가속 사용",
+            description: "런처 화면이 깜빡이거나 잔상이 남으면 꺼 보세요.",
+            requiresRestart: true,
+          },
+        ],
+      },
+      {
         id: "game_visibility",
         title: "게임 선택",
         items: [],

@@ -217,6 +217,11 @@ import type {
 import type { GameVersionContext, RemoteWebRootPayload } from "../shared/types";
 import type { TwitchRewardService } from "./services/TwitchRewardService";
 
+// Electron only accepts this preference before app readiness.
+if (getConfig("hardwareAcceleration") === false) {
+  app.disableHardwareAcceleration();
+}
+
 // Set App Name explicitly for Windows Branding
 // Dynamically set in broadcastTitleUpdate
 // app.setName("POE2 Unofficial Launcher");
