@@ -49,6 +49,14 @@ export type GameInstallPathConflictResolutions = Record<
   Record<ActiveGame, GameInstallPathConflictResolution | null>
 >;
 
+export interface LauncherPrompt {
+  id: number;
+  kind: "save" | "update" | "minimize" | "close";
+  accent?: string;
+  expiresAt: number;
+}
+export type LauncherPromptAction = "confirm" | "cancel" | "never";
+
 export interface AppConfig {
   [key: string]: unknown;
   serviceChannel: ServiceChannel;
@@ -99,6 +107,7 @@ export interface AppConfig {
   autoResolution: boolean;
   resolutionMode: "1440x960" | "1080x720" | "fullscreen";
   // Account Caching
+  askToSaveKakaoLogin: boolean;
   kakaoAccountId?: string;
   gggAccountId?: string;
 
@@ -981,6 +990,11 @@ export interface ElectronAPI {
   // [Account ID & Validation]
   triggerAccountValidation: (serviceId: AppConfig["serviceChannel"]) => void;
   showLoginWindow: (serviceId: AppConfig["serviceChannel"]) => void;
+  deleteKakaoLoginCredentials: () => Promise<boolean>;
+  onLauncherPrompt: (
+    listener: (prompt: LauncherPrompt | null) => void,
+  ) => () => void;
+  respondToLauncherPrompt: (id: number, action: LauncherPromptAction) => void;
   onAccountUpdate: (callback: (data: AccountUpdateData) => void) => () => void;
 
   // [UAC Migration]

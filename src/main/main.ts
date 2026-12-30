@@ -96,6 +96,10 @@ import { registerDiagnosticLogIpc } from "./ipc/diagnostic-log-ipc";
 import { registerEventNotificationIpc } from "./ipc/event-notifications";
 import { registerGameStatusIpc } from "./ipc/game-status-ipc";
 import {
+  PROMPT_PARTITION,
+  registerLauncherPrompts,
+} from "./ipc/launcher-prompts";
+import {
   createRenewedPatchReservation,
   deleteRenewedPatchReservation,
 } from "./ipc/renewed-patch-reservation-ipc";
@@ -111,6 +115,7 @@ import {
   CLOUDFLARE_REVEAL_DELAY_MS,
   KakaoChallengeGate,
 } from "./kakao/cloudflare-challenge";
+import { registerKakaoLoginCredentialIpc } from "./kakao/login-credentials";
 import { isExpectedNavigationAbort } from "./kakao/navigation-error";
 import { SecurityCenterWait } from "./kakao/security-center-wait";
 import {
@@ -537,8 +542,9 @@ app.on("web-contents-created", (_, wc) => {
         previousDocumentId,
       });
   });
-  wc.on("did-navigate", (_event, url) => {
-    kakaoChallengeGate.commit(wc.id, url);
+  wc.on("did-navigate", (_event, url, httpResponseCode) => {
+    kakaoChallengeGate.commit(wc.id, url, httpResponseCode);
+    loginCredentials.navigated(wc.id, url);
     if (
       wc.session === session.fromPartition(KAKAO_PARTITION) &&
       securityWait.commit(wc)
@@ -574,6 +580,12 @@ app.on("web-contents-created", (_, wc) => {
     },
   );
   wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (isMainFrame)
+      loginCredentials.navigated(
+        wc.id,
+        url,
+        kakaoChallengeGate.pageState(wc.id).documentId,
+      );
     if (wc.session === session.fromPartition(KAKAO_PARTITION))
       logKakaoDiagnostic(wc.id, "navigation.in-page", { url, isMainFrame });
   });
@@ -1684,6 +1696,7 @@ ipcMain.handle("admin:is-session-active", () => isAdminSessionActive());
 ipcMain.on("admin:relaunch", () => relaunchAsAdmin());
 
 ipcMain.handle("session:logout", async () => {
+  loginCredentials.discard();
   try {
     serviceManager
       .get<TwitchRewardService>("TwitchRewardService")
@@ -1882,6 +1895,8 @@ function setNavigationTrigger(
       if (appContext) appContext.gameWindow = selectedWindow;
     }
   }
+  if (trigger && trigger !== "ACCOUNT_VALIDATION" && parentId === undefined)
+    loginCredentials.discard();
   kakaoChallengeGate.setTrigger(webContentsId, trigger ?? null, parentId);
   if (parentId === undefined) startWait.bindRoot(webContentsId);
   if (trigger) logKakaoDiagnostic(webContentsId, "task.bound", { parentId });
@@ -1922,6 +1937,49 @@ ipcMain.handle("kakao:get-page-state", (event) => {
   return kakaoChallengeGate.pageState(event.sender.id);
 });
 
+const launchPrompts = registerLauncherPrompts({
+  mainWindow: () => mainWindow,
+  getConfig: getEffectiveConfig,
+  quit: quitAfterGameStart,
+  authenticating: () =>
+    !!context.hasActiveLogin?.() ||
+    Array.from(navigationTriggerContexts).some(([id, trigger]) => {
+      if (
+        !trigger.startsWith("GAME_START_") ||
+        kakaoChallengeGate.isRetired(id)
+      )
+        return false;
+      if (securityWait.managesTimeout(id) || kakaoChallengeGate.taskBlocked(id))
+        return true;
+      const wc = webContents.fromId(id);
+      if (!wc || wc.isDestroyed()) return false;
+      const win = BrowserWindow.fromWebContents(wc);
+      return (
+        !!win &&
+        !win.isDestroyed() &&
+        (!!context.isForcedVisible?.(win.id) ||
+          URL.parse(wc.getURL())?.hostname === "accounts.kakao.com")
+      );
+    }),
+  shuttingDown: isShutdownRequested,
+  setNever: () => setConfigWithEvent("askToSaveKakaoLogin", false),
+  preload: path.join(__dirname, "preload.js"),
+  rendererUrl: VITE_DEV_SERVER_URL,
+});
+
+const loginCredentials = registerKakaoLoginCredentialIpc({
+  askToSave: launchPrompts.askToSave,
+  gate: kakaoChallengeGate,
+  getTrigger: getNavigationTrigger,
+  getAppContents: () =>
+    mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow.webContents
+      : undefined,
+  isIsolated: (contents) =>
+    (contents as ExtendedWebContents).getLastWebPreferences?.()
+      ?.contextIsolation === true,
+});
+
 // Cache for specific login URLs encountered during validation
 const pendingLoginUrls = new Map<string, string>(); // ServiceId -> URL
 
@@ -1947,7 +2005,10 @@ const isNavigating = new Set<string>();
 
 // --- Account Validation Engine ---
 
-async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
+async function runAccountValidation(
+  serviceId: AppConfig["serviceChannel"],
+  sourceTask?: number,
+) {
   if (serviceId !== "Kakao Games" || isShutdownRequested()) return;
 
   if (
@@ -1977,6 +2038,7 @@ async function runAccountValidation(serviceId: AppConfig["serviceChannel"]) {
   // Mark the game window for validation
   if (gw && !gw.isDestroyed()) {
     setNavigationTrigger(gw.webContents.id, "ACCOUNT_VALIDATION");
+    loginCredentials.validationStarted(sourceTask, gw.webContents.id);
     validationOwnerWebContentsId = gw.webContents.id;
     setValidationMode(true);
 
@@ -2016,9 +2078,10 @@ ipcMain.on(
   ) => {
     if (!acceptsKakaoPage(event, documentId, "account:trigger-validation"))
       return;
-    runAccountValidation(serviceId).catch((err) =>
-      logger.error("[Account] Error running validation:", err),
-    );
+    runAccountValidation(
+      serviceId,
+      kakaoChallengeGate.taskId(event.sender.id),
+    ).catch((err) => logger.error("[Account] Error running validation:", err));
   },
 );
 
@@ -2086,7 +2149,8 @@ ipcMain.on(
   (event, id: string, documentId?: number | null) => {
     if (!acceptsKakaoPage(event, documentId, "kakao:account-id-fetched"))
       return;
-    logger.log(`[Account] Fetched ID for Kakao: ${id}`);
+    loginCredentials.accountVerified(event, documentId, id);
+    logger.log("[Account] Fetched Kakao account.");
     setValidationMode(false);
 
     // Update Config Cache
@@ -2111,6 +2175,7 @@ ipcMain.on(
   (event, data?: { url?: string }, documentId?: number | null) => {
     if (!acceptsKakaoPage(event, documentId, "kakao:login-required", data?.url))
       return;
+    loginCredentials.discard();
     logger.log("[Account] Login required for Kakao.");
     serviceManager
       .get<TwitchRewardService>("TwitchRewardService")
@@ -2219,7 +2284,7 @@ const createHandleWindowOpen =
         show: shouldShowAtInit,
         webPreferences: {
           nodeIntegration: false,
-          contextIsolation: false,
+          contextIsolation: parentPartition === KAKAO_PARTITION,
           preload: path.join(__dirname, "kakao/preload.js"),
           partition: parentPartition,
         },
@@ -2868,6 +2933,8 @@ async function createWindow() {
         logger.log("[Main] Starting hidden (minimized to tray).");
       }
 
+      launchPrompts.windowReady();
+
       // [Fix] Defer Version Check until Window is Ready
       setTimeout(async () => {
         // Check for launcher update (version change)
@@ -2963,6 +3030,7 @@ async function createWindow() {
   };
 
   mainWindow.on("show", () => {
+    launchPrompts.windowReady();
     syncNewsActivation("show");
     syncSubWindowsVisibility(true);
     mainWindow?.webContents.send("app:window-show");
@@ -2970,11 +3038,18 @@ async function createWindow() {
     refreshCurrentGameInstallStatusIfStale("window-show");
   });
   mainWindow.on("hide", () => {
+    launchPrompts.windowUnavailable(true);
     newsService.setActive(false);
     syncSubWindowsVisibility(false);
   });
-  mainWindow.on("minimize", () => syncNewsActivation("minimize"));
-  mainWindow.on("restore", () => syncNewsActivation("restore"));
+  mainWindow.on("minimize", () => {
+    launchPrompts.windowUnavailable(false);
+    syncNewsActivation("minimize");
+  });
+  mainWindow.on("restore", () => {
+    launchPrompts.windowReady();
+    syncNewsActivation("restore");
+  });
   syncNewsActivation("initial");
 
   mainWindow.on("enter-full-screen", () => syncDebugWindow("FullScreenEnter"));
@@ -3733,10 +3808,14 @@ ipcMain.on("window-close", (event) => {
 // Internal API Interface to avoid raw 'any'
 interface ExtendedWebContents extends Electron.WebContents {
   getWebPreferences(): Electron.WebPreferences;
+  getLastWebPreferences?(): Electron.WebPreferences;
 }
 
 // Global Listener for New Windows (Popups)
 app.on("browser-window-created", (_, window) => {
+  // The trusted dialog owns its visibility; it is not an automation popup.
+  if (window.webContents.session === session.fromPartition(PROMPT_PARTITION))
+    return;
   window.on("show", noteLauncherActivity);
   window.on("hide", noteLauncherActivity);
   // 1. Enable recursive popup handling with Partition Inheritance
@@ -3785,7 +3864,7 @@ app.on("browser-window-created", (_, window) => {
   window.webContents.setWindowOpenHandler(
     createHandleWindowOpen(
       window.webContents.id,
-      currentPartition,
+      isKakaoWindow ? KAKAO_PARTITION : currentPartition,
       isKakaoWindow,
     ),
   );
@@ -4007,7 +4086,11 @@ eventBus.register({
 registerShutdownHandlers(
   (quitting) => {
     isQuitting = quitting;
-    if (quitting) securityWait.clear();
+    if (quitting) {
+      launchPrompts.dismiss();
+      loginCredentials.discard();
+      securityWait.clear();
+    }
   },
   installDownloadedForRelaunch,
   (saveTrigger, saveResult) =>

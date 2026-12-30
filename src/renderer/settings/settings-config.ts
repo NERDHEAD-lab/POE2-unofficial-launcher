@@ -781,6 +781,33 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
               }
             },
           },
+          {
+            id: "askToSaveKakaoLogin",
+            type: "check",
+            label: "로그인 정보 저장 여부 묻기",
+            icon: "password",
+          },
+          {
+            id: "delete_kakao_login_credentials",
+            type: "button",
+            label: "저장된 카카오 로그인 정보",
+            buttonText: "삭제",
+            variant: "danger",
+            defaultValue: false,
+            onClickListener: async ({ showToast }) => {
+              try {
+                const deleted =
+                  await window.electronAPI.deleteKakaoLoginCredentials();
+                showToast(
+                  deleted
+                    ? "저장된 카카오 로그인 정보를 삭제했습니다."
+                    : "카카오 로그인 정보를 삭제하지 못했습니다.",
+                );
+              } catch {
+                showToast("카카오 로그인 정보를 삭제하지 못했습니다.");
+              }
+            },
+          },
         ],
       },
       {

@@ -7,6 +7,7 @@ import App from "./App";
 import DebugConsole from "./components/DebugConsole";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import FatalErrorModal from "./components/modals/FatalErrorModal";
+import { LauncherPromptModal } from "./components/modals/LauncherPromptModal";
 import { GameStateProvider } from "./contexts/GameStateContext";
 import { removeLauncherSplashForGamePathDiagnosticQaFixture } from "./qa/game-path-diagnostic-qa-dom";
 import { GamePathDiagnosticQaFixture } from "./qa/GamePathDiagnosticQaFixture";
@@ -17,6 +18,8 @@ import type { FatalErrorPayload } from "../shared/types";
 
 import "./App.css";
 
+const isLoginPrompt = window.location.hash === "#kakao-save-prompt";
+if (isLoginPrompt) document.getElementById("launcher-splash")?.remove();
 const isDebug = window.location.hash === DEBUG_APP_CONFIG.HASH;
 const gamePathDiagnosticQaFixture = parseGamePathDiagnosticQaSearch(
   window.location.search,
@@ -108,7 +111,9 @@ export const Root = () => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {gamePathDiagnosticQaFixture ? (
+    {isLoginPrompt ? (
+      <LauncherPromptModal />
+    ) : gamePathDiagnosticQaFixture ? (
       <GamePathDiagnosticQaFixture
         mode={gamePathDiagnosticQaFixture.fixtureMode}
         runId={gamePathDiagnosticQaFixture.runId}

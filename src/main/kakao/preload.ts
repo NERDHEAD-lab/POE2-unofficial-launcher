@@ -21,6 +21,7 @@ import {
   getElementText,
 } from "./account-validation-dom";
 import { AutomationClock } from "./automation-clock";
+import { setupKakaoLoginAutofill } from "./login-autofill";
 import {
   hasVisibleKakaoLoginForm,
   hasVisibleKakaoQrLoginPrompt,
@@ -70,6 +71,7 @@ interface PageHandler {
 
 // --- DOM Selectors ---
 
+const GAME_START_CONTROL = ".btn-start-game";
 const SELECTORS = {
   POE2: {
     INTRO_MODAL: "#layerIntro.on",
@@ -83,7 +85,7 @@ const SELECTORS = {
   },
   LAUNCHER: {
     GAME_START_BUTTONS: [
-      ".btn-start-game",
+      GAME_START_CONTROL,
       "span.btn_g",
       ".popup__link--confirm",
     ],
@@ -463,9 +465,7 @@ const AccountValidationHandler: PageHandler = {
       // Throttle Tier 1 log to once every 5 seconds to reduce noise
       const now = Date.now();
       if (now - lastTier1LogTime > 5000) {
-        logger.log(
-          `[AccountValidationHandler] Tier 1 Success: GGB Logged in (${getElementText(ggbNickname)})`,
-        );
+        logger.log("[AccountValidationHandler] Tier 1 Success: GGB logged in.");
         lastTier1LogTime = now;
       }
 
@@ -473,7 +473,7 @@ const AccountValidationHandler: PageHandler = {
       const accountId = getElementText(statusBarNickname);
       if (accountId) {
         logger.log(
-          `[AccountValidationHandler] Tier 2 Success: Found POE Account ID: ${accountId}`,
+          "[AccountValidationHandler] Tier 2 Success: POE account verified.",
         );
         sendPageMessage("kakao:account-id-fetched", accountId);
         if (obs) obs.disconnect();
@@ -655,6 +655,19 @@ const KakaoLoginHandler: PageHandler = {
   triggeredBy: ["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_MANUAL_LOGIN"],
   execute: (context) => {
     logger.log(`[Handler] Executing ${KakaoLoginHandler.name}`);
+
+    if (process.contextIsolated && automationDocumentId != null) {
+      const documentId = automationDocumentId;
+      setupKakaoLoginAutofill({
+        read: () => ipcRenderer.invoke("kakao-credentials:read", documentId),
+        ask: () =>
+          ipcRenderer.sendSync("kakao-credentials:ask", documentId) === true,
+        stage: (credentials) =>
+          ipcRenderer.send("kakao-credentials:stage", documentId, credentials),
+        discard: () =>
+          ipcRenderer.send("kakao-credentials:discard", documentId),
+      });
+    }
 
     let hasAutoChecked = false;
     const reveal = createVisibilityRequest(context, "Kakao login page");
@@ -1145,8 +1158,24 @@ const LauncherCompletionHandler: PageHandler = {
 
     observeAndInteract((obs) => {
       for (const sel of SELECTORS.LAUNCHER.GAME_START_BUTTONS) {
-        const btn = document.querySelector(sel);
-        if (safeClick(btn as HTMLElement)) {
+        const btn = document.querySelector<HTMLElement>(sel);
+        // Legacy confirmation buttons may dismiss errors or login prompts.
+        // Inspect the dedicated start control before the click mutates the page.
+        const authorized =
+          sel === GAME_START_CONTROL &&
+          btn &&
+          !btn.matches(":disabled, [aria-disabled=true]") &&
+          btn.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          }) &&
+          !SELECTORS.LAUNCHER.LOGIN_REQUIRED_TEXTS.some((text) =>
+            document.body.innerText.includes(text),
+          );
+        // The click can immediately navigate and retire this document.
+        // Report the authenticated state while the same frame is current.
+        if (authorized) sendPageMessage("kakao-credentials:game-authorized");
+        if (safeClick(btn)) {
           if (obs) obs.disconnect();
           return true;
         }

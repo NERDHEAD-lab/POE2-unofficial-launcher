@@ -8,6 +8,8 @@ import {
   UpdateStatus,
   PatchProgress,
   AccountUpdateData,
+  LauncherPrompt,
+  LauncherPromptAction,
   PatchReservation,
   RenewedPatchReservation,
   RemoteFontItem,
@@ -439,6 +441,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.send("account:trigger-validation", serviceId),
   showLoginWindow: (serviceId: AppConfig["serviceChannel"]) =>
     ipcRenderer.send("account:show-login-window", serviceId),
+  onLauncherPrompt: (listener: (prompt: LauncherPrompt | null) => void) => {
+    const handle = (_event: IpcRendererEvent, prompt: LauncherPrompt | null) =>
+      listener(prompt);
+    ipcRenderer.on("launcher:prompt", handle);
+    ipcRenderer.send("launcher:prompt-ready");
+    return () => ipcRenderer.off("launcher:prompt", handle);
+  },
+  respondToLauncherPrompt: (id: number, action: LauncherPromptAction) =>
+    ipcRenderer.send("launcher:prompt-response", id, action),
+  deleteKakaoLoginCredentials: () =>
+    ipcRenderer.invoke("kakao-credentials:delete"),
   onAccountUpdate: (callback: (data: AccountUpdateData) => void) => {
     const handler = (_event: IpcRendererEvent, data: AccountUpdateData) =>
       callback(data);

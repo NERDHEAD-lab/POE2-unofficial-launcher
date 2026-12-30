@@ -13,8 +13,11 @@ export type PageVisibilityMode = "hidden" | "user-required";
 export type SecurityCenterVisibilityState =
   "auto-progress" | "user-required" | "unresolved";
 
+export const KAKAO_LOGIN_ID_INPUT = 'input[name="loginId"]';
+export const KAKAO_LOGIN_PASSWORD_INPUT = 'input[name="password"]';
+
 const KAKAO_LOGIN_ID_INPUT_SELECTORS = [
-  'input[name="loginId"]',
+  KAKAO_LOGIN_ID_INPUT,
   'input[name="email"]',
   'input[name="id"]',
   'input[id*="loginId"]',
@@ -24,7 +27,7 @@ const KAKAO_LOGIN_ID_INPUT_SELECTORS = [
 ] as const;
 
 const KAKAO_LOGIN_PASSWORD_INPUT_SELECTORS = [
-  'input[name="password"]',
+  KAKAO_LOGIN_PASSWORD_INPUT,
   'input[id*="password"]',
   'input[type="password"]',
 ] as const;
