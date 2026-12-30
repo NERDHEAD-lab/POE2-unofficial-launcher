@@ -61,6 +61,7 @@ import KakaoStarterUacModal from "./components/modals/KakaoStarterUacModal";
 import MigrationModal from "./components/modals/MigrationModal";
 import NoticeModal from "./components/modals/NoticeModal";
 import { OnboardingModal } from "./components/modals/OnboardingModal";
+import { LauncherPromptModal } from "./components/modals/LauncherPromptModal";
 import { PatchFixModal } from "./components/modals/PatchFixModal";
 import { PatchReservationModal } from "./components/modals/PatchReservationModal";
 import EventNotificationModal from "./components/modals/EventNotificationModal";
@@ -2263,6 +2264,8 @@ function App() {
         onUninstallDaum={handleUninstallDaumGameStarter}
         onClose={handleCloseKakaoStarterMigration}
       />
+
+      <LauncherPromptModal />
 
       <KakaoMaintenanceModal
         info={kakaoMaintenanceInfo}

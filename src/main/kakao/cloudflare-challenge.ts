@@ -14,7 +14,11 @@ interface WindowState {
   visible: boolean;
   revealTimer?: ReturnType<typeof setTimeout>;
   documentId: number | null;
-  committed: { challenge: boolean; documentId: number | null };
+  committed: {
+    challenge: boolean;
+    documentId: number | null;
+    successfulUrl?: string;
+  };
   request?: { id: number; response?: { url: string; challenge: boolean } };
 }
 
@@ -211,7 +215,17 @@ export class KakaoChallengeGate {
     if (wasChallenged && !state.challenge) this.resumeTask(state.task);
   }
 
-  commit(id: number, url: string) {
+  successfulDocument(id: number, url: URL) {
+    const state = this.windows.get(id);
+    return (
+      !!state &&
+      state.documentId !== null &&
+      state.committed.documentId === state.documentId &&
+      state.committed.successfulUrl === documentUrl(url.href)
+    );
+  }
+
+  commit(id: number, url: string, httpResponseCode = 0) {
     const state = this.windows.get(id);
     if (!state) return;
     const response = state.request?.response;
@@ -220,6 +234,10 @@ export class KakaoChallengeGate {
       state.challenge = response.challenge;
     state.documentId = ++this.sequence;
     state.committed = {
+      successfulUrl:
+        httpResponseCode >= 200 && httpResponseCode < 300
+          ? documentUrl(url)
+          : undefined,
       challenge: state.challenge,
       documentId: state.documentId,
     };
@@ -261,6 +279,10 @@ export class KakaoChallengeGate {
         (state) => state.task === task && state.challenge,
       )
     );
+  }
+
+  taskId(id: number) {
+    return this.retired.has(id) ? undefined : this.windows.get(id)?.task;
   }
 
   taskMembers(id: number) {

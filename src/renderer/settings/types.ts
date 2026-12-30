@@ -282,6 +282,8 @@ export interface SettingButton extends BaseSettingItem {
   defaultValue?: boolean;
   /** 버튼에 표시될 텍스트 */
   buttonText: string;
+  /** 비활성화된 동안에도 진행 상태와 설명을 읽을 수 있게 표시 */
+  busyWhenDisabled?: boolean;
   /** 버튼 스타일 변형 (default, primary, danger 등) */
   variant?: "default" | "primary" | "danger";
   /** 클릭 시 실행될 액션 ID (이벤트 핸들러 등에서 구분용) */

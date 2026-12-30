@@ -57,6 +57,11 @@ function setupProcessStart(closeAction: "minimize" | "close") {
   const context = {
     mainWindow,
     gameWindow,
+    launchPrompts: {
+      authenticating: () => false,
+      gameStarted: vi.fn(),
+      gameStopped: vi.fn(),
+    },
     getConfig: (key: keyof typeof config) => config[key],
   } as unknown as AppContext;
   mocks.getAllWindows.mockReturnValue([
@@ -112,6 +117,69 @@ describe("Kakao windows during launcher shutdown", () => {
     },
   );
 
+  it.each([
+    ["POE1", StartPoe1KakaoHandler],
+    ["POE2", StartPoe2KakaoHandler],
+  ] as const)(
+    "does not start %s on a pending or failed logout",
+    async (gameId, handler) => {
+      const logout = Promise.withResolvers<boolean>();
+      const ensureGameWindow = vi.fn();
+      const context = {
+        kakaoLogout: { result: logout.promise, startQueued: false },
+        ensureGameWindow,
+      } as unknown as AppContext;
+      const pending = handler.handle(
+        {
+          type: EventType.UI_GAME_START_CLICK,
+          payload: { gameId, serviceId: "Kakao Games" },
+        },
+        context,
+      );
+      expect(ensureGameWindow).not.toHaveBeenCalled();
+      logout.resolve(false);
+      await pending;
+      expect(ensureGameWindow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("starts only the first queued game after successful logout", async () => {
+    const logout = Promise.withResolvers<boolean>();
+    const win = {
+      isDestroyed: () => false,
+      webContents: { id: 97, getURL: () => "", send: vi.fn() },
+      loadURL: vi.fn(async () => {}),
+    };
+    const ensureGameWindow = vi.fn(() => win);
+    const context = {
+      kakaoLogout: { result: logout.promise, startQueued: false },
+      ensureGameWindow,
+      disableValidationMode: vi.fn(),
+    } as unknown as AppContext;
+    const first = StartPoe1KakaoHandler.handle(
+      {
+        type: EventType.UI_GAME_START_CLICK,
+        payload: { gameId: "POE1", serviceId: "Kakao Games" },
+      },
+      context,
+    );
+    const second = StartPoe2KakaoHandler.handle(
+      {
+        type: EventType.UI_GAME_START_CLICK,
+        payload: { gameId: "POE2", serviceId: "Kakao Games" },
+      },
+      context,
+    );
+    expect(ensureGameWindow).not.toHaveBeenCalled();
+    logout.resolve(true);
+    await Promise.all([first, second]);
+    expect(ensureGameWindow).toHaveBeenCalledOnce();
+    expect(win.webContents.send).toHaveBeenCalledWith("execute-game-start", {
+      gameId: "POE1",
+      serviceId: "Kakao Games",
+    });
+  });
+
   it("does not restart a timed-out launch when a slow homepage finishes loading", async () => {
     let resolveLoad!: () => void;
     const win = {
@@ -144,40 +212,45 @@ describe("Kakao windows during launcher shutdown", () => {
 
   it("identifies a game-triggered quit even without a recognized GGG path", async () => {
     const { context, mainWindow } = setupProcessStart("close");
-    context.quitAfterGameStart = vi.fn(async () => {});
     await eventBus.emit<ProcessEvent>(EventType.PROCESS_START, context, {
       name: "PathOfExile.exe",
       pid: 78,
       path: "",
     });
-    expect(context.quitAfterGameStart).toHaveBeenCalledOnce();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      78,
+      "PathOfExile.exe",
+    );
     expect(mainWindow.close).not.toHaveBeenCalled();
   });
 
-  it("skips navigation before the concurrent game-start handler requests quit", async () => {
-    const { notify, mainWindow, gameWindow, auxiliaryWindow } =
+  it("resets the automation window while the close can still be cancelled", async () => {
+    const { notify, context, mainWindow, gameWindow, auxiliaryWindow } =
       setupProcessStart("close");
-    mainWindow.close.mockImplementation(() =>
-      mocks.isShutdownRequested.mockReturnValue(true),
+    await notify();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      launcher.pid,
+      launcher.name,
     );
-
-    await notify();
-
-    expect(mainWindow.close).toHaveBeenCalledOnce();
-    expect(gameWindow.loadURL).not.toHaveBeenCalled();
-    expect(auxiliaryWindow.close).not.toHaveBeenCalled();
-  });
-
-  it("still resets the automation window when game start only minimizes the launcher", async () => {
-    const { notify, mainWindow, gameWindow, auxiliaryWindow } =
-      setupProcessStart("minimize");
-
-    await notify();
-
-    expect(mainWindow.close).toHaveBeenCalledOnce();
+    expect(mainWindow.close).not.toHaveBeenCalled();
     expect(gameWindow.loadURL).toHaveBeenCalledWith("about:blank");
     expect(gameWindow.hide).toHaveBeenCalledOnce();
     expect(auxiliaryWindow.close).toHaveBeenCalledOnce();
+  });
+
+  it("preserves login, consent and MFA windows when the process is detected", async () => {
+    const { notify, context, mainWindow, gameWindow, auxiliaryWindow } =
+      setupProcessStart("minimize");
+    context.launchPrompts!.authenticating = () => true;
+    await notify();
+    expect(context.launchPrompts?.gameStarted).toHaveBeenCalledWith(
+      launcher.pid,
+      launcher.name,
+    );
+    expect(gameWindow.loadURL).not.toHaveBeenCalled();
+    expect(gameWindow.hide).not.toHaveBeenCalled();
+    expect(mainWindow.close).not.toHaveBeenCalled();
+    expect(auxiliaryWindow.close).not.toHaveBeenCalled();
   });
 
   it("leaves subsequent window cleanup to Electron if quit starts during a reset", async () => {

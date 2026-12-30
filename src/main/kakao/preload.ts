@@ -3,6 +3,7 @@ import { ipcRenderer } from "electron";
 import {
   formatKakaoDiagnostic,
   KakaoDiagnosticLimiter,
+  summarizeKakaoDiagnosticUrl,
   type KakaoDiagnosticFields,
 } from "../../shared/kakao-diagnostics";
 import {
@@ -21,6 +22,7 @@ import {
   getElementText,
 } from "./account-validation-dom";
 import { AutomationClock } from "./automation-clock";
+import { setupKakaoLoginAutofill } from "./login-autofill";
 import {
   hasVisibleKakaoLoginForm,
   hasVisibleKakaoQrLoginPrompt,
@@ -40,6 +42,7 @@ import {
 // --- Interfaces ---
 
 interface HandlerContext {
+  manualLogin: boolean;
   setVisible: (visible: boolean) => void;
   getCurrentUrl: () => string;
 }
@@ -70,6 +73,7 @@ interface PageHandler {
 
 // --- DOM Selectors ---
 
+const GAME_START_CONTROL = ".btn-start-game";
 const SELECTORS = {
   POE2: {
     INTRO_MODAL: "#layerIntro.on",
@@ -83,7 +87,7 @@ const SELECTORS = {
   },
   LAUNCHER: {
     GAME_START_BUTTONS: [
-      ".btn-start-game",
+      GAME_START_CONTROL,
       "span.btn_g",
       ".popup__link--confirm",
     ],
@@ -129,7 +133,14 @@ const SELECTORS = {
 // --- Utils ---
 
 // --- Global State ---
+// The provider can remove the query with replaceState before DOMContentLoaded.
+// Remember the document's purpose, never the authorization code itself.
+const memberAuthReturn =
+  isKakaoMemberUrl(new URL(window.location.href)) &&
+  (new URLSearchParams(window.location.search).has("code") ||
+    new URLSearchParams(window.location.search).has("error"));
 let isValidationMode = false;
+let explicitlySignedOut = false;
 let automationDocumentId: number | null = null;
 let pageDeferred = false;
 let pageStarted = false;
@@ -344,6 +355,7 @@ function observeAndInteract(
   checkFn: (obs?: MutationObserver) => boolean,
   timeoutMs: number = 10000,
   onTimeout?: () => void,
+  attributeFilter?: string[],
 ) {
   if (!automationClock.paused && checkFn()) return;
 
@@ -382,7 +394,11 @@ function observeAndInteract(
     if (timeoutId !== undefined) automationClock.clearTimeout(timeoutId);
   };
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter,
+  });
 
   if (timeoutMs > 0) {
     timeoutId = automationClock.setTimeout(() => {
@@ -440,58 +456,88 @@ const AccountValidationHandler: PageHandler = {
   execute: async () => {
     logger.log(`[Handler] Executing ${AccountValidationHandler.name}`);
 
+    let isLoginClicked = false;
     let isSyncClicked = false;
     let lastTier1LogTime = 0;
 
-    observeAndInteract((obs) => {
-      // --- Tier 1: GGB Check (Daum Auth) ---
-      const { ggbNickname, ggbLoginBtn, statusBarNickname, statusBarLoginBtn } =
-        findKakaoAccountValidationElements(document);
+    observeAndInteract(
+      (obs) => {
+        // --- Tier 1: GGB Check (Daum Auth) ---
+        const {
+          ggbNickname,
+          ggbLoginBtn,
+          statusBarNickname,
+          statusBarLoginBtn,
+        } = findKakaoAccountValidationElements(document);
 
-      if (!ggbNickname) {
-        if (ggbLoginBtn) {
+        const accountId = getElementText(statusBarNickname);
+        if (
+          isValidationMode &&
+          explicitlySignedOut &&
+          ((!ggbNickname && ggbLoginBtn) ||
+            (ggbNickname && !accountId && statusBarLoginBtn))
+        ) {
+          sendPageMessage("kakao:login-required", { url: location.origin });
+          obs?.disconnect();
+          return true;
+        }
+        if (!ggbNickname) {
+          if (
+            ggbLoginBtn &&
+            !isLoginClicked &&
+            !(
+              ggbLoginBtn instanceof HTMLButtonElement && ggbLoginBtn.disabled
+            ) &&
+            ggbLoginBtn.getAttribute("aria-disabled") !== "true"
+          ) {
+            logger.log(
+              "[AccountValidationHandler] Tier 1 Error: Not logged in to GGB. Clicking Login.",
+            );
+            isLoginClicked = safeClick(
+              ggbLoginBtn as HTMLElement,
+              "GGB Login Button",
+            );
+            return false; // Wait for navigation
+          }
+          return false;
+        }
+
+        // --- Tier 2: StatusBar Check (POE Session Sync) ---
+        // Throttle Tier 1 log to once every 5 seconds to reduce noise
+        const now = Date.now();
+        if (now - lastTier1LogTime > 5000) {
           logger.log(
-            "[AccountValidationHandler] Tier 1 Error: Not logged in to GGB. Clicking Login.",
+            "[AccountValidationHandler] Tier 1 Success: GGB logged in.",
           );
-          safeClick(ggbLoginBtn as HTMLElement, "GGB Login Button");
+          lastTier1LogTime = now;
+        }
+
+        // Found POE Account ID!
+        if (accountId) {
+          logger.log(
+            "[AccountValidationHandler] Tier 2 Success: POE account verified.",
+          );
+          sendPageMessage("kakao:account-id-fetched", accountId);
+          if (obs) obs.disconnect();
+          return true;
+        }
+
+        // GGB is logged in, but StatusBar isn't. Need to sync.
+        if (statusBarLoginBtn && !isSyncClicked) {
+          logger.log(
+            "[AccountValidationHandler] Tier 2 Error: StatusBar needs sync. Clicking Login Link.",
+          );
+          isSyncClicked = true; // Prevents spamming clicks/logs before navigation
+          safeClick(statusBarLoginBtn as HTMLElement, "StatusBar Login Link");
           return false; // Wait for navigation
         }
+
         return false;
-      }
-
-      // --- Tier 2: StatusBar Check (POE Session Sync) ---
-      // Throttle Tier 1 log to once every 5 seconds to reduce noise
-      const now = Date.now();
-      if (now - lastTier1LogTime > 5000) {
-        logger.log(
-          `[AccountValidationHandler] Tier 1 Success: GGB Logged in (${getElementText(ggbNickname)})`,
-        );
-        lastTier1LogTime = now;
-      }
-
-      // Found POE Account ID!
-      const accountId = getElementText(statusBarNickname);
-      if (accountId) {
-        logger.log(
-          `[AccountValidationHandler] Tier 2 Success: Found POE Account ID: ${accountId}`,
-        );
-        sendPageMessage("kakao:account-id-fetched", accountId);
-        if (obs) obs.disconnect();
-        return true;
-      }
-
-      // GGB is logged in, but StatusBar isn't. Need to sync.
-      if (statusBarLoginBtn && !isSyncClicked) {
-        logger.log(
-          "[AccountValidationHandler] Tier 2 Error: StatusBar needs sync. Clicking Login Link.",
-        );
-        isSyncClicked = true; // Prevents spamming clicks/logs before navigation
-        safeClick(statusBarLoginBtn as HTMLElement, "StatusBar Login Link");
-        return false; // Wait for navigation
-      }
-
-      return false;
-    });
+      },
+      10000,
+      undefined,
+      ["disabled", "aria-disabled"],
+    );
   },
 };
 
@@ -504,7 +550,7 @@ const DaumGameLoginValidationHandler: PageHandler = {
   execute: (ctx) => {
     const initialHref = window.location.href;
     logger.log(
-      `[Validator] Detected Daum game login redirect during validation: ${initialHref}. Waiting ${DAUM_GAME_LOGIN_REDIRECT_GRACE_MS}ms before signalling login-required.`,
+      `[Validator] Detected Daum game login redirect. Waiting ${DAUM_GAME_LOGIN_REDIRECT_GRACE_MS}ms before signalling login-required.`,
     );
 
     ctx.setVisible(false);
@@ -514,12 +560,14 @@ const DaumGameLoginValidationHandler: PageHandler = {
         !shouldSignalDaumGameLoginRequired(initialHref, window.location.href)
       ) {
         logger.log(
-          `[Validator] Daum login redirect resolved before login-required signal: ${window.location.href}`,
+          "[Validator] Daum login redirect resolved before login-required signal.",
         );
         return;
       }
 
-      sendPageMessage("kakao:login-required", { url: initialHref });
+      sendPageMessage("kakao:login-required", {
+        url: location.origin + location.pathname,
+      });
       logger.log("[Validator] Validation stopped at Daum login redirect.");
     }, DAUM_GAME_LOGIN_REDIRECT_GRACE_MS);
   },
@@ -613,7 +661,12 @@ const DaumLoginHandler: PageHandler = {
   description: "Daum Login Page",
   match: (url) => url.hostname === "logins.daum.net",
   timeoutMs: -1, // No timeout for login
-  triggeredBy: ["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_VALIDATION"],
+  triggeredBy: [
+    "GAME_START_POE1",
+    "GAME_START_POE2",
+    "ACCOUNT_VALIDATION",
+    "ACCOUNT_MANUAL_LOGIN",
+  ],
   execute: (context) => {
     logger.log(`[Handler] Executing ${DaumLoginHandler.name}`);
 
@@ -655,6 +708,19 @@ const KakaoLoginHandler: PageHandler = {
   triggeredBy: ["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_MANUAL_LOGIN"],
   execute: (context) => {
     logger.log(`[Handler] Executing ${KakaoLoginHandler.name}`);
+
+    if (process.contextIsolated && automationDocumentId != null) {
+      const documentId = automationDocumentId;
+      setupKakaoLoginAutofill({
+        read: () => ipcRenderer.invoke("kakao-credentials:read", documentId),
+        ask: () =>
+          ipcRenderer.sendSync("kakao-credentials:ask", documentId) === true,
+        stage: (credentials) =>
+          ipcRenderer.send("kakao-credentials:stage", documentId, credentials),
+        discard: () =>
+          ipcRenderer.send("kakao-credentials:discard", documentId),
+      });
+    }
 
     let hasAutoChecked = false;
     const reveal = createVisibilityRequest(context, "Kakao login page");
@@ -896,13 +962,28 @@ const KakaoQRLoginHandler: PageHandler = {
 
 const KakaoSimpleLoginHandler: PageHandler = {
   name: "KakaoSimpleLoginHandler",
-  description: "Kakao Simple Login Page - Auto Click First Account",
+  description: "Kakao Simple Login Page",
   match: (url) =>
     url.hostname === "accounts.kakao.com" &&
     url.pathname.includes("/login/simple"),
-  triggeredBy: ["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_VALIDATION"],
-  execute: () => {
-    logger.log(`[Handler] Executing ${KakaoSimpleLoginHandler.name}`);
+  triggeredBy: [
+    "GAME_START_POE1",
+    "GAME_START_POE2",
+    "ACCOUNT_VALIDATION",
+    "ACCOUNT_MANUAL_LOGIN",
+  ],
+  execute: (context) => {
+    if (explicitlySignedOut || context.manualLogin) {
+      if (isValidationMode) {
+        sendPageMessage("kakao:login-required", {
+          url: location.origin + location.pathname,
+        });
+      } else {
+        sendPageMessage("automation:update-timeout", -1);
+        context.setVisible(true);
+      }
+      return;
+    }
     observeAndInteract((obs) => {
       // Try to click the first account in the list
       const firstItem = document.querySelector(
@@ -922,7 +1003,10 @@ const KakaoSimpleLoginHandler: PageHandler = {
 const KakaoGamesMemberLoginHandler: PageHandler = {
   name: "KakaoGamesMemberLoginHandler",
   description: "Kakao Games Member Login - Auto Click Kakao Login",
-  match: (url) => isKakaoGamesMemberLoginUrl(url),
+  match: (url) =>
+    !memberAuthReturn &&
+    !url.searchParams.has("error") &&
+    isKakaoGamesMemberLoginUrl(url),
   timeoutMs: -1,
   triggeredBy: [
     "GAME_START_POE1",
@@ -1145,8 +1229,24 @@ const LauncherCompletionHandler: PageHandler = {
 
     observeAndInteract((obs) => {
       for (const sel of SELECTORS.LAUNCHER.GAME_START_BUTTONS) {
-        const btn = document.querySelector(sel);
-        if (safeClick(btn as HTMLElement)) {
+        const btn = document.querySelector<HTMLElement>(sel);
+        // Legacy confirmation buttons may dismiss errors or login prompts.
+        // Inspect the dedicated start control before the click mutates the page.
+        const authorized =
+          sel === GAME_START_CONTROL &&
+          btn &&
+          !btn.matches(":disabled, [aria-disabled=true]") &&
+          btn.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          }) &&
+          !SELECTORS.LAUNCHER.LOGIN_REQUIRED_TEXTS.some((text) =>
+            document.body.innerText.includes(text),
+          );
+        // The click can immediately navigate and retire this document.
+        // Report the authenticated state while the same frame is current.
+        if (authorized) sendPageMessage("kakao-credentials:game-authorized");
+        if (safeClick(btn)) {
           if (obs) obs.disconnect();
           return true;
         }
@@ -1211,50 +1311,34 @@ const KCBCardAuthHandler: PageHandler = {
 /**
  * KakaoLoginValidationHandler
  * Handles the login page redirect during background validation.
- * It prevents the window from showing and signals 'Login Required' with the current URL.
+ * Keep the redirect local to this window. Only report which page needs login.
  */
 const KakaoLoginValidationHandler: PageHandler = {
   name: "KakaoLoginValidationHandler",
-  description: "Kakao Login Page (Validation Mode) - Capture URL & Disconnect",
+  description: "Kakao Login Page (Validation Mode)",
   match: (url) =>
     url.hostname === "accounts.kakao.com" && url.pathname.includes("/login"),
   triggeredBy: ["ACCOUNT_VALIDATION"],
   execute: (ctx) => {
-    logger.log(
-      `[Validator] Detected Login Redirect during validation: ${window.location.href}`,
-    );
-
-    // Explicitly hide just in case
     ctx.setVisible(false);
-
-    // Notify main process: Login is required, here is the context URL to resume later
-    sendPageMessage("kakao:login-required", { url: window.location.href });
-
-    // Stop validation since user interaction is needed
+    sendPageMessage("kakao:login-required", {
+      url: location.origin + location.pathname,
+    });
     logger.log("[Validator] Validation stuck at Login. Signalling failure.");
   },
 };
 
-/**
- * KakaoManualValidationHandler
- * Detects login success on homepage during manual login and hides window.
- */
+// This is both the login entry and its return page. Keep the same task until
+// the site actually shows both the Kakao session and the PoE account.
 const KakaoManualValidationHandler: PageHandler = {
   name: "KakaoManualValidationHandler",
-  description: "Manual Login Success Detector",
-  match: (url) => isKakaoPoeHomeUrl(url) && !url.hash.includes("autoStart"),
+  description: "Manual login and account verification",
+  match: (url) =>
+    isKakaoPoeHomeUrl(url) &&
+    !isDaumGameLoginRedirect(url) &&
+    !url.hash.includes("autoStart"),
   triggeredBy: ["ACCOUNT_MANUAL_LOGIN"],
-  execute: (ctx) => {
-    logger.log(
-      "[ManualLogin] Successfully reached homepage. Assuming login success.",
-    );
-    // 1. Hide Window
-    ctx.setVisible(false);
-    // 2. Clear Context so we don't accidentally match this again
-    sendPageMessage("account:clear-trigger");
-    // 3. Trigger immediate re-validation to refresh Account ID in UI
-    sendPageMessage("account:trigger-validation", "Kakao Games");
-  },
+  execute: AccountValidationHandler.execute,
 };
 
 const HANDLERS: PageHandler[] = [
@@ -1264,7 +1348,7 @@ const HANDLERS: PageHandler[] = [
   KakaoGamesMemberLoginHandler,
   KakaoGamesAgreementHandler,
   KakaoLoginValidationHandler, // Priority 3: Roadblock/Failure capture for other /login pages
-  KakaoManualValidationHandler, // Success Detector for manual mode
+  KakaoManualValidationHandler,
   DaumGameLoginValidationHandler,
   AccountValidationHandler,
   PoeMainHandler,
@@ -1297,8 +1381,11 @@ async function dispatchPageLogic(triggerContext?: string) {
   pageStarted = true;
   pageDeferred = false;
   automationDocumentId = page.documentId;
+  explicitlySignedOut = page.signedOut === true;
   const currentUrl = new URL(window.location.href);
-  logger.log(`[Game Window] Logic Dispatcher: ${currentUrl.href}`);
+  logger.log(
+    `[Game Window] Logic Dispatcher: ${summarizeKakaoDiagnosticUrl(currentUrl.href)}`,
+  );
 
   // If triggerContext not provided (rare), fetch it
   if (!triggerContext) {
@@ -1346,7 +1433,12 @@ async function dispatchPageLogic(triggerContext?: string) {
       }
 
       // Apply the new document's policy before a handler can navigate or await input.
-      const timeout = handler.timeoutMs ?? 10000;
+      // A missing provider button should leave the user on the member page.
+      const timeout =
+        triggerContext === "ACCOUNT_MANUAL_LOGIN" &&
+        handler === KakaoGamesMemberLoginHandler
+          ? 10000
+          : (handler.timeoutMs ?? 10000);
       sendPageMessage(
         isValidationMode
           ? "account:update-timeout"
@@ -1357,6 +1449,7 @@ async function dispatchPageLogic(triggerContext?: string) {
       // 2. Execute Handler with Context
       try {
         const context: HandlerContext = {
+          manualLogin: triggerContext === "ACCOUNT_MANUAL_LOGIN",
           setVisible: (visible: boolean) => {
             requestWindowVisibility(visible);
           },
@@ -1372,25 +1465,37 @@ async function dispatchPageLogic(triggerContext?: string) {
     }
   }
 
+  // Manual login can return through a callback or require an account choice.
+  // Do not inherit a previous page's warning timer or click a provider again.
+  if (
+    triggerContext === "ACCOUNT_MANUAL_LOGIN" &&
+    currentUrl.protocol === "https:"
+  ) {
+    sendPageMessage("automation:update-timeout", -1);
+    automationClock.setTimeout(
+      () => requestWindowVisibility(true),
+      UNHANDLED_PAGE_REVEAL_DELAY_MS,
+    );
+    return;
+  }
+
   // [New] Exceptional UI capture: Force show and log error if no handler matches during game start.
   // This ensures that unexpected pages (maintenance, extra redirects) are visible to the user.
   if (shouldRevealUnhandledAutomatedPage(triggerContext, currentUrl.href)) {
     const initialHref = currentUrl.href;
 
     logger.warn(
-      `[Game Window] Unhandled page candidate during automated flow: ${initialHref}. Waiting ${UNHANDLED_PAGE_REVEAL_DELAY_MS}ms before showing.`,
+      `[Game Window] Unhandled page candidate during automated flow: ${summarizeKakaoDiagnosticUrl(initialHref)}. Waiting ${UNHANDLED_PAGE_REVEAL_DELAY_MS}ms before showing.`,
     );
 
     automationClock.setTimeout(() => {
       if (window.location.href !== initialHref) {
-        logger.log(
-          `[Game Window] Unhandled page reveal skipped: URL changed from ${initialHref} to ${window.location.href}.`,
-        );
+        logger.log("[Game Window] Unhandled page reveal skipped: URL changed.");
         return;
       }
 
       logger.error(
-        `[Game Window] UNHANDLED PAGE DETECTED during automated flow: ${initialHref}`,
+        `[Game Window] UNHANDLED PAGE DETECTED during automated flow: ${summarizeKakaoDiagnosticUrl(initialHref)}`,
       );
       // Explicitly bypass local visibility helpers and force main process to show
       sendPageMessage("window-visibility-request", true);

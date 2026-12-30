@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://poe.kakaogames.com/"}
+/// <reference types="vitest/jsdom" />
 import { ipcRenderer } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,9 +10,15 @@ vi.mock("../utils/preload-logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-async function loadPage(trigger: string, blocked: boolean) {
+async function loadPage(
+  trigger: string,
+  blocked: boolean,
+  beforeReady?: () => void,
+  signedOut = false,
+) {
   vi.mocked(ipcRenderer.invoke).mockImplementation(async (channel) => {
-    if (channel === "kakao:get-page-state") return { blocked, documentId: 7 };
+    if (channel === "kakao:get-page-state")
+      return { blocked, documentId: 7, signedOut };
     if (channel === "account:get-trigger-context") return trigger;
   });
   let ready: (() => Promise<void>) | undefined;
@@ -19,11 +26,157 @@ async function loadPage(trigger: string, blocked: boolean) {
     if (event === "DOMContentLoaded") ready = listener as () => Promise<void>;
   });
   await import("../kakao/preload");
+  beforeReady?.();
   await ready?.();
   await vi.advanceTimersByTimeAsync(0);
 }
 
 describe("Cloudflare preload dispatch", () => {
+  it("never clicks the provider again when the callback clears its query before DOM ready", async () => {
+    const originalUrl = window.location.href;
+    try {
+      jsdom.reconfigure({
+        url: "https://member.kakaogames.com/login?code=fixture",
+      });
+      document.body.innerHTML = "<button>카카오 로그인</button>";
+      const clicked = vi.fn();
+      document.querySelector("button")!.onclick = clicked;
+      await loadPage("ACCOUNT_MANUAL_LOGIN", false, () =>
+        window.history.replaceState({}, "", "/login"),
+      );
+      expect(ipcRenderer.send).toHaveBeenCalledWith(
+        "automation:update-timeout",
+        -1,
+        7,
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(clicked).not.toHaveBeenCalled();
+      expect(ipcRenderer.send).toHaveBeenCalledWith(
+        "window-visibility-request",
+        true,
+        7,
+      );
+    } finally {
+      jsdom.reconfigure({ url: originalUrl });
+    }
+  });
+
+  it("does not reconnect a signed-out PoE account through a remaining games session", async () => {
+    window.history.replaceState({}, "", "/");
+    const clicked = vi.fn();
+    await loadPage(
+      "ACCOUNT_VALIDATION",
+      false,
+      () => {
+        document.body.innerHTML =
+          '<div class="kg-ggb__btn--my-info"><em>user</em></div><div id="statusBar"><div class="statusItem loggedInStatus"><div class="profile-link"><a></a></div></div><div class="row2 loggedOut"><a class="statusItem">로그인</a></div></div>';
+        document.querySelector<HTMLElement>(".loggedOut a")!.onclick = clicked;
+      },
+      true,
+    );
+    expect(clicked).not.toHaveBeenCalled();
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "kakao:login-required",
+      { url: location.origin },
+      7,
+    );
+  });
+
+  it("does not start a login when settings reopen after an explicit logout", async () => {
+    window.history.replaceState({}, "", "/");
+    const clicked = vi.fn();
+    await loadPage(
+      "ACCOUNT_VALIDATION",
+      false,
+      () => {
+        document.body.innerHTML =
+          '<button class="kg-ggb__btn--login">로그인</button>';
+        document.querySelector("button")!.onclick = clicked;
+      },
+      true,
+    );
+    expect(clicked).not.toHaveBeenCalled();
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "kakao:login-required",
+      { url: location.origin },
+      7,
+    );
+  });
+
+  it.each(["GAME_START_POE1", "GAME_START_POE2", "ACCOUNT_MANUAL_LOGIN"])(
+    "leaves account choice to the user after logout (%s)",
+    async (trigger) => {
+      const originalUrl = location.href;
+      const clicked = vi.fn();
+      try {
+        jsdom.reconfigure({ url: "https://accounts.kakao.com/login/simple" });
+        await loadPage(
+          trigger,
+          false,
+          () => {
+            document.body.innerHTML =
+              '<ul class="list_easy"><li><a role="button">account</a></li></ul>';
+            document.querySelector("a")!.onclick = clicked;
+          },
+          true,
+        );
+        expect(clicked).not.toHaveBeenCalled();
+        expect(ipcRenderer.send).toHaveBeenCalledWith(
+          "window-visibility-request",
+          true,
+          7,
+        );
+      } finally {
+        jsdom.reconfigure({ url: originalUrl });
+      }
+    },
+  );
+
+  it.each(["ACCOUNT_MANUAL_LOGIN", "ACCOUNT_VALIDATION"])(
+    "enters login once on a signed-out home page despite repeated DOM updates (%s)",
+    async (trigger) => {
+      window.history.replaceState({}, "", "/");
+      await loadPage(trigger, false);
+      const login = document.createElement("button");
+      login.className = "kg-ggb__btn--login";
+      login.disabled = true;
+      const clicked = vi.fn();
+      login.onclick = clicked;
+      document.body.append(login);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicked).not.toHaveBeenCalled();
+      login.disabled = false;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicked).toHaveBeenCalledOnce();
+      document.body.append(document.createElement("div"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicked).toHaveBeenCalledOnce();
+      expect(
+        vi.mocked(ipcRenderer.send).mock.calls.map(([channel]) => channel),
+      ).not.toContain("account:trigger-validation");
+    },
+  );
+
+  it("waits for both account indicators on return from manual login", async () => {
+    window.history.replaceState({}, "", "/");
+    document.body.innerHTML =
+      '<div class="kg-ggb__btn--my-info"><em>fixture</em></div>';
+    await loadPage("ACCOUNT_MANUAL_LOGIN", false);
+    expect(
+      vi.mocked(ipcRenderer.send).mock.calls.map(([channel]) => channel),
+    ).not.toContain("kakao:account-id-fetched");
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div id="statusBar"><div class="statusItem loggedInStatus"><div class="profile-link"><a>fixture-account</a></div></div></div>',
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ipcRenderer.send).toHaveBeenCalledWith(
+      "kakao:account-id-fetched",
+      "fixture-account",
+      7,
+    );
+  });
+
   it("pauses an existing parent's account observer while a child needs verification", async () => {
     window.history.replaceState({}, "", "/#validateLogin");
     await loadPage("ACCOUNT_VALIDATION", false);

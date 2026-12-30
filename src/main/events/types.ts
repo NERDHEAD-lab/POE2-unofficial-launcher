@@ -493,7 +493,12 @@ export interface AppContext {
   getConfig: (key?: string) => unknown;
   isForcedVisible?: (windowId: number) => boolean;
   hasActiveLogin?: () => boolean;
-  quitAfterGameStart?: () => Promise<void>;
+  kakaoLogout?: { result: Promise<boolean>; startQueued: boolean };
+  launchPrompts?: {
+    authenticating: () => boolean;
+    gameStarted: (pid: number, name: string) => void;
+    gameStopped: (pid: number) => void;
+  };
   hideAutomationWindow?: (window: BrowserWindow, reason: string) => void;
   disableValidationMode: () => void;
   getActiveAutomationWindow: () => BrowserWindow | null;

@@ -9,11 +9,34 @@ import {
   isDaumGameLoginRedirect,
   shouldHideReleasedAutomationWindow,
   shouldRequestVisibilityOnHandlerMatch,
+  shouldRevealLoginWithoutAlert,
   shouldRevealUnhandledAutomatedPage,
   shouldSignalDaumGameLoginRequired,
 } from "../kakao/visibility-policy";
 
 describe("kakao visibility policy", () => {
+  it("suppresses the extra delay dialog only on the settings login return page", () => {
+    const member = "https://member.kakaogames.com/login";
+    expect(
+      shouldRevealLoginWithoutAlert(
+        "ACCOUNT_MANUAL_LOGIN",
+        member + "?code=fixture",
+      ),
+    ).toBe(true);
+    expect(shouldRevealLoginWithoutAlert("ACCOUNT_MANUAL_LOGIN", member)).toBe(
+      true,
+    );
+    expect(shouldRevealLoginWithoutAlert("GAME_START_POE2", member)).toBe(
+      false,
+    );
+    expect(
+      shouldRevealLoginWithoutAlert(
+        "ACCOUNT_MANUAL_LOGIN",
+        "https://poe.kakaogames.com/login",
+      ),
+    ).toBe(false);
+  });
+
   it("does not reveal a transient Kakao login page before credentials are visible", () => {
     document.body.innerHTML = `
       <main>

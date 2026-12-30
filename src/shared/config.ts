@@ -223,6 +223,12 @@ export const CONFIG_METADATA: Record<string, ConfigDefinition> = {
     category: "Display",
     description: "자동 해상도 조정 시 사용할 해상도를 선택합니다.",
   },
+  ASK_TO_SAVE_KAKAO_LOGIN: {
+    key: "askToSaveKakaoLogin",
+    name: "Ask to save Kakao login",
+    category: "General",
+    description: "카카오 로그인 정보를 이 PC에 저장할지 묻습니다.",
+  },
   KAKAO_ACCOUNT_ID: {
     key: "kakaoAccountId",
     name: "Kakao Account ID",
@@ -375,6 +381,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   show_inactive_window_console: false,
   autoLaunch: false,
   launcherAutoUpdate: false,
+  askToSaveKakaoLogin: true,
   startMinimized: false,
   closeAction: "minimize",
   quitOnGameStart: false,

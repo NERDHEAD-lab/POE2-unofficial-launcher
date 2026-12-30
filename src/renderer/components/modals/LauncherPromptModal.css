@@ -1,0 +1,93 @@
+.launcher-prompt {
+  z-index: 12500;
+  color-scheme: dark;
+}
+.launcher-prompt .confirm-modal-content {
+  box-sizing: border-box;
+  max-width: 100%;
+  border-color: #424243;
+  box-shadow:
+    0 12px 42px #0009,
+    0 2px 6px #0006;
+}
+.launcher-prompt.login-prompt {
+  background: #181818;
+  animation: none;
+}
+.login-prompt .confirm-modal-content {
+  animation: none;
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.launcher-prompt .confirm-modal-header {
+  padding: 23px 24px 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.login-prompt .confirm-modal-header {
+  padding-bottom: 10px;
+}
+.launcher-prompt svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--theme-accent);
+}
+.launcher-prompt .confirm-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: -0.035em;
+}
+.launcher-prompt .confirm-message {
+  color: #c6c6c7;
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: -0.015em;
+  white-space: normal;
+  word-break: keep-all;
+}
+.launcher-prompt .confirm-modal-actions {
+  align-items: center;
+  padding: 15px 24px 16px;
+  gap: 10px;
+  border-top: 1px solid #303031;
+}
+.launcher-prompt button {
+  height: 38px;
+  padding: 0 20px;
+  min-width: 80px;
+  font: 500 14px var(--launcher-font-family);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.launcher-prompt .btn-confirm-primary {
+  font-weight: 700;
+}
+.launcher-prompt:not(.login-prompt) .btn-confirm-primary {
+  min-width: 120px;
+}
+.launcher-prompt .btn-confirm-secondary {
+  color: #e3e3e3;
+}
+.launcher-prompt .never {
+  color: #b5b5b5;
+  margin-right: auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.launcher-prompt .never:hover {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.launcher-prompt button:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 3px;
+}

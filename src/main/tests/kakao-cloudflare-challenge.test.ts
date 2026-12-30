@@ -226,3 +226,18 @@ describe("Kakao Cloudflare challenge gate", () => {
     expect(gate.taskBlocked(1)).toBe(true);
   });
 });
+
+it("requires a successful main-frame response at the original login completion path", () => {
+  const { gate } = setup("GAME_START_POE2");
+  const target = new URL(
+    "https://pubsvc.kakaogames.com/launcher/completed.html",
+  );
+  for (const status of [0, 302, 403, 500, 200]) {
+    gate.beginNavigation(1);
+    gate.commit(1, target.href, status);
+    expect(gate.successfulDocument(1, target)).toBe(status === 200);
+    expect(gate.successfulDocument(1, new URL("/other", target))).toBe(false);
+  }
+  gate.beginNavigation(1);
+  expect(gate.successfulDocument(1, target)).toBe(false);
+});

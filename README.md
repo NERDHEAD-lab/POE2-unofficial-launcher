@@ -53,7 +53,7 @@ A Windows desktop launcher that takes the friction out of starting **Path of Exi
 
 ### Privacy & security
 
-- **No stored passwords**. Login is handled by the publisher's own web flow inside a sandboxed Electron session; the launcher only relies on session cookies.
+- **Optional Kakao credential autofill**. When you sign in, you can choose to save your ID and password on this PC after a successful login. The launcher uses Windows encryption and fills both fields next time. You still sign in yourself. Manage save prompts or delete saved details under Settings → Account.
 - **Locked-down browser session**. The hidden game window runs in an isolated Electron session partition with sensitive web permissions (camera, microphone, geolocation, WebAuthn / passkey, MIDI, pointer lock, etc.) explicitly blocked.
 
 ## Installation
