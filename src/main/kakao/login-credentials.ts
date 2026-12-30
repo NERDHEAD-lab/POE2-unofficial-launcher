@@ -282,24 +282,11 @@ export function registerKakaoLoginCredentialIpc({
   });
   return {
     discard,
-    validationStarted(sourceTask: number | undefined, targetId: number) {
-      const next = gate.taskId(targetId);
-      if (
-        !pending ||
-        pending.trigger !== "ACCOUNT_MANUAL_LOGIN" ||
-        pending.task !== sourceTask ||
-        next === undefined
-      ) {
-        discard();
-        return;
-      }
-      pending.task = next;
-      pending.trigger = "ACCOUNT_VALIDATION";
-    },
     accountVerified(event: IpcMainEvent, documentId: unknown, id: string) {
       if (
         !pending ||
-        pending.trigger !== "ACCOUNT_VALIDATION" ||
+        pending.trigger !== "ACCOUNT_MANUAL_LOGIN" ||
+        pending.trigger !== getTrigger(event.sender.id) ||
         pending.task !== gate.taskId(event.sender.id) ||
         typeof id !== "string" ||
         !id.trim()

@@ -111,11 +111,7 @@ async function approve(event: ReturnType<typeof loginEvent>, value = fixture) {
   invoke("stage", event, 34, value);
 }
 function verified() {
-  const old = task++;
-  trigger = "ACCOUNT_VALIDATION";
-  flow.validationStarted(old, 5);
   flow.accountVerified(home(), 34, "verified");
-  trigger = "ACCOUNT_MANUAL_LOGIN";
 }
 
 async function register() {
@@ -230,9 +226,27 @@ it("only stages once with affirmative consent on the matching document", async (
   await approve(event);
   invoke("stage", event, 34, fixture);
   expect(electron.encrypt).toHaveBeenCalledOnce();
-  flow.validationStarted(500, 5);
+  task++;
   flow.accountVerified(home(), 34, "unrelated");
   expect(() => readFileSync(file)).toThrow(/ENOENT/);
+});
+
+it("keeps a manual save pending until its own successful home document confirms an account", async () => {
+  await approve(loginEvent());
+  trigger = "ACCOUNT_VALIDATION";
+  verified();
+  trigger = "ACCOUNT_MANUAL_LOGIN";
+  successfulDocument.mockReturnValueOnce(false);
+  verified();
+  flow.accountVerified(
+    home("https://member.kakaogames.com/login"),
+    34,
+    "fixture",
+  );
+  flow.accountVerified(home(), 34, " ");
+  expect(() => readFileSync(file)).toThrow(/ENOENT/);
+  verified();
+  expect(invoke("read", loginEvent(), 34)).toEqual({ credentials: fixture });
 });
 
 it("rejects an earlier consent if the document changes while deciding", async () => {

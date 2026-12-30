@@ -1,6 +1,7 @@
 import {
   isKakaoGameLoginRedirectUrl,
   isKakaoInspectionUrlString,
+  isKakaoMemberUrl,
 } from "../../shared/kakao-url-policy";
 
 export const USER_REQUIRED_PAGE_REVEAL_DELAY_MS = 1200;
@@ -119,6 +120,19 @@ export function shouldRevealUnhandledAutomatedPage(
       triggerContext === "GAME_START_POE2") &&
     href !== "about:blank" &&
     !isKakaoInspectionUrlString(href)
+  );
+}
+
+export function shouldRevealLoginWithoutAlert(
+  trigger: string | null,
+  href: string,
+): boolean {
+  if (trigger !== "ACCOUNT_MANUAL_LOGIN") return false;
+  const url = URL.parse(href);
+  return (
+    !!url &&
+    isKakaoMemberUrl(url) &&
+    url.pathname.replace(/\/+$/, "") === "/login"
   );
 }
 
