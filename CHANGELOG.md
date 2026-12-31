@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.12.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.11.0...1.12.0) (2026-12-31)
+
+
+### Features
+
+* 게임 실행 후 런처 최소화 또는 종료를 취소할 수 있는 안내 추가 ([b1d8427](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/b1d84272719554d60f25843bce234c20b0891920))
+* 계정 패널에서 아이템 필터를 구독하고 공유할 수 있도록 개선 ([5cd01ab](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/5cd01ab7c10c2fdcca8e8f660e9eada4605375f1))
+* 계정 패널에서 아이템 필터를 구독하고 공유할 수 있도록 개선 ([0f688f7](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/0f688f74c56f597458ad80f2c7637a0744a1683b))
+* 런처 화면 설정에 하드웨어 가속 옵션 추가 ([b744e18](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/b744e18d65d1e6002878657a84413203f4f1f2aa))
+* 런처에서 두건 쓴 자를 조작할 수 있는 이스터에그 추가 ([4ecbbd6](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/4ecbbd6d4cfc6d3f122aa5202034a677e9a63f8e))
+* 런처에서 두건 쓴 자를 조작할 수 있는 이스터에그 추가 ([75029e6](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/75029e69097ffe0e3552fc50182cad07ea364715))
+* 메인 화면에서 카카오게임즈 계정과 PoE 보유 포인트를 확인할 수 있도록 개선 ([24ea7f2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/24ea7f22b32afbef7fc4cbf69c375383c2b9fbe2))
+* 메인 화면에서 카카오게임즈 계정과 PoE 보유 포인트를 확인할 수 있도록 개선 ([c3159f9](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/c3159f90c33c0e3004945e952862e017c8c4f0ec))
+* 설정에서 런처 캐시 용량을 확인하고 삭제하는 기능 추가 ([18794eb](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/18794eb4e893c773ca6943cbc382b7dcfbd9fc9a))
+* 설정에서 런처 캐시 용량을 확인하고 삭제하는 기능 추가 ([a563466](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/a563466b3bc1adccfd167f1175ea0b50e39446e3))
+* 온보딩에서 주요 설정을 선택하고 새 가이드만 골라 볼 수 있도록 개선 ([17f5733](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/17f57337c1827164f6d024cf812a6aebb6db4424))
+* 온보딩에서 주요 설정을 선택하고 새 가이드만 골라 볼 수 있도록 개선 ([fa80c0c](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/fa80c0c0065148e8faa93893f884897f91fb6310))
+* 카카오 로그인 정보를 이 PC에 저장하고 다음 로그인 때 자동으로 입력하는 기능 추가 ([2843fb8](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/2843fb88551c3367dfdacc92d1f3880e4c8db706))
+* 카카오게임즈 스타터 UAC 우회 설정 안내와 바로가기 추가 ([#383](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/383)) ([245e036](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/245e03651eaa978c9595ac08beb699ab1077bb03))
+* 커뮤니티 게시글 하단에 운영진의 추가 안내 표시 ([#385](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/385)) ([13182ef](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/13182ef9aad9c2271f3246b497ead0527adeed43))
+
+
+### Bug Fixes
+
+* PoE 2 게시판에 이전 포럼 글이 섞이거나 최신 고정글이 누락되는 문제 수정 ([#386](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/386)) ([127e61c](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/127e61c2ac647205dc7164462c03821c94541b7d))
+* PoE 2 전용 게시판에 올라온 트위치 드롭스 일정이 누락되는 문제 수정 ([#387](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/387)) ([cdcfa61](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/cdcfa61c3b1dd2a0de6846d4b17a1c51e22773c5))
+* 게시판 갱신이 일시적으로 실패할 때 오류 알림이 자주 뜨는 문제 개선 ([73095ee](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/73095ee17488635523888f010d1693923de4c4d7))
+* 설정에서 카카오 로그인 시 간헐적으로 통신 오류가 발생하는 문제 수정 ([0ad7615](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/0ad76155b2c6541a96ea21113754f11657891879))
+* 설정에서 카카오 로그인 진행 상태를 표시하고 중복 요청을 방지하도록 개선 ([e391953](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/e3919536e43097f271c0e29c38296db0520dd6b4))
+* 자동 해상도 조정 시 런처 창이 불필요하게 반복 갱신되는 문제 수정 ([dafc7a5](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/dafc7a5aa6de5705224d5efd90f44957313a1cd4))
+* 카카오 로그인 화면이 게임 실행 진단 파일에 포함되지 않도록 수정 ([8a29f5d](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/8a29f5d9bfe42ca4a4da227aa3dc84635d95ca6e))
+* 카카오게임즈 로그아웃 후 이 브라우저의 2단계 인증 생략 설정이 초기화되는 문제 수정 ([0ac25bb](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/0ac25bbe805eb2e64d9c35a2c53e516e82caf55d))
+* 패치 복구 창에서 파일 목록과 완료 안내가 나란히 표시되어 글자가 잘리는 문제 수정 ([#390](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/issues/390)) ([f118ca2](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/commit/f118ca2846cb213863ad44ce5d71685590a8e487))
+
 ## [1.11.0](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher/compare/1.10.1...1.11.0) (2026-12-21)
 
 
