@@ -214,6 +214,11 @@ export default defineConfig({
         },
       },
       {
+        entry: "src/main/filter-preload.ts",
+        onstart: reloadElectronRenderer,
+        vite: { define: defines },
+      },
+      {
         entry: "src/main/preload.ts",
         onstart: reloadElectronRenderer,
         vite: {

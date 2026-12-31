@@ -1,0 +1,44 @@
+.sin-dance {
+  position: relative;
+  width: 224px;
+  aspect-ratio: 56 / 51;
+  margin-bottom: 8px;
+  background: url("../assets/settings/sin-dance.gif") center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+.sin-dance::before {
+  content: "";
+  position: absolute;
+  inset: -10% -26%;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse 21% 5% at 50% 88%, rgb(1 3 7 / 52%), transparent),
+    radial-gradient(
+      ellipse closest-side,
+      rgb(160 191 215 / 44%),
+      rgb(143 173 199 / 31%) 34%,
+      rgb(129 166 195 / 12%) 65%,
+      transparent
+    );
+}
+
+/* 같은 GIF의 발끝만 바닥에 투영해 별도 타이머 없이 그림자를 맞춘다. */
+.sin-dance::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: inherit;
+  transform-origin: 50% 95%;
+  transform: scaleY(-0.28);
+  filter: brightness(0) blur(4px);
+  mask-image: linear-gradient(to top, black 6%, transparent 24%);
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sin-dance {
+    display: none;
+  }
+}

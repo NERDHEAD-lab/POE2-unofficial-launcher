@@ -480,6 +480,7 @@ export interface IProcessWatcher {
 
 // Context passed to handlers
 export interface AppContext {
+  filterPanel?: { configChanged: (key: string) => void };
   mainWindow: BrowserWindow | null;
   gameWindow: BrowserWindow | null;
   debugWindow: BrowserWindow | null;

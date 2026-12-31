@@ -23,6 +23,7 @@ export const ConfigChangeSyncHandler: EventHandler<ConfigChangeEvent> = {
     ];
 
     const { key, newValue } = event.payload;
+    context.filterPanel?.configChanged(key);
 
     windows.forEach((win: BrowserWindow | null) => {
       if (win && !win.isDestroyed()) {
@@ -47,6 +48,7 @@ export const ConfigDeleteSyncHandler: EventHandler<ConfigDeleteEvent> = {
     ];
 
     const { key } = event.payload;
+    context.filterPanel?.configChanged(key);
 
     windows.forEach((win: BrowserWindow | null) => {
       if (win && !win.isDestroyed()) {

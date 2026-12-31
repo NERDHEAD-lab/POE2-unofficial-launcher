@@ -1,4 +1,5 @@
 import type { GameVisibility } from "./game-visibility";
+import type { FilterPanelAPI } from "./item-filters";
 import type { NewsKeywordPreferences } from "./news-keywords";
 import type {
   EventNotificationPreferences,
@@ -800,7 +801,7 @@ export interface RevalidateThemeColorsEventDetail {
   assetPath: string;
 }
 
-export interface ElectronAPI {
+export interface ElectronAPI extends FilterPanelAPI {
   dismissPromotion: (
     request: PromotionDismissRequest,
   ) => Promise<PromotionDismissResult>;

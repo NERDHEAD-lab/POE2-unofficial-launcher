@@ -58,6 +58,8 @@ export const SUPPORT_URLS = {
     "https://nerdhead-lab.github.io/POE2-unofficial-launcher/themes.json",
   PROMOTIONS_JSON:
     "https://nerdhead-lab.github.io/POE2-unofficial-launcher/promotions.json",
+  FILTER_PACKS_JSON:
+    "https://nerdhead-lab.github.io/POE2-unofficial-launcher/filter-packs.json",
   ASSETS_BASE: "https://nerdhead-lab.github.io/POE2-unofficial-launcher/",
 };
 

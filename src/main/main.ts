@@ -86,6 +86,7 @@ import {
   UIEvent,
 } from "./events/types";
 import { createFatalErrorRecord } from "./fatal-error";
+import { FilterPanel } from "./filter-panel";
 import {
   createGameInstallPathIpcHandlers,
   createGameInstallPathRegistryDeleteHandler,
@@ -2010,7 +2011,27 @@ const accountSummary = new KakaoAccountReader((signal) =>
   ),
 );
 
-ipcMain.handle("account:read-summary", (event, retry?: boolean) => {
+const filterPanel = new FilterPanel({
+  main: () => mainWindow,
+  devUrl: VITE_DEV_SERVER_URL,
+  hideDebug: () => {
+    if (!debugWindow || debugWindow.isDestroyed()) return;
+    debugWindow.hide();
+    if (!FORCE_DEBUG && getConfig("debug_console") === true)
+      setConfigWithEvent("debug_console", false);
+  },
+  game: () => {
+    if (
+      isShutdownRequested() ||
+      logoutController ||
+      getConfig("serviceChannel") !== "Kakao Games"
+    )
+      return;
+    const game = getConfig("activeGame");
+    if (game === "POE1" || game === "POE2") return game;
+  },
+});
+ipcMain.handle("account:read-summary", async (event, retry?: boolean) => {
   if (
     !mainWindow ||
     mainWindow.isDestroyed() ||
@@ -2023,14 +2044,20 @@ ipcMain.handle("account:read-summary", (event, retry?: boolean) => {
   if (logoutController) return { status: "logging-out" };
   if (accountAttempt) return { status: accountAttempt.status };
   if (needsGameWindow()) return { status: "error" };
-  return accountSummary.read(
+  const summary = await accountSummary.read(
     !logoutUnconfirmed && getConfig("kakaoAccountId") !== null,
     retry === true,
   );
+  if (getConfig("serviceChannel") === "Kakao Games" && !logoutController) {
+    if (summary.status === "error") filterPanel.suspend();
+    else filterPanel.setAccount(summary.id);
+  }
+  return summary;
 });
 
 function notifyAccount(data: AccountUpdateData) {
   accountSummary.cancel();
+  filterPanel.setAccount(data.id);
   if (mainWindow && !mainWindow.isDestroyed() && !isShutdownRequested()) {
     mainWindow.webContents.send("account:updated", data);
   }
@@ -2493,6 +2520,7 @@ const ensureGameWindow = (options?: { service: string }) => {
 
 // 2. Initialize Shared Context
 const context: AppContext = {
+  filterPanel,
   mainWindow: null,
   gameWindow: null,
   debugWindow: null,
@@ -2876,6 +2904,10 @@ async function createWindow() {
     },
   });
   setupTopCenterTitlebarHoverTracking(mainWindow);
+  mainWindow.webContents.on("did-start-loading", () =>
+    filterPanel.setAccount(),
+  );
+  mainWindow.on("closed", () => filterPanel.setAccount());
 
   // [Security] Force external links to open in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -2959,7 +2991,7 @@ async function createWindow() {
 
     // 1. Manage Debug Window Visibility
     if (debugWindow && !debugWindow.isDestroyed()) {
-      if (visible && isDebugMode && showDebugConsole) {
+      if (visible && isDebugMode && showDebugConsole && !filterPanel.isOpen) {
         debugWindow.show();
       } else {
         debugWindow.hide();
@@ -3060,6 +3092,8 @@ async function createWindow() {
     if (
       win &&
       !win.isDestroyed() &&
+      !filterPanel.isOpen &&
+      getEffectiveConfig("debug_console") === true &&
       debugWindow &&
       !debugWindow.isDestroyed()
     ) {
@@ -3372,6 +3406,7 @@ function initDebugWindow(triggerSource: string = "Dynamic") {
   });
 
   if (shouldShow) {
+    filterPanel.close();
     // 1. Cancel pending destruction if any
     if (debugDestructionTimeout) {
       clearTimeout(debugDestructionTimeout);
@@ -3407,7 +3442,12 @@ function initDebugWindow(triggerSource: string = "Dynamic") {
 
         // Reveal when ready
         debugWindow.once("ready-to-show", () => {
-          if (debugWindow && !debugWindow.isDestroyed()) {
+          if (
+            debugWindow &&
+            !debugWindow.isDestroyed() &&
+            !filterPanel.isOpen &&
+            getEffectiveConfig("debug_console") === true
+          ) {
             debugWindow.show();
             syncDebugWindow("ReadyToShow");
           }

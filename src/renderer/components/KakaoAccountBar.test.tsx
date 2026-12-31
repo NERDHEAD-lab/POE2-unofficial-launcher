@@ -33,6 +33,8 @@ const render = async () =>
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("electronAPI", {
+    onFilterPanelVisibility: () => vi.fn(),
+    toggleFilterPanel: vi.fn(),
     getKakaoAccountSummary: read,
     showLoginWindow: login,
     logoutSession: logout,
