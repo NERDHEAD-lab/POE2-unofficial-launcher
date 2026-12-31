@@ -2,6 +2,20 @@
 !include "getProcessInfo.nsh"
 Var pid
 
+; The next include after customInit is electron-builder's installUtil.nsh.
+; Only the installer needs the retry policy, never the installed uninstaller.
+!define LAUNCHER_NSIS_DIR "${__FILEDIR__}\nsis"
+!macro customInit
+  !define BUILDER_NSIS_DIR "${__FILEDIR__}"
+  !cd "${LAUNCHER_NSIS_DIR}"
+!macroend
+
+!macro customInstall
+  !ifndef LAUNCHER_RETRY_INCLUDED
+    !error "electron-builder did not include the launcher uninstall retry policy"
+  !endif
+!macroend
+
 !macro customCheckAppRunning
   !insertmacro IS_POWERSHELL_AVAILABLE
   ; The updater starts NSIS before app.quit(). Give normal shutdown time to finish.
