@@ -1,0 +1,125 @@
+{
+  "$schema": "./filter-packs.schema.json",
+  "schemaVersion": 1,
+  "poe1": [
+    {
+      "id": "neversink-softcore",
+      "name": "NeverSink 소프트코어 팩",
+      "author": "NeverSink#3349",
+      "filters": [
+        "NeverSink-0soft-softcore",
+        "NeverSink-1regular-softcore",
+        "NeverSink-2semistr-softcore",
+        "NeverSink-3strict-softcore",
+        "NeverSink-4verystr-softcore",
+        "NeverSink-5uberstr-softcore",
+        "NeverSink-6uberplu-softcore"
+      ]
+    },
+    {
+      "id": "neversink-hardcore",
+      "name": "NeverSink 하드코어 팩",
+      "author": "NeverSink#3349",
+      "filters": [
+        "NeverSink-0soft-hardcore",
+        "NeverSink-1regular-hardcore",
+        "NeverSink-2semistr-hardcore",
+        "NeverSink-3strict-hardcore",
+        "NeverSink-4verystr-hardcore",
+        "NeverSink-5uberstr-hardcore",
+        "NeverSink-6uberplu-hardcore"
+      ]
+    },
+    {
+      "id": "fubgun",
+      "name": "fubgun 매핑 팩",
+      "author": "fubgun#1755",
+      "filters": [
+        "Endgame Semi-strict",
+        "Endgame Uber Strict",
+        "Endgame Very Strict",
+        "Entering maps Bows",
+        "Entering maps Caster",
+        "T16 day 1-3"
+      ]
+    },
+    {
+      "id": "fubgun-leveling",
+      "name": "fubgun 육성 팩",
+      "author": "fubgun#1755",
+      "filters": [
+        "Bow Campaign lvling",
+        "Caster lvling",
+        "Claw Leveling",
+        "Slams leveling"
+      ]
+    },
+    {
+      "id": "seominugi",
+      "name": "서미누기 팩",
+      "author": "seominugi#1944",
+      "filters": [
+        "1-basic seoMinugi",
+        "2-basicPlus seoMinugi",
+        "3-basicMax seoMinugi",
+        "4-endLite seoMinugi",
+        "5-end seoMinugi",
+        "6-highEnd seoMinugi",
+        "7-pinnacle seoMinugi",
+        "8-uber seoMinugi"
+      ]
+    }
+  ],
+  "poe2": [
+    {
+      "id": "neversink",
+      "name": "NeverSink 팩",
+      "author": "NeverSink#3349",
+      "filters": [
+        "NeverSink-0toosoft-PoE2",
+        "NeverSink-1regular-PoE2",
+        "NeverSink-2semistr-PoE2",
+        "NeverSink-3strict-PoE2",
+        "NeverSink-4verystr-PoE2",
+        "NeverSink-5uberstr-PoE2",
+        "NeverSink-6uberplu-poe2"
+      ]
+    },
+    {
+      "id": "fubgun",
+      "name": "fubgun 매핑 팩",
+      "author": "fubgun#1755",
+      "filters": [
+        "Early Mapping",
+        "Endgame Mapping",
+        "Uber-Strict Filter"
+      ]
+    },
+    {
+      "id": "fubgun-leveling",
+      "name": "fubgun 육성 팩",
+      "author": "fubgun#1755",
+      "filters": [
+        "Fubgun Bow Campaign",
+        "Fubgun Caster lvling",
+        "Fubgun Shadow Campaign",
+        "Fubgun Spear Campaign"
+      ]
+    },
+    {
+      "id": "seominugi",
+      "name": "서미누기 팩",
+      "author": "seominugi#1944",
+      "filters": [
+        "1-basic POE2 서미누기",
+        "2-basicPlus POE2 서미누기",
+        "3-basicPro POE2 서미누기",
+        "4-basicMax POE2 서미누기",
+        "5-end POE2 서미누기",
+        "6-highEnd POE2 서미누기",
+        "7-pinnacle POE2 서미누기",
+        "8-uber POE2 서미누기"
+      ]
+    }
+  ]
+}

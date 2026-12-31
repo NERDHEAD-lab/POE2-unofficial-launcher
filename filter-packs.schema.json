@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "런처 추천 필터 팩",
+  "description": "게임별로 공식 제작자와 필터명을 정확히 입력하세요. 같은 게임에서 팩 ID와 필터는 중복 등록할 수 없습니다. 파일 크기는 128 KiB 이하로 유지하세요.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "poe1",
+    "poe2"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "./filter-packs.schema.json"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "poe1": {
+      "$ref": "#/definitions/game"
+    },
+    "poe2": {
+      "$ref": "#/definitions/game"
+    }
+  },
+  "definitions": {
+    "game": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "author",
+          "filters"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+            "description": "게임별 고유 식별자. 이름을 고쳐도 기존 ID는 유지하세요."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001F\\u007F]+$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[^#\\s\\u0000-\\u001F\\u007F]{1,48}#[0-9]{4}$",
+            "description": "공식 목록에 표시된 제작자와 숫자 태그"
+          },
+          "filters": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001F\\u007F]+$"
+            },
+            "description": "공식 필터명 목록. 대소문자와 공백을 그대로 입력하세요."
+          }
+        }
+      }
+    }
+  }
+}
