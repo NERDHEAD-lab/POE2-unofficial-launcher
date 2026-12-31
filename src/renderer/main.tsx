@@ -6,6 +6,7 @@ import { parseGamePathDiagnosticQaSearch } from "../shared/qa/game-path-diagnost
 import App from "./App";
 import DebugConsole from "./components/DebugConsole";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FilterPanel } from "./components/FilterPanel";
 import FatalErrorModal from "./components/modals/FatalErrorModal";
 import { LauncherPromptModal } from "./components/modals/LauncherPromptModal";
 import { GameStateProvider } from "./contexts/GameStateContext";
@@ -19,7 +20,10 @@ import type { FatalErrorPayload } from "../shared/types";
 import "./App.css";
 
 const isLoginPrompt = window.location.hash === "#kakao-save-prompt";
-if (isLoginPrompt) document.getElementById("launcher-splash")?.remove();
+const isFilterPanel =
+  !!window.filterView && window.location.hash === "#account-filters";
+if (isLoginPrompt || isFilterPanel)
+  document.getElementById("launcher-splash")?.remove();
 const isDebug = window.location.hash === DEBUG_APP_CONFIG.HASH;
 const gamePathDiagnosticQaFixture = parseGamePathDiagnosticQaSearch(
   window.location.search,
@@ -111,7 +115,9 @@ export const Root = () => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isLoginPrompt ? (
+    {isFilterPanel ? (
+      <FilterPanel />
+    ) : isLoginPrompt ? (
       <LauncherPromptModal />
     ) : gamePathDiagnosticQaFixture ? (
       <GamePathDiagnosticQaFixture

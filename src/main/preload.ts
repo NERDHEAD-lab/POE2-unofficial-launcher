@@ -53,6 +53,12 @@ const logger = new PreloadLogger({ type: "PRELOAD", typeColor: "#8BE9FD" });
 // Used by React Renderer (App.tsx)
 
 contextBridge.exposeInMainWorld("electronAPI", {
+  toggleFilterPanel: () => ipcRenderer.invoke("filters:toggle"),
+  onFilterPanelVisibility: (callback: (open: boolean) => void) => {
+    const handler = (_event: IpcRendererEvent, open: boolean) => callback(open);
+    ipcRenderer.on("filters:visibility", handler);
+    return () => ipcRenderer.off("filters:visibility", handler);
+  },
   dismissPromotion: (
     request: PromotionDismissRequest,
   ): Promise<PromotionDismissResult> =>

@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG } from "../../../shared/config";
 import { KAKAO_GAMES_STARTER_DOWNLOAD_URL } from "../../../shared/urls";
 import imgUacTooltip from "../../assets/settings/uac-tooltip.png";
 import { BoardTooltip } from "../news/BoardTooltip";
+import { SinDance } from "../SinDance";
 import { useCoveredDialogFocus } from "../ui/useCoveredDialogFocus";
 import {
   finishStep,
@@ -549,7 +550,7 @@ export const OnboardingModal: React.FC<Props> = ({
             {lastStep && (
               <div className="step-content final-step">
                 <div className="welcome-box">
-                  <span className="onboarding-dance" aria-hidden="true" />
+                  <SinDance />
                   <h3>런처 기본 설정을 마쳤습니다.</h3>
                   <p>즐거운 모험 되세요, 유배자님!</p>
                 </div>

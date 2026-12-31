@@ -1,0 +1,134 @@
+.fp-share {
+  color-scheme: dark;
+  width: min(348px, calc(100% - 28px));
+  max-height: calc(100% - 36px);
+  box-sizing: border-box;
+  padding: 0;
+  color: #f3f0eb;
+  background: #171719;
+  border: 1px solid #645439;
+  border-radius: 8px;
+  box-shadow: 0 16px 48px #000a;
+  font: inherit;
+}
+.fp-share[open] {
+  display: flex;
+  flex-direction: column;
+}
+.fp-share::backdrop {
+  background: #000a;
+}
+.fp-share-head,
+.fp-share footer,
+.fp-share-games,
+.fp-share label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fp-share-head {
+  background: #211f1c;
+  padding: 10px 10px 10px 16px;
+  justify-content: space-between;
+  border-bottom: 1px solid #3b362d;
+}
+.fp-share h2,
+.fp-share h3 {
+  font-size: 15px;
+  color: var(--gold);
+  margin: 0;
+}
+.fp-share h3 {
+  font-size: 13px;
+}
+.fp-share-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.fp-share-body > * {
+  flex-shrink: 0;
+}
+.fp-share .fp-share-body p,
+.fp-share summary {
+  margin: 0;
+  text-align: left;
+  color: #c2bfb8;
+  font-size: 12px;
+}
+.fp-share .fp-share-body [role="alert"] {
+  color: #ffb9ac;
+}
+.fp-share-games {
+  gap: 16px;
+}
+.fp-share label,
+.fp-share summary {
+  cursor: pointer;
+}
+.fp-share label input {
+  margin: 0;
+  accent-color: var(--gold);
+}
+.fp-share textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  box-sizing: border-box;
+  border: 1px solid #484641;
+  border-radius: 4px;
+  padding: 9px;
+  font:
+    13px/1.55 Consolas,
+    monospace;
+  color: inherit;
+  background: #0d0d10;
+  overflow-wrap: anywhere;
+}
+.fp-share textarea:focus {
+  outline: 1px solid var(--gold);
+}
+.fp-share ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.fp-share li {
+  padding: 7px 0;
+  border-bottom: 1px solid #313134;
+}
+.fp-share li > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-share small {
+  color: #bcb6aa;
+  font-size: 12px;
+}
+.fp-share details {
+  overflow-wrap: anywhere;
+}
+.fp-share footer {
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid #343331;
+  background: #121214;
+}
+.fp-share footer button {
+  border-radius: 4px;
+  padding: 7px 12px;
+  background: #29292b;
+}
+.fp-share footer button:last-child {
+  background: var(--gold);
+  font-weight: 700;
+  color: #201910;
+}
+.fp-share footer button:last-child:enabled:hover {
+  background: #f7d991;
+}

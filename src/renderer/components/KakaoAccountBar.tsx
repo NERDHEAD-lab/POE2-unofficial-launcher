@@ -29,6 +29,8 @@ export function KakaoAccountBar() {
     status: "checking",
   });
   const [confirmId, setConfirmId] = useState<string>();
+  const [panelOpen, setPanelOpen] = useState(false);
+  useEffect(() => window.electronAPI.onFilterPanelVisibility(setPanelOpen), []);
   const sequence = useRef(0);
   const pending = useRef(false);
   const lastRead = useRef(0);
@@ -126,6 +128,7 @@ export function KakaoAccountBar() {
 
   function handleAction() {
     if (account.id) {
+      if (panelOpen) void window.electronAPI.toggleFilterPanel();
       setConfirmId(account.id);
     } else if (account.loginRequired) {
       ++sequence.current;
@@ -187,6 +190,30 @@ export function KakaoAccountBar() {
       >
         {launching && !account.id ? "확인 중..." : kakaoAccountAction(account)}
       </button>
+      {account.id && (
+        <button
+          className="filter-toggle"
+          type="button"
+          aria-expanded={panelOpen}
+          aria-label="계정 패널"
+          title={panelOpen ? "계정 패널 닫기" : "계정 패널 열기"}
+          onClick={() => void window.electronAPI.toggleFilterPanel()}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <rect x="2" y="3" width="16" height="14" rx="2" />
+            <path d="M12 3v14" />
+            <path d={panelOpen ? "m6 7 3 3-3 3" : "m9 7-3 3 3 3"} />
+          </svg>
+        </button>
+      )}
       {confirmId &&
         !launching &&
         confirmId === account.id &&

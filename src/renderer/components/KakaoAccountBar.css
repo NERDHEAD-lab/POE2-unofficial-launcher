@@ -77,3 +77,23 @@
   color: #f0dfaa;
   background: rgb(223 207 153 / 12%);
 }
+
+.kakao-account-bar .filter-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 34px;
+  border-radius: 5px;
+  border: 1px solid #756139;
+  background: #15140ee0;
+}
+
+.kakao-account-bar .filter-toggle[aria-expanded="true"] {
+  border-color: #bd9c52;
+  color: #ffdd90;
+  background: #332a1b;
+}
+
+.kakao-account-bar:has(.filter-toggle)::after {
+  display: none;
+}
