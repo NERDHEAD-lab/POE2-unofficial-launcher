@@ -77,7 +77,6 @@ describe("WindowControls notifications", () => {
     function Fixture({
       ready = true,
       enabled = false,
-      onboarding = false,
       hidden = false,
       ggg = false,
       poe2 = false,
@@ -85,7 +84,6 @@ describe("WindowControls notifications", () => {
       const notice = useUacSuggestion(
         {
           ...DEFAULT_CONFIG,
-          showOnboarding: onboarding,
           serviceChannel: ggg ? "GGG" : "Kakao Games",
           activeGame: poe2 ? "POE2" : "POE1",
           skipDaumGameStarterUac: enabled,
@@ -98,7 +96,6 @@ describe("WindowControls notifications", () => {
     for (const element of [
       <Fixture ready={false} />,
       <Fixture enabled />,
-      <Fixture onboarding />,
       <Fixture hidden />,
       <Fixture ggg />,
     ]) {
@@ -223,9 +220,7 @@ describe("WindowControls notifications", () => {
       changed = listener;
       return vi.fn();
     };
-    window.electronAPI.getConfig = vi
-      .fn()
-      .mockResolvedValue({ ...DEFAULT_CONFIG, showOnboarding: false });
+    window.electronAPI.getConfig = vi.fn().mockResolvedValue(DEFAULT_CONFIG);
     window.electronAPI.canSuggestUacBypass = vi.fn().mockResolvedValue(true);
     const save = vi.mocked(window.electronAPI.setConfig);
     save

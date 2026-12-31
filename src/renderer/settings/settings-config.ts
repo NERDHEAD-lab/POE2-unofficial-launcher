@@ -16,7 +16,11 @@ import imgUacTooltip from "../assets/settings/uac-tooltip.png";
 import { GameVisibilitySettings } from "../components/settings/GameVisibilitySettings";
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
-import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
+import {
+  GAME_TOOLS,
+  ONBOARDING_REPLAY_ID,
+  QUICK_TOOL_EDITOR_ID,
+} from "./game-tools";
 import { launcherCacheButton } from "./launcher-cache";
 import {
   SettingsCategory,
@@ -1122,7 +1126,19 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
       {
         id: "launcher_management",
         title: "런처 관리",
-        items: [launcherCacheButton],
+        items: [
+          launcherCacheButton,
+          {
+            id: ONBOARDING_REPLAY_ID,
+            type: "button",
+            label: "온보딩",
+            description: "처음 실행할 때의 안내와 설정을 확인합니다.",
+            icon: "menu_book",
+            buttonText: "다시 보기",
+            defaultValue: false,
+            actionId: ONBOARDING_REPLAY_ID,
+          },
+        ],
       },
       {
         id: "adv_debug",

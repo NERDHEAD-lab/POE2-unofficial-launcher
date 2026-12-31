@@ -6,7 +6,8 @@
   font-display: swap;
 }
 
-.main-start__link {
+.main-start__link,
+.game-start-preview {
   display: block;
   width: 340px; /* Adjusted size (Larger) */
   aspect-ratio: 650 / 136;
@@ -15,6 +16,15 @@
   background-position: center top;
   background-size: 100% auto;
   position: relative;
+}
+
+.game-start-preview {
+  zoom: 0.7;
+  pointer-events: none;
+  user-select: none;
+}
+
+.main-start__link {
   cursor: pointer;
   border: none;
   background-color: transparent;
@@ -80,4 +90,10 @@
   /* 3D Depth & Shadow (SVG Filter + Strong Compounded Shadows) */
   filter: url(#gold-bevel) drop-shadow(0 2px 0px #1f0e06)
     /* Hard/Dark outline for depth */ drop-shadow(0 5px 3px rgba(0, 0, 0, 0.9)); /* Deep soft shadow */
+}
+
+.main-start__game {
+  margin-left: 4px;
+  font-size: 18px;
+  letter-spacing: normal;
 }

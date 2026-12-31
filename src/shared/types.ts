@@ -83,12 +83,15 @@ export interface AppConfig {
   startMinimized: boolean;
   closeAction: "minimize" | "close";
   quitOnGameStart: boolean;
-  showOnboarding: boolean;
+  /** @deprecated Only read to recognize users who completed the original guide. */
+  showOnboarding?: boolean;
+  onboardingGuideVersions: Record<string, number> | null;
   newsOpenMode: NewsOpenMode;
   newsInitialCount: number;
   newsLoadMoreCount: number;
   newsKeywordPreferences: NewsKeywordPreferences;
   visibleGames: GameVisibility;
+  showGameNameOnButton: boolean;
   webShortcuts: WebShortcut[];
   quickToolIds: string[];
   eventNotifications: EventNotificationPreferences;

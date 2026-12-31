@@ -19,7 +19,6 @@ export function useUacSuggestion(config: AppConfig, ready: boolean) {
   const eligible =
     ready &&
     config.serviceChannel === "Kakao Games" &&
-    !config.showOnboarding &&
     !config.hideUacBypassSuggestion &&
     config.skipDaumGameStarterUac === false;
 
