@@ -15,6 +15,10 @@ import {
 import imgUacTooltip from "../assets/settings/uac-tooltip.png";
 import { GameVisibilitySettings } from "../components/settings/GameVisibilitySettings";
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
+import {
+  kakaoAccountAction,
+  kakaoLogoutConfirmation,
+} from "../utils/kakao-account";
 import { logger } from "../utils/logger";
 import {
   GAME_TOOLS,
@@ -46,14 +50,11 @@ function showKakaoAccountStatus(
     data.status === "logging-out" ||
     data.status === "checking";
   control.setDisabled(pending);
+  control.setButtonText(kakaoAccountAction(data));
   if (pending) {
     control.setVariant("default");
-    if (data.status === "logging-out") {
-      control.setButtonText("로그아웃 중...");
-      return;
-    }
+    if (data.status === "logging-out") return;
     const login = data.status === "logging-in";
-    control.setButtonText(login ? "진행 중..." : "확인 중...");
     control.addDescription(
       login
         ? "카카오 로그인 창에서 계속해 주세요."
@@ -61,7 +62,6 @@ function showKakaoAccountStatus(
     );
   } else if (data.id) {
     control.addDescription(`접속 계정: ${data.id}`);
-    control.setButtonText("로그아웃");
     control.setVariant("danger");
   } else {
     control.addDescription(
@@ -70,7 +70,6 @@ function showKakaoAccountStatus(
         : "계정을 확인하지 못했습니다.",
       "warning",
     );
-    control.setButtonText(data.loginRequired ? "로그인" : "다시 확인");
     control.setVariant("primary");
   }
 }
@@ -786,11 +785,7 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
               } else if (mode === "로그아웃") {
                 return new Promise<void>((resolve) => {
                   showConfirm({
-                    title: "로그아웃 확인",
-                    message:
-                      "카카오게임즈에서 로그아웃할까요? 이 PC에 저장된 로그인 정보는 유지됩니다.",
-                    confirmText: "로그아웃",
-                    variant: "danger",
+                    ...kakaoLogoutConfirmation,
                     onConfirm: async () => {
                       try {
                         const success =

@@ -91,6 +91,7 @@ import {
 } from "./settings/game-tools";
 import { useRepairTool } from "./settings/useRepairTool";
 import SupportLinks from "./components/SupportLinks";
+import { KakaoAccountBar } from "./components/KakaoAccountBar";
 import TitleBar from "./components/TitleBar";
 import UpdateModal from "./components/UpdateModal";
 import { useGameState } from "./contexts/GameStateContext";
@@ -2597,6 +2598,9 @@ function App() {
           </div>
           <div className="frame-decoration top-left"></div>
           <div className="frame-decoration top-right"></div>
+          {isConfigLoaded && serviceChannel === "Kakao Games" && (
+            <KakaoAccountBar />
+          )}
 
           <div className="app-layout">
             {/* === Left Panel: Controls (400px width) === */}

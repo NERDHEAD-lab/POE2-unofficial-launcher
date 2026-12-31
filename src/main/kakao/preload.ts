@@ -960,6 +960,26 @@ const KakaoQRLoginHandler: PageHandler = {
   },
 };
 
+function canResumeOnlyProfile(candidates: NodeListOf<Element>) {
+  if (candidates.length !== 1) return false;
+  const first = candidates[0];
+  const rows = first.closest("li")?.parentElement?.children;
+  if (!rows) return false;
+  if (rows.length === 1) return true;
+
+  // Kakao also renders an alternate sign-in row with the same profile link.
+  // Only a saved profile has a removal action outside the link itself.
+  if (rows.length !== 2) return false;
+  const saved = Array.from(rows, (row) => {
+    const links = row.querySelectorAll("a[role='button']");
+    if (links.length !== 1 || !links[0].classList.contains("wrap_profile"))
+      return null;
+    const actions = row.textContent.replace(links[0].textContent, "");
+    return /삭제|지우기|제거/.test(actions);
+  });
+  return saved[0] === true && saved[1] === false;
+}
+
 const KakaoSimpleLoginHandler: PageHandler = {
   name: "KakaoSimpleLoginHandler",
   description: "Kakao Simple Login Page",
@@ -986,9 +1006,19 @@ const KakaoSimpleLoginHandler: PageHandler = {
     }
     observeAndInteract((obs) => {
       // Try to click the first account in the list
-      const firstItem = document.querySelector(
+      const candidates = document.querySelectorAll(
         SELECTORS.KAKAO_SIMPLE.FIRST_ACCOUNT,
       );
+      const firstItem = candidates[0];
+
+      // A background session check must never choose between accounts.
+      if (isValidationMode && firstItem && !canResumeOnlyProfile(candidates)) {
+        sendPageMessage("kakao:login-required", {
+          url: location.origin + location.pathname,
+        });
+        obs?.disconnect();
+        return true;
+      }
 
       if (safeClick(firstItem as HTMLElement)) {
         logger.log("[KakaoSimpleLoginHandler] Clicked first account in list.");

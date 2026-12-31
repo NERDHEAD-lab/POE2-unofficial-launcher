@@ -157,6 +157,55 @@ describe("Cloudflare preload dispatch", () => {
     },
   );
 
+  const entry = '<a role="button">account</a>';
+  const list = (items: string) => '<ul class="list_easy">' + items + "</ul>";
+  const row = "<li>" + entry + "</li>";
+  const profile = '<a role="button" class="wrap_profile">profile</a>';
+  const saved = "<li>" + profile + "<button>삭제</button></li>";
+  const alternative = "<li>" + profile + "</li>";
+  it.each([
+    ["one account", list(row), true],
+    [
+      "one saved account and another sign-in option",
+      list(saved + alternative),
+      true,
+    ],
+    ["two saved profiles", list(saved + saved), false],
+    ["unknown first row", list(alternative + saved), false],
+    [
+      "removal text only inside a name",
+      list(alternative.replace("profile</a>", "삭제</a>") + alternative),
+      false,
+    ],
+    ["two accounts", list(row + row), false],
+    ["two lists", list(row) + list(row), false],
+    ["two choices in one row", list("<li>" + entry + entry + "</li>"), false],
+  ] as const)(
+    "resumes only an unambiguous saved session (%s)",
+    async (_label, markup, resume) => {
+      const originalUrl = location.href;
+      const clicked = vi.fn();
+      try {
+        jsdom.reconfigure({ url: "https://accounts.kakao.com/login/simple" });
+        await loadPage("ACCOUNT_VALIDATION", false, () => {
+          document.body.innerHTML = markup;
+          document.querySelectorAll("a").forEach((a) => {
+            a.onclick = clicked;
+          });
+        });
+        expect(clicked).toHaveBeenCalledTimes(resume ? 1 : 0);
+        if (!resume)
+          expect(ipcRenderer.send).toHaveBeenCalledWith(
+            "kakao:login-required",
+            { url: location.origin + location.pathname },
+            7,
+          );
+      } finally {
+        jsdom.reconfigure({ url: originalUrl });
+      }
+    },
+  );
+
   it("waits for both account indicators on return from manual login", async () => {
     window.history.replaceState({}, "", "/");
     document.body.innerHTML =

@@ -110,6 +110,7 @@ import {
   createRenewedPatchReservation,
   deleteRenewedPatchReservation,
 } from "./ipc/renewed-patch-reservation-ipc";
+import { KakaoAccountReader } from "./kakao/account-summary";
 import {
   archiveAutomationDumpSession,
   dumpAutomationPage,
@@ -125,6 +126,7 @@ import {
 import { registerKakaoLoginCredentialIpc } from "./kakao/login-credentials";
 import { logoutKakao } from "./kakao/logout";
 import { isExpectedNavigationAbort } from "./kakao/navigation-error";
+import { restoreAccountSession } from "./kakao/restore-account-session";
 import { SecurityCenterWait } from "./kakao/security-center-wait";
 import {
   createKakaoPageFilter,
@@ -1239,10 +1241,12 @@ ipcMain.handle("config:set", (_event, key: string, value: unknown) => {
 
   // Use shared utility to Set & Broadcast
   // It handles context checking internally
+  if (key === "serviceChannel") accountSummary.cancel();
   setConfigWithEvent(key, value);
 });
 
 ipcMain.handle("config:delete", (_event, key: string) => {
+  if (key === "serviceChannel") accountSummary.cancel();
   // Use shared utility to Delete & Broadcast
   deleteConfigWithEvent(key);
 });
@@ -1998,7 +2002,35 @@ let accountAttempt: {
   status: AccountProgress;
 } | null = null;
 
+const accountSummary = new KakaoAccountReader((signal) =>
+  restoreAccountSession(
+    signal,
+    (id, parentId) => setNavigationTrigger(id, "ACCOUNT_VALIDATION", parentId),
+    acceptsKakaoPage,
+  ),
+);
+
+ipcMain.handle("account:read-summary", (event, retry?: boolean) => {
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    event.sender !== mainWindow.webContents ||
+    event.senderFrame !== event.sender.mainFrame ||
+    isShutdownRequested() ||
+    getConfig("serviceChannel") !== "Kakao Games"
+  )
+    return { status: "error" };
+  if (logoutController) return { status: "logging-out" };
+  if (accountAttempt) return { status: accountAttempt.status };
+  if (needsGameWindow()) return { status: "error" };
+  return accountSummary.read(
+    !logoutUnconfirmed && getConfig("kakaoAccountId") !== null,
+    retry === true,
+  );
+});
+
 function notifyAccount(data: AccountUpdateData) {
+  accountSummary.cancel();
   if (mainWindow && !mainWindow.isDestroyed() && !isShutdownRequested()) {
     mainWindow.webContents.send("account:updated", data);
   }
@@ -2428,6 +2460,7 @@ const ensureGameWindow = (options?: { service: string }) => {
     gameWindow = new BrowserWindow({
       width: 1280,
       height: 720,
+      autoHideMenuBar: true,
       title: `POE2 Launcher (${service} Window)`,
       show: false, // 기본 숨김 처리 (플래시 방지)
       webPreferences: {
@@ -2486,6 +2519,7 @@ const context: AppContext = {
         trigger === "ACCOUNT_MANUAL_LOGIN" && !kakaoChallengeGate.isRetired(id),
     ),
   disableValidationMode: () => {
+    accountSummary.cancel();
     logger.log("[Account] Explicitly disabling validation mode.");
     // The game now owns this window. Do not close it or revalidate on its exit.
     finishAccountAttempt({ status: "error" }, false);
@@ -4050,6 +4084,7 @@ registerShutdownHandlers(
     isQuitting = quitting;
     if (quitting) {
       logoutController?.abort();
+      accountSummary.cancel();
       launchPrompts.dismiss();
       loginCredentials.discard();
       securityWait.clear();
