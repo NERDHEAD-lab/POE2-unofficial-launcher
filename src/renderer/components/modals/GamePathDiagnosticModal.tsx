@@ -30,6 +30,7 @@ type PathStatusDiagnostic = Pick<PathDiagnostic, "state" | "verification">;
 
 interface GamePathDiagnosticModalProps {
   isOpen: boolean;
+  trapFocus?: boolean;
   mode: GamePathModalMode;
   serviceId: ServiceChannel;
   gameId: ActiveGame;
@@ -256,7 +257,7 @@ const DIALOG_FOCUSABLE_SELECTOR = [
 ].join(",");
 const NOOP = () => undefined;
 
-const useNestedDialogFocus = (
+const useDialogFocus = (
   open: boolean,
   busy: boolean,
   onClose: () => void,
@@ -273,9 +274,10 @@ const useNestedDialogFocus = (
         ? document.activeElement
         : null;
     const restoreFallback = getRestoreFallback;
-    const initialTarget = dialogRef.current?.querySelector<HTMLElement>(
-      "[data-dialog-initial-focus]",
-    );
+    const initialTarget =
+      dialogRef.current?.querySelector<HTMLElement>(
+        "[data-dialog-initial-focus]",
+      ) ?? dialogRef.current;
     initialTarget?.focus();
 
     return () => {
@@ -298,6 +300,11 @@ const useNestedDialogFocus = (
 
   const handleKeyDown = React.useCallback(
     (event: KeyboardEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"]') !== dialogRef.current
+      )
+        return;
       if (event.key === "Escape") {
         if (!busy) {
           event.preventDefault();
@@ -317,7 +324,11 @@ const useNestedDialogFocus = (
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (
+        event.shiftKey &&
+        (document.activeElement === first ||
+          document.activeElement === dialogRef.current)
+      ) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -330,11 +341,11 @@ const useNestedDialogFocus = (
 
   React.useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!open || !dialog) return;
 
     dialog.addEventListener("keydown", handleKeyDown);
     return () => dialog.removeEventListener("keydown", handleKeyDown);
-  }, [handleKeyDown]);
+  }, [handleKeyDown, open]);
 
   return dialogRef;
 };
@@ -357,7 +368,7 @@ const TargetSelectionDialog: React.FC<{
           .map((target) => target.targetId),
       ),
   );
-  const dialogRef = useNestedDialogFocus(true, busy, onClose);
+  const dialogRef = useDialogFocus(true, busy, onClose);
   const firstEnabledTargetId = selection.targets.find(
     (target) => !target.disabled,
   )?.targetId;
@@ -805,6 +816,7 @@ const PathOptionCard: React.FC<{
 
 const GamePathDiagnosticModal: React.FC<GamePathDiagnosticModalProps> = ({
   isOpen,
+  trapFocus = false,
   mode,
   serviceId,
   gameId,
@@ -838,7 +850,12 @@ const GamePathDiagnosticModal: React.FC<GamePathDiagnosticModalProps> = ({
   onInstall,
 }) => {
   const manualRowRef = React.useRef<HTMLDivElement>(null);
-  const outerDialogRef = React.useRef<HTMLDivElement>(null);
+  const outerDialogRef = useDialogFocus(isOpen && trapFocus, busy, onClose);
+  const selectContext = (service: ServiceChannel, game: ActiveGame) => {
+    // The focused menu item is removed even when reselecting the current game.
+    if (trapFocus) outerDialogRef.current?.focus({ preventScroll: true });
+    onContextChange(service, game);
+  };
   const confirmationDialogOpen = Boolean(
     registryDeleteTarget ||
     showRegistryRegisterConfirm ||
@@ -860,8 +877,8 @@ const GamePathDiagnosticModal: React.FC<GamePathDiagnosticModalProps> = ({
         ".game-path-candidate-delete:not(:disabled)",
       );
     return candidateHeading ?? nextCandidateAction ?? outerDialogRef.current;
-  }, [registryDeleteTarget]);
-  const confirmationDialogRef = useNestedDialogFocus(
+  }, [outerDialogRef, registryDeleteTarget]);
+  const confirmationDialogRef = useDialogFocus(
     confirmationDialogOpen,
     busy,
     confirmationDialogClose,
@@ -939,15 +956,13 @@ const GamePathDiagnosticModal: React.FC<GamePathDiagnosticModalProps> = ({
                 value={serviceId}
                 disabled={outerInteractionBlocked}
                 onChange={(nextServiceId) =>
-                  onContextChange(nextServiceId, gameId)
+                  selectContext(nextServiceId, gameId)
                 }
               />
               <GamePathGameSelect
                 value={gameId}
                 disabled={outerInteractionBlocked}
-                onChange={(nextGameId) =>
-                  onContextChange(serviceId, nextGameId)
-                }
+                onChange={(nextGameId) => selectContext(serviceId, nextGameId)}
               />
             </div>
           </header>

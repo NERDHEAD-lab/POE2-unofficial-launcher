@@ -1,4 +1,8 @@
 import React from "react";
+
+import { gameVisibility } from "../../shared/game-visibility";
+import { getGameName } from "../../shared/naming";
+import { GameDisplayContext } from "../settings/game-display-context";
 import "./GameStartButton.css";
 
 interface GameStartButtonProps {
@@ -9,9 +13,30 @@ interface GameStartButtonProps {
   disabled?: boolean;
 }
 
+function GameStartLabel({ label = "게임 시작" }: { label?: string }) {
+  const { activeGame, visibleGames, showGameNameOnButton } =
+    React.useContext(GameDisplayContext);
+  return (
+    <span className="main-start__text">
+      {label}
+      {gameVisibility(visibleGames) === "both" && showGameNameOnButton && (
+        <span className="main-start__game"> {getGameName(activeGame)}</span>
+      )}
+    </span>
+  );
+}
+
+export function GameStartButtonPreview() {
+  return (
+    <span className="game-start-preview">
+      <GameStartLabel />
+    </span>
+  );
+}
+
 const GameStartButton: React.FC<GameStartButtonProps> = ({
   onClick,
-  label = "게임 시작",
+  label,
   style,
   className = "",
   disabled = false,
@@ -67,7 +92,7 @@ const GameStartButton: React.FC<GameStartButtonProps> = ({
       </svg>
 
       <span className="hover-overlay"></span>
-      <span className="main-start__text">{label}</span>
+      <GameStartLabel label={label} />
     </button>
   );
 };

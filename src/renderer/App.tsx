@@ -61,6 +61,12 @@ import KakaoStarterUacModal from "./components/modals/KakaoStarterUacModal";
 import MigrationModal from "./components/modals/MigrationModal";
 import NoticeModal from "./components/modals/NoticeModal";
 import { OnboardingModal } from "./components/modals/OnboardingModal";
+import {
+  getOnboardingFlow,
+  guideVersionsFor,
+  onboardingSteps,
+  type GuideChoice,
+} from "./components/modals/onboarding-steps";
 import { LauncherPromptModal } from "./components/modals/LauncherPromptModal";
 import { PatchFixModal } from "./components/modals/PatchFixModal";
 import { PatchReservationModal } from "./components/modals/PatchReservationModal";
@@ -77,6 +83,7 @@ import { normalizeWebShortcuts } from "../shared/web-shortcuts";
 import SettingsModal from "./components/settings/SettingsModal";
 import {
   GAME_TOOLS,
+  ONBOARDING_REPLAY_ID,
   SettingActionsContext,
   QUICK_TOOL_EDITOR_ID,
   type GameToolSettingId,
@@ -320,6 +327,24 @@ function App() {
 
   // UI States (Local only)
   const [isQuickToolsOpen, setIsQuickToolsOpen] = useState(false);
+  const [isOnboardingReplay, setIsOnboardingReplay] = useState(false);
+  const { showOnboarding, onboardingGuideVersions, serviceChannel } = config;
+  const onboarding = useMemo(() => {
+    if (isOnboardingReplay) return onboardingSteps;
+    return isConfigLoaded
+      ? getOnboardingFlow({
+          showOnboarding,
+          onboardingGuideVersions,
+          serviceChannel,
+        })
+      : null;
+  }, [
+    isOnboardingReplay,
+    isConfigLoaded,
+    showOnboarding,
+    onboardingGuideVersions,
+    serviceChannel,
+  ]);
   const webShortcuts = useMemo(
     () => normalizeWebShortcuts(config.webShortcuts),
     [config.webShortcuts],
@@ -384,6 +409,7 @@ function App() {
   const uacSuggestion = useUacSuggestion(
     config,
     isConfigLoaded &&
+      !onboarding &&
       uacCheckReady &&
       !isMigrationModalOpen &&
       !isKakaoStarterUacModalOpen &&
@@ -423,7 +449,13 @@ function App() {
   }, [config.activeGame, isFontMigrationOpen, syncGameState]);
 
   useEffect(() => {
-    if (!isConfigLoaded || !window.electronAPI || gamePathModalState) return;
+    if (
+      !isConfigLoaded ||
+      !window.electronAPI ||
+      gamePathModalState ||
+      onboarding
+    )
+      return;
 
     const serviceId = config.serviceChannel;
     const gameId = config.activeGame;
@@ -474,6 +506,7 @@ function App() {
     config.serviceChannel,
     config.gameInstallPaths,
     gamePathModalState,
+    onboarding,
   ]);
 
   // Active Status Message State
@@ -908,6 +941,7 @@ function App() {
 
   const settingsOpen = isSettingsOpen || !!reservationSettingId;
   const settingsCovered =
+    isOnboardingReplay ||
     isQuickToolsOpen ||
     gamePathModalState !== null ||
     isEventNotificationOpen ||
@@ -922,6 +956,14 @@ function App() {
     handleForcedRepairRequest,
   );
   const toolActions = {
+    [ONBOARDING_REPLAY_ID]: {
+      run: () => {
+        if (reservationSettingId) setReservationSettingId(ONBOARDING_REPLAY_ID);
+        else setSettingsFocusId(undefined);
+        setIsOnboardingReplay(true);
+      },
+      disabled: !isConfigLoaded || !!onboarding,
+    },
     [QUICK_TOOL_EDITOR_ID]: {
       run: () => setIsQuickToolsOpen(true),
       disabled: !isConfigLoaded,
@@ -937,7 +979,9 @@ function App() {
     [GAME_TOOLS.font.id]: { run: () => setIsFontModalOpen(true) },
     [GAME_TOOLS.repair.id]: repairTool,
   } satisfies Record<
-    GameToolSettingId | typeof QUICK_TOOL_EDITOR_ID,
+    | GameToolSettingId
+    | typeof QUICK_TOOL_EDITOR_ID
+    | typeof ONBOARDING_REPLAY_ID,
     SettingAction
   >;
 
@@ -2143,8 +2187,15 @@ function App() {
     }
   }, [isNewsRefreshing]);
 
-  const handleOnboardingFinish = () => {
-    window.electronAPI?.setConfig(CONFIG_KEYS.SHOW_ONBOARDING, false);
+  const handleOnboardingFinish = async (choice: GuideChoice) => {
+    if (isOnboardingReplay) {
+      setIsOnboardingReplay(false);
+      return;
+    }
+    await window.electronAPI.setConfig(
+      "onboardingGuideVersions",
+      guideVersionsFor(choice, onboardingGuideVersions),
+    );
   };
 
   const handleAddPatchReservation = useCallback(
@@ -2239,12 +2290,37 @@ function App() {
   }, []);
 
   return (
-    <>
+    <GameDisplayContext.Provider
+      value={{
+        activeGame: config.activeGame,
+        visibleGames: config.visibleGames,
+        showGameNameOnButton: config.showGameNameOnButton,
+        poe1Theme,
+        poe2Theme,
+      }}
+    >
       {TEST_CRASH_MODE !== "NONE" && <TestCrashComponent />}
-      <OnboardingModal
-        isOpen={config.showOnboarding}
-        onFinish={handleOnboardingFinish}
-      />
+      {onboarding && (
+        <OnboardingModal
+          key={
+            onboarding === "choose"
+              ? "choice"
+              : onboarding.map((step) => step.id).join(",")
+          }
+          flow={onboarding}
+          initialChannel={serviceChannel}
+          replay={isOnboardingReplay}
+          pathDialogOpen={!!gamePathModalState}
+          onOpenGamePath={(channel, game) => {
+            void openGamePathModal("diagnostic", channel, game);
+          }}
+          onFinish={handleOnboardingFinish}
+          onOpenGameSettings={() => {
+            if (reservationSettingId) setReservationSettingId("page:game");
+            else openSettingsWithFocus("page:game");
+          }}
+        />
+      )}
 
       <MigrationModal
         isOpen={isMigrationModalOpen}
@@ -2304,6 +2380,7 @@ function App() {
 
       <GamePathDiagnosticModal
         isOpen={gamePathModalState !== null}
+        trapFocus={!!onboarding}
         mode={gamePathModalState?.mode ?? "missing"}
         serviceId={gamePathModalState?.serviceId ?? config.serviceChannel}
         gameId={gamePathModalState?.gameId ?? config.activeGame}
@@ -2356,21 +2433,12 @@ function App() {
       />
 
       <SettingActionsContext.Provider value={toolActions}>
-        <GameDisplayContext.Provider
-          value={{
-            activeGame: config.activeGame,
-            visibleGames: config.visibleGames,
-            poe1Theme,
-            poe2Theme,
-          }}
-        >
-          <SettingsModal
-            isOpen={settingsOpen}
-            covered={settingsCovered}
-            onClose={closeSettings}
-            initialSettingId={reservationSettingId ?? settingsFocusId}
-          />
-        </GameDisplayContext.Provider>
+        <SettingsModal
+          isOpen={settingsOpen}
+          covered={settingsCovered}
+          onClose={closeSettings}
+          initialSettingId={reservationSettingId ?? settingsFocusId}
+        />
       </SettingActionsContext.Provider>
 
       {isQuickToolsOpen && (
@@ -2764,7 +2832,8 @@ function App() {
                 keywordPreferences={config.newsKeywordPreferences}
                 onItemClick={handleNoticeClick}
                 visibilityBlocked={Boolean(
-                  config.showOnboarding ||
+                  !isConfigLoaded ||
+                  onboarding ||
                   isQuickToolsOpen ||
                   isSettingsOpen ||
                   isFontModalOpen ||
@@ -2816,7 +2885,7 @@ function App() {
           </div>
         </div>
       </div>
-    </>
+    </GameDisplayContext.Provider>
   );
 }
 

@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, type FocusEvent } from "react";
 
 /** Return to the same control when a child dialog closes, even if its opener was removed. */
-export function useCoveredDialogFocus(isOpen: boolean, covered: boolean) {
+export function useCoveredDialogFocus(
+  isOpen: boolean,
+  covered: boolean,
+  fallbackSelector?: string,
+) {
   const ref = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const wasCovered = useRef(false);
@@ -14,12 +18,14 @@ export function useCoveredDialogFocus(isOpen: boolean, covered: boolean) {
         ref.current.contains(previous) &&
         !previous.matches(":disabled")
           ? previous
-          : ref.current.querySelector<HTMLElement>("button:not(:disabled)");
+          : (fallbackSelector &&
+              ref.current.querySelector<HTMLElement>(fallbackSelector)) ||
+            ref.current.querySelector<HTMLElement>("button:not(:disabled)");
       target?.focus({ preventScroll: true });
     }
     wasCovered.current = isOpen && covered;
     if (!isOpen) lastFocused.current = null;
-  }, [isOpen, covered]);
+  }, [isOpen, covered, fallbackSelector]);
 
   return {
     ref,

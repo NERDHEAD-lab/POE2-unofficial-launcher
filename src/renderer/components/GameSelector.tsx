@@ -76,8 +76,18 @@ const getVisualState = (cyclicPhase: number, isPoe1: boolean) => {
 const GameSelector: React.FC<GameSelectorProps> = (props) => {
   const game = gameVisibility(props.visibleGames);
   if (game === "both") return <SwitchableLogos {...props} />;
+  return <SingleGameLogo {...props} game={game} />;
+};
+
+export function SingleGameLogo({
+  game,
+  poe1Theme,
+  poe2Theme,
+}: Pick<GameSelectorProps, "poe1Theme" | "poe2Theme"> & {
+  game: GameSelectorProps["activeGame"];
+}) {
   const first = game === "POE1";
-  const theme = first ? props.poe1Theme : props.poe2Theme;
+  const theme = first ? poe1Theme : poe2Theme;
   return (
     <div className="logo-container single-game">
       <img
@@ -87,7 +97,7 @@ const GameSelector: React.FC<GameSelectorProps> = (props) => {
       />
     </div>
   );
-};
+}
 
 const SwitchableLogos: React.FC<GameSelectorProps> = ({
   activeGame,

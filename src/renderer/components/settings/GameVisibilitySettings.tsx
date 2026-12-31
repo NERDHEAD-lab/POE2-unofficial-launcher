@@ -1,11 +1,9 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  gameVisibility,
-  type GameVisibility,
-} from "../../../shared/game-visibility";
+import { gameVisibility } from "../../../shared/game-visibility";
 import { GameDisplayContext } from "../../settings/game-display-context";
-import GameSelector from "../GameSelector";
+import { SingleGameLogo } from "../GameSelector";
+import { GameDisplayGuide } from "./GameDisplayGuide";
 import { GameScopeChecks } from "./GameScopeChecks";
 import { useScrollToSetting } from "./useScrollToSetting";
 
@@ -21,17 +19,30 @@ export function GameVisibilitySettings({
 }) {
   const display = useContext(GameDisplayContext);
   const visible = gameVisibility(display.visibleGames);
-  const [preview, setPreview] = useState(display.activeGame);
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLElement>(null);
+  const restoreFocus = useRef<HTMLInputElement | null>(null);
   useScrollToSetting(ref, isHighlighted);
-  async function change(next: GameVisibility) {
+
+  useLayoutEffect(() => {
+    if (saving) return;
+    if (document.activeElement === document.body) {
+      restoreFocus.current?.focus({ preventScroll: true });
+    }
+    restoreFocus.current = null;
+  }, [saving]);
+
+  async function save(task: () => Promise<void>) {
+    const focused = document.activeElement;
+    restoreFocus.current =
+      focused instanceof HTMLInputElement && ref.current?.contains(focused)
+        ? focused
+        : null;
     setSaving(true);
     try {
-      await window.electronAPI.setConfig("visibleGames", next);
-      if (next !== "both") setPreview(next);
+      await task();
     } catch {
-      onShowToast("표시할 게임을 저장하지 못했습니다.", "error");
+      onShowToast("게임 표시 설정을 저장하지 못했습니다.", "error");
     } finally {
       setSaving(false);
     }
@@ -50,15 +61,27 @@ export function GameVisibilitySettings({
       <p className="setting-description">
         게임을 하나 이상 선택해 주세요. 선택한 게임만 표시됩니다.
       </p>
-      <GameScopeChecks value={visible} disabled={saving} onChange={change} />
-      <div className="game-preview-title">메인 화면 미리보기</div>
-      <div className="game-preview">
-        <GameSelector
-          {...display}
-          activeGame={preview}
-          onGameChange={setPreview}
+      <GameScopeChecks
+        value={visible}
+        disabled={saving}
+        onChange={(next) =>
+          save(() => window.electronAPI.setConfig("visibleGames", next))
+        }
+      />
+      {visible === "both" ? (
+        <GameDisplayGuide
+          disabled={saving}
+          onButtonNameChange={(enabled) =>
+            save(() =>
+              window.electronAPI.setConfig("showGameNameOnButton", enabled),
+            )
+          }
         />
-      </div>
+      ) : (
+        <div className="game-preview">
+          <SingleGameLogo {...display} game={visible} />
+        </div>
+      )}
     </section>
   );
 }

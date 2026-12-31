@@ -59,6 +59,7 @@ export type GameToolSettingId =
   (typeof GAME_TOOLS)[keyof typeof GAME_TOOLS]["id"];
 
 export const QUICK_TOOL_EDITOR_ID = "openQuickToolEditorBtn";
+export const ONBOARDING_REPLAY_ID = "replayOnboarding";
 
 export interface SettingAction {
   run: (opener: HTMLButtonElement) => void | Promise<void>;

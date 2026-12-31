@@ -1,0 +1,46 @@
+.game-switch-guide {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #ccc;
+}
+
+.game-switch-guide img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #383838;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-switch-guide figcaption {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-switch-guide img {
+    display: none;
+  }
+}
+
+.game-scope-checks.game-button-name {
+  margin-top: 18px;
+  border-top: 1px solid #404040;
+  padding-top: 14px;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.game-button-example {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #aaa;
+  font-size: 13px;
+}
