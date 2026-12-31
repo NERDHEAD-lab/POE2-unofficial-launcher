@@ -101,6 +101,7 @@ import { consumeTrayRestart } from "./idle-update-restart";
 import { registerDiagnosticLogIpc } from "./ipc/diagnostic-log-ipc";
 import { registerEventNotificationIpc } from "./ipc/event-notifications";
 import { registerGameStatusIpc } from "./ipc/game-status-ipc";
+import { registerLauncherCacheIpc } from "./ipc/launcher-cache";
 import {
   PROMPT_PARTITION,
   registerLauncherPrompts,
@@ -1691,6 +1692,8 @@ const PARTITIONS = {
   KAKAO: KAKAO_PARTITION,
   GGG: "persist:ggg_game",
 };
+
+registerLauncherCacheIpc(() => mainWindow, Object.values(PARTITIONS));
 
 // --- Admin IPC ---
 

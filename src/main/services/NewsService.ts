@@ -1266,6 +1266,7 @@ export class NewsService {
     requests: PageRequests,
     shouldContinue: () => boolean,
   ): Promise<NewsPage> {
+    const details = this.details;
     let page: NewsPage | null;
     if (feed.kind === "community") {
       const result = await this.requestPage(
@@ -1322,7 +1323,11 @@ export class NewsService {
         );
         item.feedId = feed.id;
         item.isNew = undefined;
-        this.updateContent(item.id, formatKakaoMaintenanceContent(maintenance));
+        if (details === this.details)
+          this.updateContent(
+            item.id,
+            formatKakaoMaintenanceContent(maintenance),
+          );
         return { items: [item], next: null, maintenance: true };
       }
       if (feed.kind === "landing") {
@@ -1636,6 +1641,17 @@ export class NewsService {
     this.store.saveContents(kept);
   }
 
+  getContentCacheSize(): number {
+    return this.store.contentSize();
+  }
+
+  clearContentCache() {
+    this.store.clearContents();
+    // Readers already in flight may finish, but must not repopulate the cleared cache.
+    this.details = new Map();
+    this.communityArticles = new Map();
+  }
+
   getContentFromCache(source: NewsSource, id: string): string | null {
     if (
       !source ||
@@ -1685,12 +1701,34 @@ export class NewsService {
     const item = this.cachedItems(source).find((entry) => entry.id === id);
     if (!item) return CONTENT_FAILURE;
     const cached = this.store.get("contents")?.[id]?.content;
-    return shareRequest(this.details, id, async () => {
+    const details = this.details;
+    return shareRequest(details, id, async () => {
       try {
         const article = parseArticleLink(item.link, source.service);
-        if (!article) return cached ?? CONTENT_FAILURE;
         let content: string;
-        if (article.kind === "community") {
+        if (!article) {
+          // Maintenance notices have no permanent article URL. Only restore
+          // the exact notice still served by the official inspection page.
+          if (cached) return cached;
+          if (
+            source.service !== "Kakao Games" ||
+            source.category === "events" ||
+            !publicHttpsLink(item.link) ||
+            !isKakaoInspectionUrlString(item.link)
+          )
+            return CONTENT_FAILURE;
+          const { body, url } = await this.fetchWithRetry(
+            item.link,
+            isKakaoInspectionUrlString,
+          );
+          const info = extractKakaoMaintenanceInfoFromHtml(body, url);
+          if (
+            !info ||
+            createKakaoMaintenanceNewsItem(info, source.category, []).id !== id
+          )
+            return CONTENT_FAILURE;
+          content = formatKakaoMaintenanceContent(info);
+        } else if (article.kind === "community") {
           const page = await this.readCommunityArticle(
             id,
             article.url.href,
@@ -1714,14 +1752,14 @@ export class NewsService {
             : prepareArticleHtml(forumArticleBody(body), url);
         }
         if (!content.trim()) return cached ?? CONTENT_FAILURE;
-        this.updateContent(id, content);
+        if (details === this.details) this.updateContent(id, content);
         return content;
       } catch (error) {
         if (error instanceof NewsNotFoundError)
           return cached ?? "게시글을 찾을 수 없습니다.";
         return cached ?? CONTENT_FAILURE;
       }
-    }).finally(() => this.details.delete(id));
+    }).finally(() => details.delete(id));
   }
 }
 

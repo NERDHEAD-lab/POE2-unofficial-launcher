@@ -356,6 +356,50 @@ describe("NewsService", () => {
     expect(service.getContentFromCache(gggPatch, id)).toBe("new");
   });
 
+  it.each([false, true])(
+    "clears an unavailable article store after recovery, preserving reads and lists (legacy copy: %s)",
+    (legacy) => {
+      seedBoard(gggPatch, [{ id: 42 }]);
+      const id = gggForumId(42);
+      const body = { [id]: { id, content: "안내", lastUpdated: 1 } };
+      if (legacy) store.state.contents = body;
+      store.articles.contents = body;
+      store.state.readKeys = [id];
+      store.failOpen = true;
+      service = new NewsService({ list, article });
+      expect(() => service.getContentCacheSize()).toThrow();
+      expect(() => service.clearContentCache()).toThrow();
+      expect(service.getContentFromCache(gggPatch, id)).toBe(
+        legacy ? "안내" : null,
+      );
+      store.failOpen = false;
+      const before = structuredClone(store.state);
+      service.clearContentCache();
+      expect(service.getContentCacheSize()).toBe(0);
+      expect(store.state).toEqual({ ...before, contents: {} });
+      const restarted = new NewsService({ list, article });
+      expect(restarted.getContentFromCache(gggPatch, id)).toBeNull();
+      expect(restarted.getView("POE1", "GGG").patchNotes[0].id).toBe(id);
+    },
+  );
+
+  it("does not put a late response back into the cache or share it with a new reader", async () => {
+    seedBoard(gggPatch, [{ id: 42 }]);
+    service = new NewsService({ list, article });
+    const pending = Promise.withResolvers<Response>();
+    fetchBoard
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(forumBody("fresh"));
+    const id = gggForumId(42);
+    const stale = service.fetchNewsContent(gggPatch, id);
+    service.clearContentCache();
+    const fresh = service.fetchNewsContent(gggPatch, id);
+    pending.resolve(forumBody("stale"));
+    expect(await fresh).toContain("fresh");
+    await stale;
+    expect(service.getContentFromCache(gggPatch, id)).toContain("fresh");
+  });
+
   it("can start with an unavailable article file and reconnects a legacy body after write recovery", async () => {
     seedBoard(gggPatch, [{ id: 42 }]);
     const boards = store.state.items as Record<string, { id: string }[]>;
@@ -601,6 +645,17 @@ describe("NewsService", () => {
     expect(service.getContentFromCache(kakaoForumNotice, item.id)).toContain(
       "서비스 전환",
     );
+    service.clearContentCache();
+    expect(await service.fetchNewsContent(kakaoForumNotice, item.id)).toContain(
+      "서비스 전환",
+    );
+    expect(service.getContentCacheSize()).toBeGreaterThan(0);
+    service.clearContentCache();
+    fetchBoard.mockResolvedValueOnce(inspection("다음 주 점검"));
+    expect(
+      await service.fetchNewsContent(kakaoForumNotice, item.id),
+    ).not.toContain("다음 주 점검");
+    expect(service.getContentFromCache(kakaoForumNotice, item.id)).toBeNull();
   });
 
   it("does not classify a missing maintenance page as a missing article", async () => {

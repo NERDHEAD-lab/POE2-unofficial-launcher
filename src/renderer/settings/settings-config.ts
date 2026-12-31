@@ -17,6 +17,7 @@ import { GameVisibilitySettings } from "../components/settings/GameVisibilitySet
 import { NewsKeywordSettings } from "../components/settings/NewsKeywordSettings";
 import { logger } from "../utils/logger";
 import { GAME_TOOLS, QUICK_TOOL_EDITOR_ID } from "./game-tools";
+import { launcherCacheButton } from "./launcher-cache";
 import {
   SettingsCategory,
   SettingValue,
@@ -1118,6 +1119,11 @@ export const SETTINGS_CONFIG: SettingsCategory[] = [
     label: "고급 기능",
     icon: "terminal",
     sections: [
+      {
+        id: "launcher_management",
+        title: "런처 관리",
+        items: [launcherCacheButton],
+      },
       {
         id: "adv_debug",
         title: "디버깅",

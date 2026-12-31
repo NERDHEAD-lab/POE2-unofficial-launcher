@@ -926,6 +926,8 @@ export interface ElectronAPI {
     id: string,
   ) => Promise<string | null>;
   loadMoreNews: (request: NewsLoadMoreRequest) => Promise<boolean>;
+  getLauncherCacheSize: () => Promise<number>;
+  clearLauncherCache: () => Promise<boolean>;
   refreshAllNews: () => Promise<boolean>;
   getNewsLastUpdatedAt: () => Promise<number | null>;
   markNewsAsRead: (id: string, source: NewsSource) => Promise<void>;

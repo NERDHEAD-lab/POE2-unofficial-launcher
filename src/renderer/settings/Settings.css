@@ -64,6 +64,11 @@
   transform-origin: center center;
 }
 
+/* The settings window already scales confirmations, including their animation. */
+.settings-modal .confirm-modal-overlay {
+  --app-scale: 1;
+}
+
 /* Sidebar (Left) */
 .settings-sidebar {
   width: 240px;
