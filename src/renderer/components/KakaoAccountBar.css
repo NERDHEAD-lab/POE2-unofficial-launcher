@@ -1,0 +1,79 @@
+.kakao-account-bar {
+  position: absolute;
+  top: 47px;
+  right: 60px;
+  /* Above the decorative frame, below the title bar and modal overlays. */
+  z-index: 501;
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  color: #dfcf99;
+  font:
+    600 17px/1 Cambria,
+    Georgia,
+    var(--launcher-font-family);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px #000;
+}
+
+.kakao-account-bar::before,
+.kakao-account-bar::after,
+.kakao-account-points::before,
+.kakao-account-points::after {
+  content: "";
+  width: 1px;
+  height: 22px;
+  background: linear-gradient(transparent, currentColor, transparent);
+  opacity: 0.7;
+}
+
+.kakao-account-name {
+  max-width: 235px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin: 0 12px;
+}
+
+.kakao-account-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kakao-account-points::before {
+  margin-right: 3px;
+}
+
+.kakao-account-points::after {
+  margin-left: 3px;
+}
+
+.kakao-account-coin {
+  width: 20px;
+  height: 20px;
+  background: url("../assets/points-coin.webp") center / contain no-repeat;
+}
+
+.kakao-account-bar button {
+  height: 100%;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: 600 14px/1 var(--launcher-font-family);
+  cursor: pointer;
+  text-shadow: inherit;
+}
+
+.kakao-account-bar button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.kakao-account-bar button:enabled:hover,
+.kakao-account-bar button:focus-visible {
+  color: #f0dfaa;
+  background: rgb(223 207 153 / 12%);
+}

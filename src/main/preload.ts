@@ -439,6 +439,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
 
   // [Account ID & Validation]
+  getKakaoAccountSummary: (retry = false) =>
+    ipcRenderer.invoke("account:read-summary", retry),
   triggerAccountValidation: (serviceId: AppConfig["serviceChannel"]) =>
     ipcRenderer.send("account:trigger-validation", serviceId),
   showLoginWindow: (serviceId: AppConfig["serviceChannel"]) =>

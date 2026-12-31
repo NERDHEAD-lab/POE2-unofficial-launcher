@@ -676,6 +676,11 @@ export interface AccountUpdateData {
   loginRequired?: boolean;
 }
 
+/** A read-only snapshot, never part of AppConfig. */
+export type KakaoAccountSummary = AccountUpdateData & {
+  points?: number;
+};
+
 export interface RemoteFontItem {
   id: string; // 폰트 바이너리 해시 (SHA-256)
   fullNames: { [lang: string]: string };
@@ -995,6 +1000,7 @@ export interface ElectronAPI {
   initialGameName: string;
 
   // [Account ID & Validation]
+  getKakaoAccountSummary: (retry?: boolean) => Promise<KakaoAccountSummary>;
   triggerAccountValidation: (serviceId: AppConfig["serviceChannel"]) => void;
   showLoginWindow: (serviceId: AppConfig["serviceChannel"]) => void;
   deleteKakaoLoginCredentials: () => Promise<boolean>;
