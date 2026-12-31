@@ -193,6 +193,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("news:get-content-cache", source, id),
   loadMoreNews: (request: NewsLoadMoreRequest) =>
     ipcRenderer.invoke("news:load-more", request),
+  getLauncherCacheSize: () => ipcRenderer.invoke("launcher-cache:size"),
+  clearLauncherCache: () => ipcRenderer.invoke("launcher-cache:clear"),
   refreshAllNews: () => ipcRenderer.invoke("news:refresh-all"),
   getNewsLastUpdatedAt: () => ipcRenderer.invoke("news:get-last-updated-at"),
   markNewsAsRead: (id: string, source: NewsSource) =>

@@ -1,5 +1,7 @@
 import type { AppConfig } from "../../shared/types";
 
+export const BACKGROUND_CACHE = "launcher-background-v1";
+
 export interface BackgroundRequest {
   game: AppConfig["activeGame"];
   source: string;
@@ -73,7 +75,7 @@ export async function prepareBackground(request: BackgroundRequest) {
   let cache: Cache | undefined;
   if (hash) {
     try {
-      cache = await caches.open("launcher-background-v1");
+      cache = await caches.open(BACKGROUND_CACHE);
       const hit = await cache.match(key);
       if (hit?.headers.get("x-version") === version) {
         const blob = await hit.blob();

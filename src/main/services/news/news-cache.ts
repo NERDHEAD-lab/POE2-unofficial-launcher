@@ -20,14 +20,18 @@ export class NewsCache {
   private articles?: Store<Pick<NewsServiceState, "contents">>;
   private readonly state: NewsServiceState;
 
+  private openArticles() {
+    return new Store<Pick<NewsServiceState, "contents">>({
+      name: "news-contents",
+      defaults: { contents: {} },
+    });
+  }
+
   constructor() {
     this.state = this.metadata.store;
     const legacy = this.state.contents ?? {};
     try {
-      const articles = new Store<Pick<NewsServiceState, "contents">>({
-        name: "news-contents",
-        defaults: { contents: {} },
-      });
+      const articles = this.openArticles();
       const contents = articles.get("contents") ?? {};
       // Either file may be newer after a partial migration or a fallback write.
       for (const [id, entry] of Object.entries(legacy)) {
@@ -70,5 +74,24 @@ export class NewsCache {
     }
     if (!this.articles) this.metadata.set("contents", contents);
     this.state.contents = contents;
+  }
+
+  contentSize() {
+    // The fallback metadata alone cannot account for the separate article file.
+    if (!this.articles) throw new Error("Article cache unavailable");
+    return Object.values(this.state.contents ?? {}).reduce(
+      (total, entry) => total + Buffer.byteLength(entry.content),
+      0,
+    );
+  }
+
+  clearContents() {
+    // A failed split or a previous fallback write can leave bodies in both stores.
+    // Don't report success if either copy could reappear after a restart.
+    const articles = this.articles ?? this.openArticles();
+    articles.set("contents", {});
+    this.metadata.set("contents", {});
+    this.articles = articles;
+    this.state.contents = {};
   }
 }
