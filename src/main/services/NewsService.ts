@@ -34,6 +34,7 @@ import {
 } from "./news/news-board";
 import { NewsCache } from "./news/news-cache";
 import {
+  NEWS_LIST_TIMEOUT_MS,
   NewsFetchError,
   NewsNotFoundError,
   newsHttpError,
@@ -93,9 +94,16 @@ export interface NewsScheduleHooks {
   ) => NewsHeadBoundary | undefined;
   reschedule: () => void;
 }
+type BoardFailure = {
+  key: string;
+  message: string;
+  firstAt: number;
+  notified: boolean;
+  needsContinuation: boolean;
+};
 type SourceRefreshResult = {
   changed: boolean;
-  failure?: Error;
+  failure?: BoardFailure;
   observation?: { token: number; heads: NewsFeedHead[] };
 };
 type HttpPage = { body: string; url: string };
@@ -116,9 +124,10 @@ type NewsRefreshBatch = {
   pending: Set<string>;
   observers: Map<string, number | undefined>;
   completedHeads: Set<string>;
+  failures: Map<string, BoardFailure>;
   pages: PageRequests;
   done: Promise<Set<string>>;
-  manualErrors?: string[];
+  manualErrors?: BoardFailure[];
   cancelled: Set<string>;
 };
 
@@ -134,6 +143,8 @@ const selectionKey = ({ game, service }: NewsSelection) =>
   [service, game].join("-");
 const boardKey = (source: NewsSource) =>
   selectionKey(source) + "-" + source.category;
+const hasBoardFailure = (board: NewsBoard) =>
+  board.feeds.some(({ failure, headFailure }) => !!(failure || headFailure));
 const readKey = (key: string, id: string) => JSON.stringify([key, id]);
 const extensionKey = (request: NewsLoadMoreRequest) =>
   JSON.stringify([
@@ -195,7 +206,10 @@ export class NewsService {
   private readonly pendingPages = newPageRequests();
   private manualRefresh?: Promise<boolean>;
   private selectionTimer?: ReturnType<typeof setTimeout>;
-  private lastFailedAt = new Map<string, number>();
+  private readonly failedRefreshes = new Map<
+    string,
+    { lastAt: number; failure?: BoardFailure }
+  >();
   private readonly retiredBoards = new Set<string>();
   private boards = new Map<string, NewsBoard>();
   private boardRevisions = new Map<string, number>();
@@ -349,13 +363,7 @@ export class NewsService {
         const source = { ...selection, category };
         const getRequest = (): NewsLoadMoreRequest | undefined => {
           const board = this.boards.get(boardKey(source));
-          if (
-            !board ||
-            !boardHasMore(board) ||
-            board.feeds.some(
-              ({ failure, headFailure }) => failure || headFailure,
-            )
-          )
+          if (!board || !boardHasMore(board) || hasBoardFailure(board))
             return undefined;
           const target = Math.max(
             normalizeNewsCount(this.getInitialCount(), NEWS_INITIAL_COUNT),
@@ -436,10 +444,7 @@ export class NewsService {
     return {
       revision: board?.revision ?? (knownEmpty ? 1 : 0),
       hasMore: board ? boardHasMore(board) : !knownEmpty,
-      failed:
-        board?.feeds.some(
-          ({ failure, headFailure }) => !!(failure || headFailure),
-        ) ?? false,
+      failed: !!board && hasBoardFailure(board),
     };
   }
 
@@ -618,7 +623,7 @@ export class NewsService {
   refreshAllNews(): Promise<boolean> {
     if (this.manualRefresh) return this.manualRefresh;
     const lifetime = this.lifecycleRevision;
-    const errors: string[] = [];
+    const errors: BoardFailure[] = [];
     const pages = newPageRequests();
     this.manualRefresh = Promise.all(
       NEWS_SELECTIONS.map((selection) =>
@@ -633,7 +638,7 @@ export class NewsService {
         if (this.isShuttingDown() || lifetime !== this.lifecycleRevision)
           return false;
         this.emitUpdated();
-        if (errors.length) this.refreshLogger.error(errors.join("\n"));
+        this.reportRefreshFailures(errors);
         return results.some((changed) => changed.size > 0);
       })
       .finally(() => {
@@ -653,7 +658,7 @@ export class NewsService {
   private isRefreshDue(key: string): boolean {
     const lastAttempt = Math.max(
       this.getLastUpdatedAt(key) ?? -Infinity,
-      this.lastFailedAt.get(key) ?? -Infinity,
+      this.failedRefreshes.get(key)?.lastAt ?? -Infinity,
     );
     return Date.now() - lastAttempt >= NEWS_REFRESH_INTERVAL;
   }
@@ -677,7 +682,10 @@ export class NewsService {
     const lastUpdatedAt = this.currentUpdates();
     const times = NEWS_BOARD_CATEGORIES.map((category) => {
       const key = boardKey({ ...selection, category });
-      return Math.max(lastUpdatedAt[key] ?? 0, this.lastFailedAt.get(key) ?? 0);
+      return Math.max(
+        lastUpdatedAt[key] ?? 0,
+        this.failedRefreshes.get(key)?.lastAt ?? 0,
+      );
     });
     if (times.some((time) => !time)) return Date.now();
     // Align nearby boards without polling any of them before its cooldown ends.
@@ -691,7 +699,7 @@ export class NewsService {
   private queueRefresh(
     sources: NewsSource[],
     reason: string,
-    manual?: { errors: string[]; pages: PageRequests },
+    manual?: { errors: BoardFailure[]; pages: PageRequests },
     selectionOnly = false,
     headsOnly = false,
   ): Promise<Set<string>> {
@@ -705,6 +713,7 @@ export class NewsService {
         pending: new Set(),
         observers: new Map(),
         completedHeads: new Set(),
+        failures: new Map(),
         pages: manual?.pages ?? newPageRequests(),
         done: Promise.resolve().then(() =>
           this.finishRefresh(selection, created, lifetime),
@@ -786,13 +795,9 @@ export class NewsService {
     const current = this.sameSelection(selection) || !this.selectedContext;
     if (current && (this.selectedContext || !batch.manualErrors))
       this.emitUpdated();
-    const failures = results.flatMap(({ failure }) =>
-      failure ? [failure.message] : [],
-    );
+    const failures = results.flatMap(({ failure }) => failure ?? []);
     if (batch.manualErrors) batch.manualErrors.push(...failures);
-    else if (failures.length && current)
-      this.refreshLogger.error(failures.join("\n"));
-    else if (failures.length) this.logger.warn(failures.join("\n"));
+    else if (current) this.reportRefreshFailures(failures);
     const observations = new Map<number, NewsFeedHead[]>();
     for (const { observation } of results) {
       if (!observation) continue;
@@ -912,6 +917,9 @@ export class NewsService {
       const failures = board.feeds.flatMap(({ failure }) =>
         failure ? [this.errorMessage(failure)] : [],
       );
+      const failedContinuation = board.feeds.some(
+        ({ started, failure }) => started && failure,
+      );
       if (bounded && !batch.manualErrors) {
         retainNewsBoardPages(board, previous);
         if (
@@ -929,32 +937,90 @@ export class NewsService {
           [key]: Date.now(),
         });
         this.retiredBoards.delete(key);
-        this.lastFailedAt.delete(key);
+        // A changed head discards old cursors. Wait for the missing pages to
+        // be restored before declaring a later-page failure resolved.
+        const pending =
+          board.restoreTarget &&
+          this.failedRefreshes.get(key)?.failure?.needsContinuation;
+        if (!pending && !hasBoardFailure(board))
+          this.failedRefreshes.delete(key);
         return { changed, observation };
       }
-      this.lastFailedAt.set(key, Date.now());
       return {
         changed,
         observation,
-        failure: this.boardError(source, [...new Set(failures)].join(" / ")),
+        failure: this.recordBoardFailure(
+          batch,
+          source,
+          [...new Set(failures)].join(" / "),
+          failedContinuation,
+        ),
       };
     } catch (error) {
-      this.lastFailedAt.set(key, Date.now());
       return {
         changed: false,
-        failure: this.boardError(source, this.errorMessage(error)),
+        failure: this.recordBoardFailure(
+          batch,
+          source,
+          this.errorMessage(error),
+        ),
       };
     }
   }
 
-  private boardError(
-    { game, service, category }: NewsSource,
-    message: string,
-  ): Error {
+  private recordBoardFailure(
+    batch: NewsRefreshBatch,
+    source: NewsSource,
+    reason: string,
+    failedContinuation = false,
+  ): BoardFailure {
+    const key = boardKey(source);
+    // A manual refresh can extend a tray check using the same rejected page.
+    // Keep the original failure time while other feeds continue loading.
+    const recorded = batch.failures.get(key);
+    if (recorded) {
+      recorded.needsContinuation ||= failedContinuation;
+      return recorded;
+    }
+    const { game, service, category } = source;
     const name = service === "Kakao Games" ? "카카오게임즈" : "GGG";
-    return new Error(
-      [game, name, NEWS_BOARD_LABELS[category]].join(" ") + ": " + message,
-    );
+    const message =
+      [game, name, NEWS_BOARD_LABELS[category]].join(" ") + ": " + reason;
+    this.logger.warn(message);
+    const previous = this.failedRefreshes.get(key);
+    const now = Date.now();
+    // A long gap without polling isn't evidence of a continuous outage.
+    const failure = {
+      key,
+      message,
+      firstAt:
+        previous?.failure && now - previous.lastAt <= 2 * NEWS_REFRESH_INTERVAL
+          ? previous.failure.firstAt
+          : now,
+      notified: previous?.failure?.notified ?? false,
+      needsContinuation:
+        failedContinuation || !!previous?.failure?.needsContinuation,
+    };
+    batch.failures.set(key, failure);
+    this.failedRefreshes.set(key, { lastAt: now, failure });
+    return failure;
+  }
+
+  private reportRefreshFailures(failures: BoardFailure[]) {
+    const messages: string[] = [];
+    for (const failure of failures) {
+      // Another board can keep a manual refresh open after this one recovers.
+      const refresh = this.failedRefreshes.get(failure.key);
+      if (
+        refresh?.failure !== failure ||
+        failure.notified ||
+        refresh.lastAt - failure.firstAt < NEWS_REFRESH_INTERVAL
+      )
+        continue;
+      failure.notified = true;
+      messages.push(failure.message);
+    }
+    if (messages.length) this.refreshLogger.error(messages.join("\n"));
   }
 
   private errorMessage(error: unknown): string {
@@ -1073,6 +1139,16 @@ export class NewsService {
         if (!completed || !shouldContinue()) return false;
         next.revision = revision + 1;
         this.saveBoard(request, next);
+        // A successful page retry ends the outage but keeps the refresh cooldown.
+        const refresh = this.failedRefreshes.get(key);
+        if (
+          refresh &&
+          board &&
+          (hasBoardFailure(board) ||
+            (board.restoreTarget && !next.restoreTarget)) &&
+          !hasBoardFailure(next)
+        )
+          delete refresh.failure;
         this.boardRevisions.set(key, next.revision);
         this.emitUpdated();
         return true;
@@ -1226,6 +1302,7 @@ export class NewsService {
               new URL(target).origin === new URL(url).origin ||
               (source.service === "Kakao Games" &&
                 isKakaoInspectionUrlString(target)),
+            NEWS_LIST_TIMEOUT_MS,
           ),
         "http",
         source,
@@ -1408,8 +1485,9 @@ export class NewsService {
   private async fetchHttpPage(
     url: string,
     allowRedirect: (url: string) => boolean,
+    timeoutMs = 15_000,
   ): Promise<HttpPage> {
-    const signal = AbortSignal.timeout(15_000);
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
       return await this.fetchPublicPage(url, allowRedirect, signal);
     } catch (error) {

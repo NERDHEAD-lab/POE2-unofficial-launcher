@@ -1023,6 +1023,93 @@ describe("scheduled news and Windows keyword notifications", () => {
     expect(patchSecondPages).toBe(1);
   });
 
+  it("extends a healthy feed without recounting a failed one when manual refresh joins at the alert deadline", async () => {
+    Object.assign(settings, koreanPoe1);
+    const pending = Promise.withResolvers<Response>();
+    const first = [thread(3, "Notice 3"), thread(2, "Notice 2")];
+    let holdPatch = false;
+    let attempts = 0;
+    fetchBoard.mockImplementation(async (url) => {
+      const { hostname, pathname } = new URL(String(url));
+      if (pathname === "/news/archive") return archive();
+      if (hostname !== "poe.kakaogames.com") return forum();
+      if (pathname === patchRoute && holdPatch) return pending.promise;
+      if (pathname === newsRoute) return forum(first, newsRoute + "/page/2");
+      if (pathname === newsRoute + "/page/2")
+        return forum([thread(1, "Notice 1", first[0].date - 1000)]);
+      if (pathname === "/forum/view-forum/notice") {
+        attempts++;
+        return new Response(null, { status: 403 });
+      }
+      return forum();
+    });
+    await start();
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL - 600);
+    holdPatch = true;
+    const tray = news.refreshDue({ prime: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(2);
+    expect(selection().notices).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 600);
+    const manual = news.refreshAllNews();
+    holdPatch = false;
+    pending.resolve(forum());
+    await Promise.all([tray, manual]);
+    expect(attempts).toBe(2);
+    expect(selection().notices).toHaveLength(3);
+    expect(console.error).not.toHaveBeenCalled();
+    await news.refreshDue({ force: true });
+    expect(attempts).toBe(3);
+    expect(console.error).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { changed: false, recovered: false },
+    { changed: true, recovered: false },
+    { changed: true, recovered: true },
+  ])(
+    "only rearms a failed second page after recovery (changed head: $changed, recovered: $recovered)",
+    async ({ changed, recovered }) => {
+      const second = patchRoute + "/page/2";
+      let first = [thread(2, "Patch 2"), thread(1, "Patch 1")];
+      let offline = true;
+      fetchBoard.mockImplementation(async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/news/archive") return archive();
+        if (path === patchRoute) return forum(first, second);
+        if (path === second && offline)
+          return new Response(null, { status: 403 });
+        return forum();
+      });
+      await start();
+      news.setActive(true, globalPoe1);
+      await tick();
+      await tick();
+      expect(console.error).toHaveBeenCalledOnce();
+      news.setActive(false);
+      if (changed) first = [thread(3, "Patch 3"), first[0]];
+      fetchBoard.mockClear();
+      await tick();
+      const paths = () =>
+        fetchBoard.mock.calls.map(([url]) => new URL(String(url)).pathname);
+      expect(paths()).toContain(patchRoute);
+      expect(paths()).not.toContain(second);
+      expect(selection().boards["patch-notes"].failed).toBe(!changed);
+      offline = !recovered;
+      news.setActive(true, globalPoe1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(selection().boards["patch-notes"].failed).toBe(!recovered);
+      offline = true;
+      await tick();
+      expect(console.error).toHaveBeenCalledOnce();
+      await tick();
+      expect(paths().filter((path) => path === second)).toHaveLength(
+        changed ? 3 : 2,
+      );
+      expect(console.error).toHaveBeenCalledTimes(recovered ? 2 : 1);
+    },
+  );
+
   it("retries a failed tray head from the first page before resuming its past-page cursor", async () => {
     let phase: "initial" | "failure" | "recovered" | "empty" = "initial";
     fetchBoard.mockImplementation(async (url) => {

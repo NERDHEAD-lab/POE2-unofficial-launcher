@@ -53,6 +53,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("allows a slow board to load after 12 seconds but times out a stalled list at 30 seconds", async () => {
+  vi.useFakeTimers();
+  const board = "https://poe2.kakaogames.com/community/patch-notes/new";
+  const slow = communityReader.list(board, 0);
+  const loaded = expect(slow).resolves.toMatchObject({ rows: [], next: null });
+  await vi.advanceTimersByTimeAsync(20_000);
+  document.body.innerHTML =
+    '<div class="feed"><div class="no-results"></div></div>';
+  await vi.advanceTimersByTimeAsync(120);
+  await loaded;
+
+  evaluateDom.mockImplementationOnce(() => new Promise(() => {}));
+  const stalled = communityReader.list(board, 0);
+  const timedOut = expect(stalled).rejects.toMatchObject({
+    diagnostic: "community content timeout",
+  });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await timedOut;
+});
+
 it("recognizes community author pins but ignores icons inside post content", async () => {
   const url = "https://poe2.kakaogames.com/community/patch-notes/new";
   const row = (id: number, author: string, body = "", extra = "") => `

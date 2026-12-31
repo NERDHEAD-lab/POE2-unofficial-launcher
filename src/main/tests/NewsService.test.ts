@@ -894,6 +894,15 @@ describe("NewsService", () => {
     expect(
       fetchBoard.mock.calls.map(([url]) => new URL(String(url)).pathname),
     ).toEqual([firstPage + "/page/2"]);
+
+    // Retrying the failed page recovered this board without a full refresh.
+    fail = true;
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    await service.refreshDue();
+    expect(service.getView("POE1", "GGG").boards["patch-notes"].failed).toBe(
+      true,
+    );
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it("retains upgraded Kakao news when the added operating notices succeed but the old feed becomes malformed", async () => {
@@ -1060,6 +1069,9 @@ describe("NewsService", () => {
   });
 
   it("keeps a late automatic failure off the newly selected screen", async () => {
+    fetchBoard.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await service.fetchNewsList("POE1", "GGG", "patch-notes");
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
     const delayed = Promise.withResolvers<Response>();
     fetchBoard.mockImplementation(async (url) =>
       String(url).endsWith("pathofexile.com/forum/view-forum/patch-notes")
@@ -1377,7 +1389,7 @@ describe("NewsService", () => {
     expect(log).not.toContain("private-url");
   });
 
-  it("aligns staggered automatic deadlines without polling early, then reports one final failure and keeps the cache", async () => {
+  it("keeps cached boards on timeout and groups only sustained failures at the next automatic check", async () => {
     const events = { ...kakaoPoe2, category: "events" } as const;
     const patch = { ...kakaoPoe2, category: "patch-notes" } as const;
     const now = Date.now();
@@ -1414,11 +1426,7 @@ describe("NewsService", () => {
     await vi.advanceTimersByTimeAsync(1);
     await refresh;
     expect(list).toHaveBeenCalledTimes(3);
-    expect(console.error).toHaveBeenCalledOnce();
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("[NEWS_REFRESH]"),
-      "POE2 카카오게임즈 공지사항: 요청 시간이 초과되었습니다.\nPOE2 카카오게임즈 이벤트: 요청 시간이 초과되었습니다.",
-    );
+    expect(console.error).not.toHaveBeenCalled();
     expect(
       service.getView("POE2", "Kakao Games").notices.map((item) => item.id),
     ).toContain("community:kakao:911");
@@ -1428,6 +1436,17 @@ describe("NewsService", () => {
     expect(service.nextAutomaticRefreshAt()).toBe(now + 61_000);
     await service.refreshDue();
     expect(list).toHaveBeenCalledTimes(3);
+
+    // Patch notes time out for the first time while both other boards fail again.
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    const second = service.refreshDue();
+    await vi.advanceTimersByTimeAsync(3000);
+    await second;
+    expect(console.error).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE2 카카오게임즈 공지사항: 요청 시간이 초과되었습니다.\nPOE2 카카오게임즈 이벤트: 요청 시간이 초과되었습니다.",
+    );
   });
 
   it("pauses automatic retries when hidden, but keeps a shared transfer needed by another board", async () => {
@@ -1511,7 +1530,7 @@ describe("NewsService", () => {
     },
   );
 
-  it("reports one grouped sanitized failure after slower successes and throttles automatic retries", async () => {
+  it("logs a sanitized first failure and throttles automatic retries without blocking manual checks", async () => {
     const patch = Promise.withResolvers<Response>();
     let patchPending = true;
     const denied = new Response(null, { status: 403 });
@@ -1550,7 +1569,7 @@ describe("NewsService", () => {
     ]);
     expect(service.getLastUpdatedAt(notice)).toBeNull();
     expect(service.getLastUpdatedAt(gggPatch)).toBe(Date.now());
-    expect(console.error).toHaveBeenCalledOnce();
+    expect(console.error).not.toHaveBeenCalled();
     expect(onUpdated).toHaveBeenCalledOnce();
     const logs = getLogHistory()
       .slice(-12)
@@ -1563,6 +1582,7 @@ describe("NewsService", () => {
     await service.refreshDue();
     expect(fetchBoard).not.toHaveBeenCalled();
     await Promise.all([service.refreshAllNews(), service.refreshAllNews()]);
+    expect(console.error).not.toHaveBeenCalled();
     expect(
       fetchBoard.mock.calls.some(([url]) =>
         String(url).endsWith("/view-forum/news"),
@@ -1576,7 +1596,57 @@ describe("NewsService", () => {
     ).toHaveLength(1);
   });
 
+  it("alerts once per outage across manual and automatic refreshes and resets after success", async () => {
+    const start = Date.now();
+    const url = "https://www.pathofexile.com/forum/view-forum/patch-notes";
+    let offline = true;
+    fetchBoard.mockImplementation(async (target) =>
+      offline && String(target) === url
+        ? new Response(null, { status: 403 })
+        : defaultResponse(String(target)),
+    );
+    const read = () => service.fetchNewsList("POE1", "GGG", "patch-notes");
+    await read();
+    vi.setSystemTime(start + 30 * 60_000 - 1);
+    await service.refreshAllNews();
+    expect(console.error).not.toHaveBeenCalled();
+    vi.setSystemTime(start + 30 * 60_000);
+    await Promise.all([service.refreshAllNews(), service.refreshAllNews()]);
+    expect(console.error).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("[NEWS_REFRESH]"),
+      "POE1 GGG 패치노트: 접근이 거부되었습니다 (HTTP 403)",
+    );
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    await read();
+    expect(console.error).toHaveBeenCalledOnce();
+    offline = false;
+    await service.refreshAllNews();
+    expect(service.getLastUpdatedAt(gggPatch)).toBe(Date.now());
+    offline = true;
+    await service.refreshAllNews();
+    expect(console.error).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    await read();
+    expect(console.error).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not treat two isolated failures separated by hours without checks as continuous", async () => {
+    fetchBoard.mockImplementation(
+      async () => new Response(null, { status: 403 }),
+    );
+    const read = () => service.fetchNewsList("POE1", "GGG", "patch-notes");
+    await read();
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000);
+    await read();
+    expect(console.error).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + NEWS_REFRESH_INTERVAL);
+    await read();
+    expect(console.error).toHaveBeenCalledOnce();
+  });
+
   it("retries transient network and HTTP errors but does not repeat a permanent denial", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     fetchBoard
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockRejectedValueOnce(new TypeError("connection lost"))
@@ -1590,9 +1660,10 @@ describe("NewsService", () => {
     await vi.advanceTimersByTimeAsync(1001);
     expect(await pending).toEqual([]);
     expect(fetchBoard).toHaveBeenCalledTimes(3);
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("[NEWS_REFRESH]"),
-      "POE1 GGG 패치노트: 요청이 실패했습니다 (HTTP 501)",
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(console.error).not.toHaveBeenCalled();
+    expect(service.getView("POE1", "GGG").boards["patch-notes"].failed).toBe(
+      true,
     );
   });
 });
