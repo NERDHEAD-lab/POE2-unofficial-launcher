@@ -92,6 +92,7 @@ import {
 import { useRepairTool } from "./settings/useRepairTool";
 import SupportLinks from "./components/SupportLinks";
 import { KakaoAccountBar } from "./components/KakaoAccountBar";
+import { GargoyleTrigger } from "./components/sin/GargoyleTrigger";
 import TitleBar from "./components/TitleBar";
 import UpdateModal from "./components/UpdateModal";
 import { useGameState } from "./contexts/GameStateContext";
@@ -2594,7 +2595,7 @@ function App() {
             {/* Blue Fire Overlay (Localized Ripple) */}
             <div className="top-center-blue" />
             {/* Interactive Hit Zone for Blue Fire (Top Central Demon) */}
-            <div className="top-center-trigger" />
+            <GargoyleTrigger />
           </div>
           <div className="frame-decoration top-left"></div>
           <div className="frame-decoration top-right"></div>
