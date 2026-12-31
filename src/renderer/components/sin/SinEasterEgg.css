@@ -1,0 +1,208 @@
+.sin-omen {
+  position: absolute;
+  inset: 32px 0 0;
+  z-index: 551;
+  pointer-events: none;
+}
+.sin-omen canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sin-omen .shared-toast {
+  bottom: 16px;
+  transform: translateX(-50%);
+  min-width: 242px;
+  font-size: 16px;
+  color: #f5d595;
+  --toast-accent: #ae8851;
+  background: #14110ff5;
+  transition: opacity 0.16s ease-out;
+}
+/* 가고일과 양쪽 장식은 무대 앞에 두고, 클릭은 무대의 복귀 버튼으로 보낸다. */
+.app-main-content:has(> .sin-stage) > .frame-decoration {
+  z-index: 552;
+}
+.app-main-content:has(> .sin-stage) .top-center-trigger {
+  pointer-events: none;
+}
+.sin-stage {
+  position: absolute;
+  inset: 32px 0 0;
+  z-index: 550;
+  overflow: hidden;
+  outline: none;
+  color: #ede9e3;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  isolation: isolate;
+}
+.sin-stage::before,
+.sin-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sin-stage::before {
+  content: "";
+  background:
+    radial-gradient(ellipse at 50% 84%, #0f1923c9 3%, #050811d9 56%, #0505079c),
+    linear-gradient(
+      transparent 0%,
+      #090a10cf 18%,
+      transparent 62%,
+      #0c0c10c2 96%
+    );
+  mask-image: radial-gradient(
+    ellipse 186px 84px at 50% 0%,
+    transparent 43%,
+    black 100%
+  );
+  animation: sin-darken 0.32s ease-out;
+}
+@keyframes sin-darken {
+  from {
+    opacity: 0;
+  }
+}
+.sin-return {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  height: 82px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.sin-return:disabled {
+  cursor: default;
+}
+.sin-guide {
+  position: absolute;
+  top: 94px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 4px #000;
+  transition: opacity 0.3s;
+}
+.sin-stage:not([data-failed]):is(
+    :not([data-motion]),
+    [data-motion="entry"],
+    [data-motion="fall"]
+  )
+  .sin-guide {
+  opacity: 0;
+  transition: none;
+}
+.sin-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  color: #f5d595;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.sin-heading::before,
+.sin-heading::after {
+  content: "";
+  width: 146px;
+  height: 10px;
+  background: linear-gradient(90deg, transparent, #d7b46f);
+  clip-path: polygon(
+    0 44%,
+    93% 44%,
+    96.5% 0,
+    100% 50%,
+    96.5% 100%,
+    93% 56%,
+    0 56%
+  );
+}
+.sin-heading::after {
+  transform: scaleX(-1);
+}
+.sin-heading b {
+  font:
+    700 16px/1.5 Georgia,
+    serif;
+  color: #e2bc73;
+  padding: 0 7px;
+  border: 1px solid #986d36;
+  border-radius: 4px;
+  letter-spacing: 0.08em;
+  background: #351f0b70;
+}
+.sin-controls,
+.sin-controls span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.sin-controls {
+  gap: 34px;
+  padding-top: 20px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.sin-controls kbd,
+.sin-pickup {
+  background: #191c23;
+  color: #f5d595;
+  border: 1px solid #716754;
+  border-bottom-width: 3px;
+  min-width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  font:
+    600 21px/37px "Malgun Gothic",
+    sans-serif;
+}
+.sin-pickup {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  text-align: center;
+  box-shadow: 0 2px 8px #050811ab;
+}
+.sin-pickup::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: #f5d595;
+}
+.sin-controls .sin-action {
+  min-width: 4.5em;
+  justify-content: flex-start;
+}
+.sin-pickup.ready,
+.sin-controls kbd.pressed {
+  background: #c09d63;
+  color: #16120a;
+  text-shadow: none;
+}
+.sin-guide p {
+  margin: 15px 0 0;
+  color: #cbc9c5;
+  font-size: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sin-stage::before {
+    animation: none;
+  }
+  .sin-guide,
+  .sin-omen .shared-toast {
+    transition: none;
+  }
+}
