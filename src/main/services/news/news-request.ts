@@ -1,3 +1,5 @@
+export const NEWS_LIST_TIMEOUT_MS = 30_000;
+
 const RETRYABLE_HTTP = new Set([408, 429, 500, 502, 503, 504]);
 const RETRYABLE_NETWORK = new Set([
   "ERR_CONNECTION_CLOSED",

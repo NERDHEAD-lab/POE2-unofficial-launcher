@@ -1,6 +1,7 @@
 import { WebContentsView, session } from "electron";
 
 import {
+  NEWS_LIST_TIMEOUT_MS,
   NewsFetchError,
   NewsNotFoundError,
   newsHttpError,
@@ -23,7 +24,7 @@ export interface CommunityReader {
   article(url: string, service: Service): Promise<CommunityArticle>;
 }
 
-const TIMEOUT = 12_000;
+const ARTICLE_TIMEOUT_MS = 12_000;
 const COMMENT_WAIT = 1_200;
 const PARTITION = "community-news";
 let newsSession: Electron.Session | undefined;
@@ -179,6 +180,7 @@ async function readInCommunityWindow<T>(
   url: string,
   validUrl: (value: string) => boolean,
   read: (contents: Electron.WebContents) => Promise<T>,
+  timeoutMs = ARTICLE_TIMEOUT_MS,
   offscreen = false,
 ): Promise<T> {
   const invalidUrl = () =>
@@ -231,7 +233,7 @@ async function readInCommunityWindow<T>(
               : "community navigation timeout",
           ),
         ),
-      TIMEOUT,
+      timeoutMs,
     );
   });
   try {
@@ -309,13 +311,14 @@ export const communityReader: CommunityReader = {
         }
         throw new Error("Community list closed");
       },
+      NEWS_LIST_TIMEOUT_MS,
       offset > 0,
     );
   },
   async article(url, service) {
     const start = parseArticleLink(url, service);
     // Leave room to return a slow-loading article before the window times out.
-    const deadline = Date.now() + TIMEOUT - 300;
+    const deadline = Date.now() + ARTICLE_TIMEOUT_MS - 300;
     const validUrl = (value: string) => {
       const target = parseArticleLink(value, service);
       return !!target && target.kind === "community" && target.id === start?.id;
