@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T19:54:29.077Z",
+  "generatedAt": "2027-01-01T07:00:28.018Z",
   "events": [],
   "stashSales": {
     "version": 1,
@@ -9,33 +9,91 @@
         "service": "ggg",
         "game": "poe1",
         "sourceUrl": "https://www.pathofexile.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-31T19:54:24.669Z",
-        "status": "ok",
+        "checkedAt": "2027-01-01T07:00:24.527Z",
+        "status": "period-unavailable",
         "confirmedPeriod": null
       },
       {
         "service": "ggg",
         "game": "poe2",
         "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-31T19:54:25.379Z",
+        "checkedAt": "2027-01-01T07:00:25.147Z",
         "status": "ok",
-        "confirmedPeriod": null
+        "confirmedPeriod": {
+          "startsAt": "2027-01-01T00:00:00.000Z",
+          "endsAt": "2027-01-05T00:00:00.000Z",
+          "observedAt": "2027-01-01T07:00:25.147Z",
+          "productIds": [
+            "AbyssTab",
+            "BreachTab",
+            "CurrencyTab",
+            "DeliriumTab",
+            "EssenceTab",
+            "ExilesStashBundleAncients",
+            "ExpeditionTab",
+            "FlaskTab",
+            "FragmentTab",
+            "GemTab",
+            "MapTab",
+            "PremiumQuadTab",
+            "PremiumStashTab",
+            "PremiumStashTabBundle",
+            "RelicTab",
+            "RitualTab",
+            "SocketableTab",
+            "StashTab",
+            "StashTabBundle",
+            "TradeStashTab",
+            "TradeStashTabBundle",
+            "UniqueTab",
+            "UpgradeToPremiumStashTab"
+          ]
+        }
       },
       {
         "service": "kakao",
         "game": "poe1",
         "sourceUrl": "https://poe.kakaogames.com/api/shop-microtransaction-categories/stash-tabs",
-        "checkedAt": "2026-12-31T19:54:27.188Z",
-        "status": "ok",
+        "checkedAt": "2027-01-01T07:00:26.680Z",
+        "status": "period-unavailable",
         "confirmedPeriod": null
       },
       {
         "service": "kakao",
         "game": "poe2",
         "sourceUrl": "https://poe2.kakaogames.com/api/shop-microtransactions?game=poe2",
-        "checkedAt": "2026-12-31T19:54:29.077Z",
+        "checkedAt": "2027-01-01T07:00:28.017Z",
         "status": "ok",
-        "confirmedPeriod": null
+        "confirmedPeriod": {
+          "startsAt": "2027-01-01T00:00:00.000Z",
+          "endsAt": "2027-01-05T00:00:00.000Z",
+          "observedAt": "2027-01-01T07:00:28.017Z",
+          "productIds": [
+            "AbyssTab",
+            "BreachTab",
+            "CurrencyTab",
+            "DeliriumTab",
+            "EssenceTab",
+            "ExilesStashBundleAncients",
+            "ExpeditionTab",
+            "FlaskTab",
+            "FragmentTab",
+            "GemTab",
+            "MapTab",
+            "PremiumQuadTab",
+            "PremiumStashTab",
+            "PremiumStashTabBundle",
+            "RelicTab",
+            "RitualTab",
+            "SocketableTab",
+            "StashTab",
+            "StashTabBundle",
+            "TradeStashTab",
+            "TradeStashTabBundle",
+            "UniqueTab",
+            "UpgradeToPremiumStashTab"
+          ]
+        }
       }
     ],
     "anchor": {
@@ -43,13 +101,13 @@
       "service": "ggg",
       "game": "poe2",
       "sourceUrl": "https://pathofexile2.com/api/shop-microtransactions?game=poe2",
-      "startsAt": "2026-12-11T00:00:01.000Z",
-      "endsAt": "2026-12-15T00:00:00.000Z",
-      "observedAt": "2026-12-11T15:13:17.711Z"
+      "startsAt": "2027-01-01T00:00:00.000Z",
+      "endsAt": "2027-01-05T00:00:00.000Z",
+      "observedAt": "2027-01-01T07:00:25.147Z"
     },
     "nextEstimate": {
-      "startDate": "2027-01-01",
-      "endDate": "2027-01-05",
+      "startDate": "2027-01-22",
+      "endDate": "2027-01-26",
       "timeZone": "Asia/Seoul",
       "intervalDays": 21,
       "basisOrigin": "api",
